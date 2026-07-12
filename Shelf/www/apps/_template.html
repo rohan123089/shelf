@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>New App</title>
+
+<!-- Relative paths. Never start a path with "/" — the page will come up blank. -->
+<link rel="stylesheet" href="../lib/shell.css">
+</head>
+<body>
+
+<a class="back" href="../index.html">Shelf</a>
+
+<header class="mast">
+  <h1>New App</h1>
+</header>
+
+<div class="rail">
+  <div class="stat"><b id="count">0</b><span>times tapped</span></div>
+</div>
+
+<div class="strip" style="flex-direction:column; border:0; padding:0; margin-top:20px">
+  <button class="btn" id="bump">Add one</button>
+  <button class="btn" id="ping">Notify me now</button>
+  <button class="btn" id="later">Remind me at 8pm</button>
+  <button class="btn" id="cal">Put an event on my calendar</button>
+  <button class="btn" id="api">Call an API</button>
+</div>
+<p class="note" id="note"></p>
+
+<!-- Both files, in this order, on every app page. -->
+<script src="../lib/guard.js"></script>
+<script src="../lib/store.js"></script>
+<script src="../lib/audit.js"></script>
+<script src="../lib/services.js"></script>
+<script src="../lib/connections.js"></script>
+<script src="../lib/keys.js"></script>
+<script src="../lib/net.js"></script>
+<script src="../lib/phone.js"></script>
+<script>
+/* Pick a namespace. This app's data can never collide with another's. */
+const db = Store.ns('template');
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+async function draw() {
+  const n = await db.get('count', 0);
+  document.getElementById('count').textContent = n;
+
+  /* One line. Now the home screen can show this app's status,
+     today or three months from now, without touching this file again. */
+  await db.report({ value: n, label: 'times tapped' });
+}
+draw();
+
+document.getElementById('bump').onclick = async () => {
+  await db.update('count', 0, n => n + 1);
+  Phone.tap();
+  draw();
+};
+
+document.getElementById('ping').onclick = async () => {
+  await Phone.notify('It worked', 'This came from the phone, not the page.');
+  say('Sent.');
+};
+
+document.getElementById('later').onclick = async () => {
+  const id = await Phone.remind('Time to log your hours', '20:00', { repeat: 'day' });
+  say(id ? `Reminder set for 8pm, every day. (id ${id})` : 'Reminders need the app — this is a browser.');
+};
+
+document.getElementById('cal').onclick = async () => {
+  const start = new Date(Date.now() + 24 * 3600 * 1000);
+  const ok = await Phone.addEvent({
+    title: 'Test event from Shelf',
+    start,
+    location: 'Downers Grove',
+    alertMinutesBefore: 30,
+  });
+  say(ok ? 'On your calendar for this time tomorrow.' : 'Calendar needs the app — this is a browser.');
+};
+
+/* Apps never see the key. Name the service; Net attaches it. */
+document.getElementById('api').onclick = async () => {
+  say('Asking PubMed...');
+  try {
+    const r = await Net.call('pubmed', '/esearch.fcgi', {
+      params: { db: 'pubmed', term: 'ayahuasca', retmode: 'json' },
+    });
+    say(`PubMed has ${r.esearchresult.count} papers on ayahuasca.`);
+  } catch (err) {
+    say(err.message);   // e.g. "OpenAI needs a key. Add one in Keys."
+  }
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Check in</title>
+<link rel="stylesheet" href="../lib/shell.css">
+<style>
+  .big {
+    width: 100%;
+    font-family: var(--sans); font-size: 17px; font-weight: 700;
+    padding: 20px; margin-top: 18px;
+    background: var(--deep); color: var(--drape);
+    border: 0; border-radius: var(--radius);
+    cursor: pointer;
+  }
+  .big:active { opacity: .85; }
+  .big[disabled] { background: var(--line); color: var(--card); }
+  .big.out { background: var(--tab); }
+
+  .status {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 18px; margin-top: 18px; text-align: center;
+  }
+  .status b { display: block; font-family: var(--mono); font-size: 30px; font-weight: 600; color: var(--deep); }
+  .status span {
+    display: block; margin-top: 6px;
+    font-family: var(--mono); font-size: 11px; letter-spacing: .07em; text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .site {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 13px 15px; margin-bottom: 8px;
+  }
+  .site b { font-size: 14px; }
+  .site em {
+    display: block; font-style: normal; font-family: var(--mono); font-size: 10.5px;
+    color: var(--muted); margin-top: 3px;
+  }
+  .site button {
+    flex: none; font-family: var(--mono); font-size: 10px; letter-spacing: .07em; text-transform: uppercase;
+    background: none; border: 1px solid var(--line); border-radius: 2px;
+    color: var(--tab); padding: 6px 9px; cursor: pointer;
+  }
+
+  .entry {
+    display: flex; justify-content: space-between; gap: 10px;
+    padding: 11px 0; border-bottom: 1px solid var(--line);
+    font-size: 13.5px;
+  }
+  .entry span { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+  h3 {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--muted); margin: 30px 0 12px; padding-bottom: 7px; border-bottom: 1px solid var(--line);
+  }
+  .empty {
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+    line-height: 1.9; padding: 18px 0; text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<a class="back" href="../index.html">Shelf</a>
+
+<header class="mast">
+  <h1>Check in</h1>
+  <span class="date" id="total"></span>
+</header>
+
+<div class="status" id="status">
+  <b id="statusValue">—</b>
+  <span id="statusLabel">Not checked in</span>
+</div>
+
+<button class="big" id="go">Check in here</button>
+<p class="note" id="note">Stand at the site and tap. Your location proves you're there.</p>
+
+<h3>Sites</h3>
+<div id="sites"></div>
+<div class="strip" style="border:0; padding-top:0">
+  <button class="btn" id="addSite">Save where I'm standing as a site</button>
+</div>
+
+<h3>Recent</h3>
+<div id="recent"></div>
+
+<script src="../lib/guard.js"></script>
+<script src="../lib/store.js"></script>
+<script src="../lib/audit.js"></script>
+<script src="../lib/services.js"></script>
+<script src="../lib/connections.js"></script>
+<script src="../lib/keys.js"></script>
+<script src="../lib/net.js"></script>
+<script src="../lib/phone.js"></script>
+<script>
+const db = Store.ns('volunteer');
+const RADIUS = 150;                       // metres. Generous — GPS drifts indoors.
+
+const $ = id => document.getElementById(id);
+const say = t => { $('note').textContent = t; };
+const hrs = ms => Math.round(ms / 36000) / 100;   // 2 decimal places
+
+let sites = [], open = null, entries = [];
+
+/* ---------- draw ---------- */
+
+async function load() {
+  sites   = await db.get('sites', []);
+  open    = await db.get('open', null);
+  entries = await db.get('entries', []);
+  draw();
+}
+
+function draw() {
+  const total = entries.reduce((n, e) => n + e.hours, 0);
+  $('total').textContent = total ? `${total.toFixed(1)} h total` : '';
+
+  if (open) {
+    const site = sites.find(s => s.id === open.site);
+    const elapsed = hrs(Date.now() - open.start);
+    $('statusValue').textContent = elapsed.toFixed(2) + ' h';
+    $('statusLabel').textContent = `At ${site ? site.name : 'a site'} since ` +
+      new Date(open.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    $('go').textContent = 'Check out';
+    $('go').classList.add('out');
+  } else {
+    $('statusValue').textContent = total ? total.toFixed(1) + ' h' : '0 h';
+    $('statusLabel').textContent = total ? 'logged so far' : 'Not checked in';
+    $('go').textContent = 'Check in here';
+    $('go').classList.remove('out');
+  }
+
+  $('sites').innerHTML = sites.length
+    ? sites.map(s => `
+        <div class="site">
+          <div><b>${s.name}</b><em>${s.lat.toFixed(4)}, ${s.lng.toFixed(4)}</em></div>
+          <button data-drop="${s.id}">Remove</button>
+        </div>`).join('')
+    : `<p class="empty">No sites yet.<br>Stand at one and save it below.</p>`;
+
+  $('recent').innerHTML = entries.length
+    ? entries.slice(0, 8).map(e => `
+        <div class="entry">
+          <div>${e.name}</div>
+          <span>${e.hours.toFixed(2)} h &nbsp;·&nbsp; ${new Date(e.end).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
+        </div>`).join('')
+    : `<p class="empty">Nothing logged yet.</p>`;
+
+  /* The home screen picks this up on its own. */
+  db.report({ value: total.toFixed(1), label: 'hours logged',
+              hint: open ? 'checked in now' : '' });
+}
+
+/* ---------- check in / out ---------- */
+
+$('go').onclick = async () => {
+  $('go').disabled = true;
+  try {
+    open ? await checkOut() : await checkIn();
+  } catch (err) {
+    say(err.message);
+  }
+  $('go').disabled = false;
+};
+
+async function checkIn() {
+  if (!sites.length) return say('Add a site first — stand at one and tap the button below.');
+
+  say('Finding you...');
+  const me = await Phone.where();
+  if (!me) return say('Location is off. Turn it on, or use the app rather than a browser.');
+
+  const near = sites
+    .map(s => ({ ...s, away: Phone.metresBetween(me, s) }))
+    .sort((a, b) => a.away - b.away)[0];
+
+  if (near.away > RADIUS) {
+    return say(`You're ${near.away} m from ${near.name}. Get closer than ${RADIUS} m to check in.`);
+  }
+
+  open = { site: near.id, start: Date.now(), away: near.away };
+  await db.set('open', open);
+
+  await Phone.remind(`Still at ${near.name}?`, new Date(Date.now() + 4 * 3600e3),
+                     { body: "Don't forget to check out." });
+
+  draw();
+  say(`Checked in at ${near.name}. You were ${near.away} m away.`);
+}
+
+async function checkOut() {
+  const site = sites.find(s => s.id === open.site) || { name: 'Unknown site' };
+  const end = Date.now();
+  const hours = hrs(end - open.start);
+
+  entries.unshift({
+    site: open.site,
+    name: site.name,
+    start: open.start,
+    end,
+    hours,
+    verified: open.away,           // metres from the site when you checked in
+  });
+
+  await db.set('entries', entries);
+  await db.set('open', null);
+  open = null;
+
+  draw();
+  say(`Checked out. ${hours.toFixed(2)} hours at ${site.name}.`);
+}
+
+/* ---------- sites ---------- */
+
+$('addSite').onclick = async () => {
+  say('Finding you...');
+  try {
+    const me = await Phone.where();
+    if (!me) return say('Location is off.');
+
+    const name = prompt('What is this place called?');
+    if (!name) return say('');
+
+    sites.push({ id: 's' + Date.now(), name: name.trim(), lat: me.lat, lng: me.lng });
+    await db.set('sites', sites);
+    draw();
+    say(`${name} saved. Accurate to about ${Math.round(me.accuracy)} m.`);
+  } catch (err) { say(err.message); }
+};
+
+$('sites').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-drop]');
+  if (!b) return;
+  sites = sites.filter(s => s.id !== b.dataset.drop);
+  await db.set('sites', sites);
+  draw();
+});
+
+load();
+setInterval(() => { if (open) draw(); }, 30000);
+</script>
+</body>
+</html>

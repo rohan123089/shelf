@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shelf</title>
+<link rel="stylesheet" href="lib/shell.css">
+</head>
+<body>
+
+<header class="mast">
+  <h1>Shelf</h1>
+  <span class="date" id="date"></span>
+</header>
+
+<!-- Fills in on its own once apps start calling db.report(). Hidden while empty. -->
+<div class="rail" id="rail"></div>
+
+<nav class="tabs" id="tabs"></nav>
+
+<div class="strip">
+  <button class="btn" id="backup">Back up</button>
+  <button class="btn" id="restore">Restore</button>
+</div>
+<p class="note" id="note"></p>
+
+<input type="file" id="file" accept="application/json" hidden>
+
+<script src="lib/guard.js"></script>
+<script src="lib/store.js"></script>
+<script src="lib/audit.js"></script>
+<script src="lib/services.js"></script>
+<script src="lib/connections.js"></script>
+<script src="lib/keys.js"></script>
+<script src="lib/net.js"></script>
+<script src="lib/phone.js"></script>
+<script>
+/* ============================================================
+   ADD AN APP: drop the HTML file in apps/, add one line here.
+   That's the whole process.
+
+   file    — path to the file, relative. No leading slash.
+   ns      — its namespace in the shared data. Lowercase, no colon.
+   accent  — the color of its chart tab.
+   ============================================================ */
+const APPS = [
+  {
+    name: 'Check in',
+    blurb: 'Stand at the site, tap. Hours log themselves.',
+    file: 'apps/checkin.html',
+    ns: 'volunteer',
+    accent: '#B23A32',
+  },
+  {
+    name: 'Paper Review',
+    blurb: 'Screening and extraction for the scoping review.',
+    file: 'apps/paper-review.html',
+    ns: 'papers',
+    accent: '#1F6F63',
+  },
+  {
+    name: 'Keys',
+    blurb: 'Your API keys. Paste, test, done.',
+    file: 'apps/keys.html',
+    ns: 'keys',
+    accent: '#4A5A66',
+  },
+  {
+    name: 'Connections',
+    blurb: 'Reach something new. No computer needed.',
+    accent: '#1F6F63',
+    file: 'apps/connect.html',
+    ns: 'connect',
+  },
+  {
+    name: 'Activity',
+    blurb: 'Everything this app has called, and where it went.',
+    file: 'apps/activity.html',
+    ns: 'activity',
+    accent: '#6B5B95',
+  },
+  {
+    name: 'For agents',
+    blurb: 'Hand this to Cursor before it writes an app.',
+    file: 'apps/docs.html',
+    ns: 'docs',
+    accent: '#7A8B99',
+  },
+  {
+    name: 'New App',
+    blurb: 'Copy apps/_template.html and start here.',
+    file: 'apps/_template.html',
+    ns: 'template',
+    accent: '#8A7A34',
+  },
+];
+
+/* ---------- render ---------- */
+
+document.getElementById('date').textContent =
+  new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+
+const tabs = document.getElementById('tabs');
+tabs.innerHTML = APPS.map(a => `
+  <a class="tab" href="${a.file}" style="--accent:${a.accent}">
+    <span class="code">${a.ns}</span>
+    <h2>${a.name}</h2>
+    <p>${a.blurb}</p>
+  </a>`).join('');
+
+/* ---------- status rail ---------- */
+
+async function drawRail() {
+  const summaries = await Store.summaries();
+  const rail = document.getElementById('rail');
+  rail.innerHTML = APPS
+    .filter(a => summaries[a.ns])
+    .map(a => {
+      const s = summaries[a.ns];
+      return `<div class="stat">
+        <b>${s.value}</b>
+        <span>${s.label}${s.hint ? ' · ' + s.hint : ''}</span>
+      </div>`;
+    }).join('');
+}
+drawRail();
+Store.on(msg => { if (msg.type === 'summary' || msg.type === 'restore') drawRail(); });
+
+/* ---------- permissions, asked once ---------- */
+
+(async () => {
+  const shell = Store.ns('_shell');
+  if (await shell.get('asked', false)) return;
+  await Phone.ask();
+  await shell.set('asked', true);
+})();
+
+/* ---------- backup ---------- */
+
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+document.getElementById('backup').onclick = async () => {
+  try {
+    const name = await Store.backup();
+    say(`Saved ${name} to your downloads.`);
+  } catch (e) {
+    say(`Backup failed: ${e.message}`);
+  }
+};
+
+const file = document.getElementById('file');
+document.getElementById('restore').onclick = () => file.click();
+file.onchange = async () => {
+  if (!file.files[0]) return;
+  try {
+    const n = await Store.restore(file.files[0]);
+    say(`Restored ${n} records.`);
+    drawRail();
+  } catch (e) {
+    say(`That file didn't read as a backup: ${e.message}`);
+  }
+  file.value = '';
+};
+</script>
+</body>
+</html>

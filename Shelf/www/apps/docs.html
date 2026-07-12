@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>For agents</title>
+<link rel="stylesheet" href="../lib/shell.css">
+<style>
+  .lead { font-size: 14px; line-height: 1.6; color: var(--muted); margin: 18px 0 0; }
+  .lead b { color: var(--ink); font-weight: 700; }
+
+  pre {
+    background: var(--deep);
+    color: #DCE5E0;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.65;
+    padding: 14px;
+    border-radius: var(--radius);
+    overflow-x: auto;
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  h3 {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 30px 0 10px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .doors { margin: 0; padding: 0; list-style: none; }
+  .doors li {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 13px 15px;
+    margin-bottom: 8px;
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+  .doors code {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--deep);
+    font-weight: 600;
+  }
+  .doors span { display: block; color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+
+  .full { margin-top: 26px; }
+  .full summary {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--deep); cursor: pointer; padding: 12px 0; border-top: 1px solid var(--line);
+  }
+  .full pre { background: var(--card); color: var(--ink); border: 1px solid var(--line); font-size: 11px; }
+</style>
+</head>
+<body>
+
+<a class="back" href="../index.html">Shelf</a>
+
+<header class="mast">
+  <h1>For agents</h1>
+  <span class="date" id="hosts"></span>
+</header>
+
+<p class="lead">
+  <b>Hand this to Cursor or Claude before it writes an app for Shelf.</b>
+  The full contract lives in <code>www/AGENTS.md</code> — Cursor reads it on its own.
+  If you're pasting into a chat instead, use the button below.
+</p>
+
+<div class="strip" style="border:0; padding-top:14px">
+  <button class="btn" id="copy">Copy the prompt</button>
+  <button class="btn" id="copyAll">Copy the whole contract</button>
+</div>
+<p class="note" id="note"></p>
+
+<h3>Every door, in one place</h3>
+<ul class="doors">
+  <li>
+    <code>Store.ns('x')</code>
+    <span>Data. On the phone, nowhere else. <code>get · set · update · all · report</code></span>
+  </li>
+  <li>
+    <code>Net.call('service', path, opts)</code>
+    <span>Any API. The key gets attached for you — apps never see one.</span>
+  </li>
+  <li>
+    <code>Phone.remind · addEvent · listEvents · notify · share</code>
+    <span>The device. Calendar covers every account synced to the phone.</span>
+  </li>
+  <li>
+    <code>Keys.has('service')</code>
+    <span>Only to check. Never to read. Keys live in the phone's encrypted store.</span>
+  </li>
+</ul>
+
+<h3>And the two that watch them</h3>
+<ul class="doors">
+  <li>
+    <code>guard.js</code>
+    <span>A raw <code>fetch()</code> to any host that isn't in <code>services.js</code> is refused, at runtime. There is no other way out of the app.</span>
+  </li>
+  <li>
+    <code>audit.js</code>
+    <span>Every call through those doors is written to Activity — who, where, which way, how much. Never what was in it.</span>
+  </li>
+</ul>
+
+<h3>The prompt</h3>
+<pre id="prompt"></pre>
+
+<details class="full">
+  <summary>The whole contract</summary>
+  <pre id="contract">Loading...</pre>
+</details>
+
+<script src="../lib/guard.js"></script>
+<script src="../lib/store.js"></script>
+<script src="../lib/audit.js"></script>
+<script src="../lib/services.js"></script>
+<script src="../lib/connections.js"></script>
+<script>
+const PROMPT = `This is Shelf: a Capacitor Android app whose entire UI is plain HTML files in www/.
+Read www/AGENTS.md and follow it exactly.
+
+Build one self-contained file at www/apps/<name>.html that does <what I want>.
+
+Classic scripts only — no modules, no npm, no CDN, no framework. All paths relative,
+never starting with "/". Load guard.js, store.js, audit.js, services.js,
+connections.js, keys.js, net.js, phone.js in that order.
+
+Store data with Store.ns('<namespace>') and call db.report() so the home screen can show
+its status. Use Net.call() for any API — never fetch(), never a key in the code; a raw
+fetch to an outside host is blocked at runtime. Use Phone.remind() / Phone.addEvent()
+for anything touching the phone. Link ../lib/shell.css and use its existing classes.
+
+Then add the app to the APPS array in www/index.html.`;
+
+document.getElementById('prompt').textContent = PROMPT;
+document.getElementById('hosts').textContent = Guard.hosts().length + ' hosts allowed';
+
+const note = document.getElementById('note');
+
+async function copy(text, said) {
+  try {
+    await navigator.clipboard.writeText(text);
+    note.textContent = said;
+  } catch (_) {
+    note.textContent = 'Copying is blocked here — select the text instead.';
+  }
+}
+
+document.getElementById('copy').onclick = () => copy(PROMPT, 'Prompt copied.');
+
+let contract = null;
+async function loadContract() {
+  if (contract) return contract;
+  const res = await fetch('../AGENTS.md');     // same origin — the guard allows it
+  contract = await res.text();
+  document.getElementById('contract').textContent = contract;
+  return contract;
+}
+loadContract().catch(() => {
+  document.getElementById('contract').textContent =
+    'Open www/AGENTS.md on your computer — it did not load here.';
+});
+
+document.getElementById('copyAll').onclick = async () => {
+  const text = await loadContract();
+  copy(text, 'Contract copied. Paste it before your request.');
+};
+</script>
+</body>
+</html>
