@@ -326,6 +326,167 @@
   const dial = number => open(`tel:${number}`);
   const text = (number, body = '') => open(`sms:${number}?body=${encodeURIComponent(body)}`);
 
+  /* ---------- shell self-update ----------
+     Downloads the latest Shelf.apk from GitHub Releases and hands it to
+     the system installer. No browser. Android still shows one confirm sheet. */
+
+  const UPDATE_REPO = 'rohan123089/shelf';
+
+  function httpPlugin() {
+    return (cap() && cap().Plugins && cap().Plugins.CapacitorHttp) || null;
+  }
+
+  function installPlugin() {
+    return plugin('AppInstall') || plugin('AppInstallPlugin');
+  }
+
+  async function githubHeaders() {
+    const headers = {
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'Shelf',
+    };
+    if (window.Keys) {
+      const key = await Keys.get('github');
+      if (key) headers.Authorization = 'Bearer ' + key;
+    }
+    return headers;
+  }
+
+  async function httpGet(url, headers, { binary = false } = {}) {
+    const H = httpPlugin();
+    if (H) {
+      const res = await H.request({
+        url,
+        method: 'GET',
+        headers,
+        responseType: binary ? 'blob' : 'json',
+      });
+      if (res.status >= 400) {
+        const err = new Error(
+          res.status === 404
+            ? 'Release not found. If the repo is private, add a GitHub token in Keys (or set SHELF_UPDATE_TOKEN for the build).'
+            : `GitHub returned ${res.status}.`
+        );
+        err.status = res.status;
+        throw err;
+      }
+      return res.data;
+    }
+    const f = (window.Guard && Guard.rawFetch) || fetch;
+    const res = await f(url, { headers });
+    if (!res.ok) {
+      const err = new Error(
+        res.status === 404
+          ? 'Release not found. If the repo is private, add a GitHub token in Keys.'
+          : `GitHub returned ${res.status}.`
+      );
+      err.status = res.status;
+      throw err;
+    }
+    return binary ? res.arrayBuffer() : res.json();
+  }
+
+  /**
+   * Pull the newest APK from GitHub Releases and open the installer.
+   * Returns { upToDate, version, installed } or throws a readable Error.
+   */
+  async function updateShell({ onStatus } = {}) {
+    const say = t => { if (onStatus) onStatus(t); };
+
+    if (!isNative) {
+      throw new Error('Updates install on the phone, not in a browser.');
+    }
+
+    const App = plugin('App');
+    const FS = plugin('Filesystem');
+    const Install = installPlugin();
+    if (!FS || !Install) {
+      throw new Error('This build cannot install updates. Install a newer Shelf from Releases once.');
+    }
+
+    say('Checking for updates…');
+    const headers = await githubHeaders();
+    const release = await httpGet(
+      `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`,
+      headers
+    );
+
+    const tag = (release.tag_name || '').replace(/^v/, '');
+    const asset = (release.assets || []).find(a =>
+      /\.apk$/i.test(a.name) || a.name === 'Shelf.apk'
+    );
+    if (!asset) throw new Error('Latest release has no APK.');
+
+    let current = '';
+    try {
+      if (App && App.getInfo) {
+        const info = await App.getInfo();
+        current = info.version || '';
+      }
+    } catch (_) {}
+
+    if (current && tag && current === tag) {
+      return { upToDate: true, version: tag };
+    }
+
+    // Install-unknown-apps permission (Android 8+)
+    try {
+      const perm = await Install.canInstallUnknownApps();
+      if (perm && perm.granted === false) {
+        say('Allow installs from Shelf in Settings, then tap Get update again.');
+        await Install.openInstallUnknownAppsSettings();
+        throw new Error('Turn on “Allow from this source”, then tap Get update again.');
+      }
+    } catch (e) {
+      if (e.message && e.message.includes('Allow from this source')) throw e;
+      // Older plugin shape — continue; install will fail loudly if blocked.
+    }
+
+    say(`Downloading ${tag || asset.name}…`);
+    Audit.write({
+      kind: 'phone', action: 'update-download', target: 'github', dir: 'in',
+      note: tag || asset.name,
+    });
+
+    // Asset API URL requires Accept: application/octet-stream (+ auth if private).
+    const dlHeaders = {
+      ...headers,
+      Accept: 'application/octet-stream',
+    };
+    const data = await httpGet(asset.url, dlHeaders, { binary: true });
+
+    // CapacitorHttp on Android often returns base64 for blob responses.
+    let base64;
+    if (typeof data === 'string') {
+      base64 = data;
+    } else if (data && data instanceof ArrayBuffer) {
+      const bytes = new Uint8Array(data);
+      let bin = '';
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      base64 = btoa(bin);
+    } else {
+      throw new Error('Download came back in an unexpected shape.');
+    }
+
+    const path = 'Shelf-update.apk';
+    await FS.writeFile({ path, data: base64, directory: 'CACHE' });
+    const { uri } = await FS.getUri({ path, directory: 'CACHE' });
+    const filePath = (uri || '').replace(/^file:\/\//, '');
+
+    say('Opening installer…');
+    Audit.write({
+      kind: 'phone', action: 'update-install', target: 'package', dir: 'local',
+      note: tag || path,
+    });
+
+    await Install.installApk({ filePath: filePath || uri });
+    return { upToDate: false, version: tag, installed: true };
+  }
+
   /* ---------- Android hardware back ----------
      Without this, the system button does nothing useful (or exits).
      History back when there is history; otherwise leave an app page
@@ -360,5 +521,6 @@
     where, metresBetween, directions, showOnMap,
     photo, scan, contacts, saveFile,
     share, tap, open, dial, text,
+    updateShell,
   };
 })();

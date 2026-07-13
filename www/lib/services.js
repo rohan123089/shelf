@@ -181,6 +181,21 @@ window.SERVICES = {
     hint: 'AIza...',
   },
 
+  /* Used by Get update to read Releases. Private repos need a token. */
+  github: {
+    label: 'GitHub',
+    base: 'https://api.github.com',
+    auth: { in: 'header', name: 'Authorization', prefix: 'Bearer ', optional: true },
+    builtinKey: _S.github,
+    headers: {
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+    },
+    test: { path: '/rate_limit', method: 'GET' },
+    help: 'Fine-grained token with Contents: Read on the Shelf repo. Only needed if the repo is private and no update token was baked into the build.',
+    hint: 'github_pat_... or ghp_...',
+  },
+
 };
 
 /* ============================================================

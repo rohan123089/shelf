@@ -224,6 +224,15 @@
         return 'Buzzed.';
       },
     },
+    {
+      id: 'updateShell',
+      group: 'Phone',
+      title: 'Update Shelf',
+      plain: 'Downloads the newest Shelf install file from GitHub and opens the phone installer. Used by Get update on the home screen — not something tools call.',
+      call: 'await Phone.updateShell()',
+      returns: '{ upToDate, version }',
+      needs: 'the installed app; for a private repo, a GitHub read token (baked in or in Keys)',
+    },
 
     /* ---------- APIs ---------- */
     {

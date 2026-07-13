@@ -62,19 +62,30 @@ day-to-day tools.
 2. On the phone: **My files** → **Add a tool** → pick the file (or paste the HTML).
 3. Open it. It has `Store`, `Phone`, `Net`, and the same guard as everything else.
 
-No sync. No GitHub. No wait. When you change the file, add it again.
+No sync. No GitHub. No wait. When you change the file, add it again (same name replaces).
 
-Rebuild / sync only when you change the **shell** (`www/lib/`, `www/apps/loader.html`,
-and the other shell screens). Then:
+### Updating the shell (Get update)
 
-1. Edit the file in `www/`
-2. `npx cap sync android`
-3. Press ▶ in Android Studio
+On the home screen, **Get update** downloads the newest `Shelf.apk` from GitHub Releases
+and opens the Android installer — no browser, no hunting for files.
 
-Optional: Android Studio → **Run → Edit Configurations → Before launch → + → Run External Tool**, point it at `npx` with arguments `cap sync android`, so sync happens when you press ▶.
+Because the repo is private, the phone needs read access to Releases:
 
-The full contract is `www/AGENTS.md`. Capabilities are listed in `www/lib/manual.js` and
-on the **What tools can do** screen. Hand those to Cursor or Claude before it writes a tool.
+1. GitHub → Settings → Developer settings → Fine-grained personal access token  
+2. Access: only the `shelf` repo · Permissions: **Contents: Read**  
+3. Repo → Settings → Secrets and variables → Actions → New secret  
+   Name: `SHELF_UPDATE_TOKEN` · Value: that token  
+
+The next build bakes it in. After you install **that** build once (last manual APK),
+**Get update** works on its own.
+
+Or paste the same token under **Keys → GitHub** on the phone.
+
+Rebuild / sync only when you change the **shell** (`www/lib/`, shell screens). Then
+push to `main`, wait for Actions, tap **Get update**.
+
+The full contract is `www/AGENTS.md`. Capabilities are in `www/lib/manual.js` and on
+**What tools can do**.
 
 ---
 

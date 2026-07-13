@@ -11,4 +11,5 @@
    ============================================================ */
 window.SECRETS = {
   // maps: 'AIza...',    // restricted to this app's certificate
+  // github: 'github_pat_...',  // Contents: Read — for Get update on a private repo
 };

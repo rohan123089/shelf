@@ -31,6 +31,7 @@
 <script src="lib/guard.js"></script>
 <script src="lib/store.js"></script>
 <script src="lib/audit.js"></script>
+<script src="lib/secrets.js"></script>
 <script src="lib/services.js"></script>
 <script src="lib/connections.js"></script>
 <script src="lib/keys.js"></script>
@@ -141,8 +142,6 @@ Store.on(msg => { if (msg.type === 'summary' || msg.type === 'restore') drawRail
 const note = document.getElementById('note');
 const say = t => { note.textContent = t; };
 
-const RELEASES = 'https://github.com/rohan123089/shelf/releases/latest';
-
 (async () => {
   const el = document.getElementById('ver');
   try {
@@ -150,16 +149,24 @@ const RELEASES = 'https://github.com/rohan123089/shelf/releases/latest';
     if (App && App.getInfo) {
       const info = await App.getInfo();
       el.textContent = 'Installed ' + (info.version || info.build || '—') +
-        '. Tools update in My files — no new install. Shell updates: Get update.';
+        '. Tools: My files. Shell: Get update (downloads the APK here).';
       return;
     }
   } catch (_) {}
-  el.textContent = 'Tools update in My files — no new install. Shell updates: Get update.';
+  el.textContent = 'Tools: My files. Shell: Get update.';
 })();
 
-document.getElementById('update').onclick = () => {
-  Phone.open(RELEASES);
-  say('Opening the latest release. Install Shelf.apk over this one.');
+document.getElementById('update').onclick = async () => {
+  const btn = document.getElementById('update');
+  btn.disabled = true;
+  try {
+    const r = await Phone.updateShell({ onStatus: say });
+    if (r.upToDate) say('Already on ' + r.version + '.');
+    else say('Installer opened for ' + (r.version || 'the new build') + '. Confirm to finish.');
+  } catch (e) {
+    say(e.message || String(e));
+  }
+  btn.disabled = false;
 };
 
 document.getElementById('backup').onclick = async () => {

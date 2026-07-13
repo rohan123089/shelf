@@ -33,6 +33,19 @@ jobs:
       - name: Install
         run: npm install
 
+      # Optional: fine-grained PAT (Contents: Read on this repo) so Get update works
+      # when the repo is private. Anyone with the APK can extract it — use a read-only token.
+      - name: Bake update token
+        env:
+          TOKEN: ${{ secrets.SHELF_UPDATE_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            printf "window.SECRETS = { github: %s };\n" "$(node -e "process.stdout.write(JSON.stringify(process.env.TOKEN))")" > www/lib/secrets.js
+            echo "Update token baked into www/lib/secrets.js"
+          else
+            echo "No SHELF_UPDATE_TOKEN — Get update needs a GitHub key in Keys, or a public repo."
+          fi
+
       - name: Icon and splash screen
         run: npx @capacitor/assets generate --android || echo "no assets/ — using the default icon"
 
@@ -40,6 +53,7 @@ jobs:
         run: |
           npx cap add android || true      # already exists on later runs
           npx cap sync android
+          bash scripts/patch-android-apk-install.sh
 
       # Every build gets a higher number than the last, so a new one installs
       # over an old one instead of being refused.
@@ -107,10 +121,7 @@ jobs:
           name: Shelf ${{ steps.v.outputs.name }}
           files: Shelf.apk
           body: |
-            **Open this page on your phone and tap `Shelf.apk` to install.**
+            Tap **Get update** inside Shelf — it downloads and installs this APK.
 
-            Android will ask whether to allow installs from your browser.
-            Say yes — it only asks once.
-
-            Installing over an existing copy keeps your data.
+            Or open this page and tap `Shelf.apk`. Installing over an existing copy keeps your data.
             Uninstalling deletes it. Back up first, from the home screen.
