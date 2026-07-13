@@ -38,16 +38,28 @@ jobs:
 
       # Optional: fine-grained PAT (Contents: Read on this repo) so Get update works
       # when the repo is private. Anyone with the APK can extract it — use a read-only token.
-      - name: Bake update token
+      # Optional secrets baked into the APK (readable if someone unpacks it — keep them
+      # read-only / not billed: GitHub Contents:Read, Google Android OAuth client id).
+      - name: Bake secrets
         env:
           TOKEN: ${{ secrets.SHELF_UPDATE_TOKEN }}
+          GOOGLE: ${{ secrets.GOOGLE_ANDROID_CLIENT_ID }}
         run: |
-          if [ -n "$TOKEN" ]; then
-            printf "window.SECRETS = { github: %s };\n" "$(node -e "process.stdout.write(JSON.stringify(process.env.TOKEN))")" > www/lib/secrets.js
-            echo "Update token baked into www/lib/secrets.js"
-          else
-            echo "No SHELF_UPDATE_TOKEN — Get update needs a GitHub key in Keys, or a public repo."
-          fi
+          node <<'NODE'
+          const fs = require('fs');
+          const out = {};
+          if (process.env.TOKEN) out.github = process.env.TOKEN;
+          if (process.env.GOOGLE) out.googleAndroidClientId = process.env.GOOGLE;
+          if (Object.keys(out).length) {
+            fs.writeFileSync(
+              'www/lib/secrets.js',
+              'window.SECRETS = ' + JSON.stringify(out, null, 2) + ';\n'
+            );
+            console.log('Baked into secrets.js:', Object.keys(out).join(', '));
+          } else {
+            console.log('No SHELF_UPDATE_TOKEN or GOOGLE_ANDROID_CLIENT_ID — skip bake.');
+          }
+          NODE
 
       - name: Icon and splash screen
         run: npx @capacitor/assets generate --android || echo "no assets/ — using the default icon"

@@ -113,8 +113,9 @@
       const appId = await clientId(providerId);
       if (!appId) {
         throw new Error(
-          'Google needs an OAuth client id. Add googleAndroidClientId to secrets.js, ' +
-          'or paste it on the Accounts screen.'
+          'This copy of Shelf is not set up for Google yet. ' +
+          'The person who builds Shelf does that once under Accounts → ' +
+          '“For the person who builds Shelf”. After that, Sign in with Google works like other apps.'
         );
       }
 

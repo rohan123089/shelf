@@ -120,7 +120,9 @@ That screen also has a **Describe it** mode: say what you want to reach in plain
 
 **Set up** is phone permissions — notifications, calendar, contacts, SMS, location, camera, mic. Calendar and contacts are whatever Android already syncs (including Google). If you denied something once, use **Fix in settings** on that screen.
 
-**Accounts** is optional cloud sign-in (Google → Gmail). Tokens stay in the same encrypted store as Keys. Tools call `Net.call('gmail', …)` and never see the token. Put the Android OAuth client id in `secrets.js` as `googleAndroidClientId`, or paste it on the Accounts screen. Enable the Gmail API on that Google Cloud project.
+**Accounts** is **Sign in with Google** for cloud mail (Gmail). Same idea as other apps: pick your account, approve access. Tools call `Net.call('gmail', …)` and never see the token.
+
+You (the person who builds Shelf) set up Google Cloud **once**, then either paste the Android OAuth client id on Accounts, or add a GitHub Actions secret `GOOGLE_ANDROID_CLIENT_ID` so every Release bakes it in. People who only use the app just tap **Sign in with Google**.
 
 Do **not** use Accounts for calendar, contacts, or SMS — those stay under Set up.
 
