@@ -52,6 +52,7 @@
 <script src="../lib/keys.js"></script>
 <script src="../lib/net.js"></script>
 <script src="../lib/phone.js"></script>
+<script src="../lib/jobs.js"></script>
 <script>
 (async () => {
   const id = new URLSearchParams(location.search).get('id');
@@ -82,6 +83,7 @@
     'window.Net = parent.Net;' +
     'window.Keys = parent.Keys;' +
     'window.Audit = parent.Audit;' +
+    'window.Jobs = parent.Jobs;' +
     'window.SERVICES = parent.SERVICES;' +
     'window.Connections = parent.Connections;' +
     '<\/script>';

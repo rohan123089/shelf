@@ -28,7 +28,7 @@ The on-phone screen **What tools can do** renders from it. If you add a capabili
 
 The shell may contain only plumbing and the screens that operate it:
 
-`lib/` — store, phone, net, keys, guard, audit, connections, services, manual, shell.css  
+`lib/` — store, phone, net, keys, guard, audit, connections, services, manual, jobs, shell.css  
 `apps/` — loader, run, manual, keys, connect, activity
 
 Do **not** put in the shell:
@@ -268,6 +268,7 @@ await Phone.cancelReminder(id);
 await Phone.reminders();       // everything queued, across all tools
 
 await Phone.alarm('Wake up', '06:30');   // Clock app — can ring through silent mode
+await Phone.openAlarms();                // open Clock's alarm list (cannot read it)
 ```
 
 `Phone.remind` is a notification. `Phone.alarm` hands the time to the phone's **Clock** app
@@ -275,7 +276,73 @@ await Phone.alarm('Wake up', '06:30');   // Clock app — can ring through silen
 Android does not expose that. If you need "remind me" in-app, use `remind`. If you need a
 real alarm that rings like the Clock app, use `alarm`.
 
-### Calendar
+### Clipboard, network, device, screen, speech, files
+
+```js
+await Phone.copy('text');                // clipboard write
+await Phone.paste();                     // clipboard read → string
+
+await Phone.online();                    // { connected, connectionType }
+await Phone.device();                    // model, OS, battery, …
+
+await Phone.keepAwake();                 // screen stays on
+await Phone.allowSleep();                // screen may sleep again
+
+await Phone.pickFile({ accept: '.csv,text/csv' });  // { name, type, size, text|dataUrl }
+
+await Phone.speak('Time to log your hours');
+const heard = await Phone.listen();      // mic → transcript
+```
+
+---
+
+## `Jobs` — work while you're not looking
+
+Tools cannot keep a WebView alive in the background. Instead they **declare** work;
+Shelf stores the instructions and runs them.
+
+```js
+await Jobs.arm({
+  id: 'morning-ping',
+  when: '08:00',              // also: ISO date, or { everyMinutes: 30 } (min ~15)
+  repeat: 'day',              // day | week | hour | …  or omit for one-shot
+  steps: [
+    { do: 'notify', title: 'Morning', body: 'Time to check in' },
+    { do: 'store.set', ns: 'mytool', key: 'lastPing', value: Date.now() },
+    { do: 'net', service: 'pubmed', path: '/esearch.fcgi',
+      params: { db: 'pubmed', term: 'test', retmode: 'json' },
+      save: { ns: 'mytool', key: 'lastResult' } },
+  ],
+});
+
+await Jobs.cancel('morning-ping');
+await Jobs.list();
+await Jobs.run('morning-ping');   // force now
+```
+
+Or keep the schedule **in the HTML file** so the file is the source of truth:
+
+```html
+<script type="application/shelf-job">
+{
+  "id": "morning-ping",
+  "when": "08:00",
+  "repeat": "day",
+  "steps": [{ "do": "notify", "title": "Morning", "body": "Check in" }]
+}
+</script>
+```
+
+My files arms those blocks when you add/update the file.
+
+**What runs when:** a background tick (~every 15+ minutes while Shelf is backgrounded) can
+fire `notify` steps. Opening Shelf (or returning to it) runs any due job fully — including
+`store.*` and `net`. Allowed steps: `notify`, `remind`, `alarm`, `speak`, `store.set`,
+`store.update`, `net`.
+
+---
+
+## `Phone` — calendar
 
 Reads and writes **every calendar synced to the phone** — personal Google, school, all of
 it — through one permission. There is no separate Google login and no separate school

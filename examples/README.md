@@ -19,6 +19,7 @@ list. That list is the shell's controls and it stays closed.
 |------|----------------|
 | `counter.html` | Smallest useful tool — Store, a notification, one API call |
 | `checkin.html` | A real tool — location, reminders, hours on site |
+| `jobs-ping.html` | Background job declared in the HTML (`application/shelf-job`) |
 
 When loaded through My files, Shelf injects `Store`, `Phone`, `Net`, `Keys`, and
 `guard.js`. Do not put `<script src="../lib/...">` tags in a loaded tool — the

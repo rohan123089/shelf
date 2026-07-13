@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Patch the generated Android project so Shelf can download + install an APK.
-# android/ is gitignored and recreated in CI — run this after `cap sync android`.
+# Patch the generated Android project after `cap sync android`.
+# android/ is gitignored and recreated in CI.
 set -euo pipefail
 
 MANIFEST=android/app/src/main/AndroidManifest.xml
+GRADLE=android/app/build.gradle
 XMLDIR=android/app/src/main/res/xml
 
 if [[ ! -f "$MANIFEST" ]]; then
@@ -13,13 +14,16 @@ fi
 
 mkdir -p "$XMLDIR"
 
+# --- APK install ---
 if ! grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' "$MANIFEST"; then
-  # Insert permission just before <application
   sed -i 's|<application|    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n\n    <application|' "$MANIFEST"
 fi
 
+if ! grep -q 'SCHEDULE_EXACT_ALARM' "$MANIFEST"; then
+  sed -i 's|<application|    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n\n    <application|' "$MANIFEST"
+fi
+
 if ! grep -q '\.fileprovider"' "$MANIFEST"; then
-  # Insert FileProvider before </application>
   sed -i 's|</application>|        <provider\n            android:name="androidx.core.content.FileProvider"\n            android:authorities="${applicationId}.fileprovider"\n            android:exported="false"\n            android:grantUriPermissions="true">\n            <meta-data\n                android:name="android.support.FILE_PROVIDER_PATHS"\n                android:resource="@xml/file_paths" />\n        </provider>\n    </application>|' "$MANIFEST"
 fi
 
@@ -33,4 +37,11 @@ cat > "$XMLDIR/file_paths.xml" <<'EOF'
 </paths>
 EOF
 
-echo "Patched Android for in-app APK install."
+# --- Background Runner AAR path ---
+if [[ -f "$GRADLE" ]] && ! grep -q 'background-runner/android/src/main/libs' "$GRADLE"; then
+  if grep -q "dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'" "$GRADLE"; then
+    sed -i "s|dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'|dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'\\n        dirs '../../node_modules/@capacitor/background-runner/android/src/main/libs', 'libs'|" "$GRADLE"
+  fi
+fi
+
+echo "Patched Android for APK install + background jobs."

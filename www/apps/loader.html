@@ -56,6 +56,7 @@
 <p class="note" style="margin-top:12px">
   Add an HTML tool after install. Same file name replaces the old copy — no duplicates.
   Opened tools fill the screen; phone back returns here.
+  Scheduled work: put <code>application/shelf-job</code> blocks in the HTML, or call <code>Jobs.arm</code> — Shelf runs them in the background.
   See <a href="manual.html">what tools can do</a>.
 </p>
 
@@ -84,6 +85,7 @@
 <script src="../lib/keys.js"></script>
 <script src="../lib/net.js"></script>
 <script src="../lib/phone.js"></script>
+<script src="../lib/jobs.js"></script>
 <script>
 const db = Store.ns('_apps');
 const MAX = 2 * 1024 * 1024;
@@ -132,12 +134,20 @@ async function save(name, html, { id } = {}) {
   if (i >= 0) {
     all[i] = { ...all[i], name, html, added: now };
     await db.set('files', all);
-    return { updated: true, name };
+  } else {
+    all.unshift({ id: uid(), name, html, added: now });
+    await db.set('files', all);
   }
 
-  all.unshift({ id: uid(), name, html, added: now });
-  await db.set('files', all);
-  return { updated: false, name };
+  let jobsArmed = 0;
+  try {
+    if (window.Jobs) {
+      const jobs = await Jobs.fromHtml(html, { from: 'file:' + name });
+      jobsArmed = jobs.length;
+    }
+  } catch (_) {}
+
+  return { updated: i >= 0, name, jobsArmed };
 }
 
 async function draw() {
@@ -180,6 +190,7 @@ document.getElementById('file').onchange = async (e) => {
     const r = await save(file.name, html, { id });
     if (!r) return;
     say(r.updated ? `Updated ${r.name}.` : `Saved ${r.name}.`);
+    if (r.jobsArmed) say((r.updated ? `Updated` : `Saved`) + ` ${r.name}. Armed ${r.jobsArmed} job` + (r.jobsArmed === 1 ? '' : 's') + '.');
     draw();
   } catch (err) {
     say(`Could not read that file: ${err.message}`);
@@ -193,6 +204,7 @@ document.getElementById('save-paste').onclick = async () => {
   if (!r) return;
   document.getElementById('paste').value = '';
   say(r.updated ? `Updated ${r.name}.` : `Saved ${r.name}.`);
+  if (r.jobsArmed) say((r.updated ? `Updated` : `Saved`) + ` ${r.name}. Armed ${r.jobsArmed} job` + (r.jobsArmed === 1 ? '' : 's') + '.');
   draw();
 };
 

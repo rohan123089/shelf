@@ -340,6 +340,167 @@
   const dial = number => open(`tel:${number}`);
   const text = (number, body = '') => open(`sms:${number}?body=${encodeURIComponent(body)}`);
 
+  /* ---------- clipboard, network, device, screen, speech ---------- */
+
+  /** Phone.copy('text') — put text on the clipboard. */
+  async function copy(value) {
+    const C = plugin('Clipboard');
+    Audit.write({ kind: 'phone', action: 'clipboard-write', target: 'clipboard', dir: 'local',
+                  out: Audit.bytes(value) });
+    if (C) return C.write({ string: String(value ?? '') });
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(String(value ?? ''));
+    }
+    warn('copy');
+  }
+
+  /** Phone.paste() — read text from the clipboard. */
+  async function paste() {
+    const C = plugin('Clipboard');
+    Audit.write({ kind: 'phone', action: 'clipboard-read', target: 'clipboard', dir: 'in' });
+    if (C) {
+      const r = await C.read();
+      return (r && (r.value || r.string)) || '';
+    }
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      return navigator.clipboard.readText();
+    }
+    warn('paste');
+    return '';
+  }
+
+  /** Phone.online() -> { connected, connectionType } */
+  async function online() {
+    const N = plugin('Network');
+    if (N) return N.getStatus();
+    return { connected: typeof navigator !== 'undefined' ? navigator.onLine : true, connectionType: 'unknown' };
+  }
+
+  /** Phone.device() -> model, platform, os, battery, … */
+  async function device() {
+    const D = plugin('Device');
+    if (!D) {
+      warn('device');
+      return { platform: 'web' };
+    }
+    const info = await D.getInfo();
+    let battery = null;
+    try {
+      if (D.getBatteryInfo) battery = await D.getBatteryInfo();
+    } catch (_) {}
+    return { ...info, battery };
+  }
+
+  /** Keep the screen on while a tool is working. Pair with Phone.allowSleep(). */
+  async function keepAwake() {
+    const K = plugin('KeepAwake');
+    Audit.write({ kind: 'phone', action: 'keep-awake', target: 'screen', dir: 'local' });
+    if (!K) { warn('keepAwake'); return false; }
+    await K.keepAwake();
+    return true;
+  }
+
+  async function allowSleep() {
+    const K = plugin('KeepAwake');
+    if (!K) { warn('allowSleep'); return false; }
+    await K.allowSleep();
+    return true;
+  }
+
+  /** Open the Clock app's alarm list. Cannot read the list — Android forbids that. */
+  async function openAlarms() {
+    const Clock = plugin('Clock');
+    Audit.write({ kind: 'phone', action: 'open-alarms', target: 'clock', dir: 'local' });
+    if (Clock && Clock.openAlarms) return Clock.openAlarms();
+    if (isNative) throw new Error('This build has no Clock plugin. Update Shelf.');
+    warn('openAlarms');
+    return null;
+  }
+
+  /**
+   * Pick a file with the system file picker. Returns
+   * { name, type, size, text } for text-ish files, or { name, type, size, dataUrl }.
+   */
+  async function pickFile({ accept = '*/*', as = 'auto' } = {}) {
+    Audit.write({ kind: 'phone', action: 'pick-file', target: 'files', dir: 'in' });
+    return new Promise((resolve, reject) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = accept;
+      input.style.display = 'none';
+      document.body.appendChild(input);
+      const done = () => { try { document.body.removeChild(input); } catch (_) {} };
+      input.onchange = async () => {
+        const file = input.files && input.files[0];
+        done();
+        if (!file) return resolve(null);
+        try {
+          const wantText = as === 'text' || (as === 'auto' && /^(text\/|application\/(json|csv|xml))/i.test(file.type));
+          if (wantText) {
+            const t = await file.text();
+            resolve({ name: file.name, type: file.type, size: file.size, text: t });
+          } else {
+            const buf = await file.arrayBuffer();
+            const bytes = new Uint8Array(buf);
+            let bin = '';
+            const chunk = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunk) {
+              bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+            }
+            const b64 = btoa(bin);
+            const mime = file.type || 'application/octet-stream';
+            resolve({ name: file.name, type: mime, size: file.size, dataUrl: `data:${mime};base64,${b64}` });
+          }
+        } catch (e) { reject(e); }
+      };
+      input.oncancel = () => { done(); resolve(null); };
+      input.click();
+    });
+  }
+
+  /** Speak text out loud. */
+  async function speak(text, { lang = 'en-US', rate = 1.0, pitch = 1.0 } = {}) {
+    const T = plugin('TextToSpeech');
+    Audit.write({ kind: 'phone', action: 'speak', target: 'tts', dir: 'out', out: Audit.bytes(text) });
+    if (T) {
+      return T.speak({ text: String(text ?? ''), lang, rate, pitch });
+    }
+    if (typeof speechSynthesis !== 'undefined') {
+      const u = new SpeechSynthesisUtterance(String(text ?? ''));
+      u.lang = lang; u.rate = rate; u.pitch = pitch;
+      speechSynthesis.speak(u);
+      return;
+    }
+    warn('speak');
+  }
+
+  /** Listen for speech. Returns the transcript string, or '' if cancelled / unavailable. */
+  async function listen({ popup = true, language = 'en-US' } = {}) {
+    const S = plugin('SpeechRecognition');
+    Audit.write({ kind: 'phone', action: 'listen', target: 'mic', dir: 'in' });
+    if (!S) {
+      warn('listen');
+      return '';
+    }
+    try {
+      if (S.requestPermissions) await S.requestPermissions();
+    } catch (_) {}
+    try {
+      if (S.available) {
+        const a = await S.available();
+        if (a && a.available === false) return '';
+      }
+    } catch (_) {}
+    try {
+      const r = await S.start({ language, popup, partialResults: false, maxResults: 1 });
+      const matches = (r && (r.matches || r.results)) || [];
+      return matches[0] || '';
+    } catch (e) {
+      if (e && /cancel|abort/i.test(e.message || '')) return '';
+      throw e;
+    }
+  }
+
   /* ---------- shell self-update ----------
      Downloads the latest Shelf.apk from GitHub Releases and hands it to
      the system installer. No browser. Android still shows one confirm sheet. */
@@ -530,11 +691,12 @@
   window.Phone = {
     isNative,
     ask, allow,
-    notify, remind, cancelReminder, reminders, alarm,
+    notify, remind, cancelReminder, reminders, alarm, openAlarms,
     addEvent, listEvents,
     where, metresBetween, directions, showOnMap,
-    photo, scan, contacts, saveFile,
+    photo, scan, contacts, saveFile, pickFile,
     share, tap, open, dial, text,
+    copy, paste, online, device, keepAwake, allowSleep, speak, listen,
     updateShell,
   };
 })();

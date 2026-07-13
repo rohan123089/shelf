@@ -131,6 +131,121 @@
       },
     },
     {
+      id: 'openAlarms',
+      group: 'Phone',
+      title: 'Open the Clock alarms screen',
+      plain: 'Opens your phone\'s Clock app to the alarm list. Shelf still cannot read that list — this just takes you there.',
+      call: 'await Phone.openAlarms()',
+      returns: '{ ok }',
+      needs: 'the Clock app',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        await Phone.openAlarms();
+        return 'Opened Clock alarms.';
+      },
+    },
+    {
+      id: 'copy',
+      group: 'Phone',
+      title: 'Copy to the clipboard',
+      plain: 'Puts text on the clipboard so you can paste it somewhere else.',
+      call: "await Phone.copy('text to copy')",
+      returns: 'nothing useful',
+      needs: '',
+      try: async () => {
+        await Phone.copy('Hello from Shelf');
+        return 'Copied “Hello from Shelf”.';
+      },
+    },
+    {
+      id: 'paste',
+      group: 'Phone',
+      title: 'Read the clipboard',
+      plain: 'Reads whatever text is currently on the clipboard.',
+      call: 'await Phone.paste()',
+      returns: 'a string',
+      needs: '',
+      try: async () => {
+        const t = await Phone.paste();
+        return t ? ('Clipboard: ' + t.slice(0, 80)) : 'Clipboard is empty.';
+      },
+    },
+    {
+      id: 'online',
+      group: 'Phone',
+      title: 'Am I online',
+      plain: 'Tells you whether the phone has a network connection, and what kind.',
+      call: 'await Phone.online()',
+      returns: '{ connected, connectionType }',
+      needs: '',
+      try: async () => {
+        const s = await Phone.online();
+        return s.connected ? ('Online · ' + (s.connectionType || 'unknown')) : 'Offline';
+      },
+    },
+    {
+      id: 'device',
+      group: 'Phone',
+      title: 'What phone is this',
+      plain: 'Model, platform, OS version, and battery if available.',
+      call: 'await Phone.device()',
+      returns: 'an info object',
+      needs: '',
+      try: async () => {
+        const d = await Phone.device();
+        return [d.model || d.name, d.operatingSystem, d.osVersion].filter(Boolean).join(' · ') || JSON.stringify(d).slice(0, 80);
+      },
+    },
+    {
+      id: 'keepAwake',
+      group: 'Phone',
+      title: 'Keep the screen on',
+      plain: 'Stops the screen from sleeping while your tool is working. Call allowSleep when you are done.',
+      call: 'await Phone.keepAwake()',
+      returns: 'true if it worked',
+      needs: '',
+    },
+    {
+      id: 'allowSleep',
+      group: 'Phone',
+      title: 'Allow the screen to sleep again',
+      plain: 'Turns keep-awake off.',
+      call: 'await Phone.allowSleep()',
+      returns: 'true if it worked',
+      needs: '',
+    },
+    {
+      id: 'pickFile',
+      group: 'Phone',
+      title: 'Pick a file',
+      plain: 'Opens the system file picker. Text files come back as text; others as a data URL you can show or save.',
+      call: "await Phone.pickFile({ accept: '.csv,text/csv' })",
+      returns: '{ name, type, size, text } or { name, type, size, dataUrl }',
+      needs: '',
+    },
+    {
+      id: 'speak',
+      group: 'Phone',
+      title: 'Speak out loud',
+      plain: 'Reads text aloud with the phone\'s voice.',
+      call: "await Phone.speak('Time to log your hours')",
+      returns: 'nothing useful',
+      needs: '',
+      try: async () => {
+        await Phone.speak('It works.');
+        return 'Spoke.';
+      },
+    },
+    {
+      id: 'listen',
+      group: 'Phone',
+      title: 'Listen for speech',
+      plain: 'Listens through the mic and returns what it heard as text.',
+      call: 'await Phone.listen()',
+      returns: 'a transcript string, or empty if cancelled',
+      needs: 'microphone permission, asked when you use it',
+    },
+    {
       id: 'addEvent',
       group: 'Phone',
       title: 'Put something on the calendar',
@@ -295,9 +410,102 @@
       id: 'logged',
       group: 'Limits',
       title: 'Every door is logged',
-      plain: 'Every API call, calendar read, notification, key use, and blocked attempt shows up on Activity — when, which tool, where it went, which way the data moved, how much. Never what was inside.',
-      call: '/* automatic — Net, Phone, Keys, and Guard write the log */',
+      plain: 'Every API call, calendar read, notification, key use, job arm/run, and blocked attempt shows up on Activity — when, which tool, where it went, which way the data moved, how much. Never what was inside.',
+      call: '/* automatic — Net, Phone, Keys, Jobs, and Guard write the log */',
       returns: 'a line on the Activity screen',
+      needs: '',
+    },
+
+    /* ---------- Jobs (background) ---------- */
+    {
+      id: 'jobs-arm',
+      group: 'Jobs',
+      title: 'Schedule background work',
+      plain: 'Your HTML declares what to do and when. Shelf stores that and runs it later — even if the tool is closed. Background ticks are about every 15 minutes or more while Shelf is backgrounded (notify steps). Opening Shelf (or returning to it) catches up the rest — store writes, API calls, and so on.',
+      call: "await Jobs.arm({\n  id: 'morning',\n  when: '08:00',\n  repeat: 'day',\n  steps: [\n    { do: 'notify', title: 'Morning', body: 'Check in' },\n    { do: 'store.set', ns: 'mytool', key: 'last', value: Date.now() },\n  ],\n})",
+      returns: 'the armed job (includes nextRun)',
+      needs: '',
+      try: async () => {
+        const job = await Jobs.arm({
+          id: '_manual_demo',
+          title: 'Manual demo',
+          when: new Date(Date.now() + 90000),
+          steps: [{ do: 'notify', title: 'Shelf job', body: 'Scheduled work ran.' }],
+        });
+        return 'Armed. Next run ~' + new Date(job.nextRun).toLocaleTimeString();
+      },
+    },
+    {
+      id: 'jobs-when',
+      group: 'Jobs',
+      title: 'When a job should run',
+      plain: 'Pass when as a clock time ("08:00" — next occurrence), an ISO date string or Date, a number of milliseconds, or { everyMinutes: 30 } for an interval (floor is about 15 minutes on Android). Use repeat for day, week, hour, month, year after the first fire — or omit repeat for a one-shot that removes itself when done.',
+      call: "await Jobs.arm({ id: 'soon', when: new Date(Date.now() + 120000), steps: [{ do: 'notify', title: 'Soon', body: 'Two minutes later' }] })\nawait Jobs.arm({ id: 'tick', when: { everyMinutes: 30 }, steps: [{ do: 'notify', title: 'Tick', body: 'Half hour' }] })",
+      returns: 'armed job',
+      needs: '',
+    },
+    {
+      id: 'jobs-html',
+      group: 'Jobs',
+      title: 'Put the schedule in the HTML file',
+      plain: 'A script tag with type application/shelf-job holds JSON (same fields as Jobs.arm). When you add or update the file in My files, Shelf reads every such block and arms those jobs. The file is the source of truth for what and when.',
+      call: '<script type="application/shelf-job">\n{\n  "id": "morning",\n  "when": "08:00",\n  "repeat": "day",\n  "steps": [{ "do": "notify", "title": "Morning", "body": "Check in" }]\n}\n</script>',
+      returns: 'jobs armed on save in My files',
+      needs: '',
+    },
+    {
+      id: 'jobs-steps',
+      group: 'Jobs',
+      title: 'What a step can do',
+      plain: 'Each step is { do: "…" } plus fields for that action. Allowed: notify (title, body), remind (title, time/when, body, repeat), alarm (label/title, time/when), speak (text/body), store.set (ns, key, value), store.update (ns, key, op: inc|dec|toggle), net (service, path, method, params, body, optional save: { ns, key }). Unknown do values are refused when you arm.',
+      call: "steps: [\n  { do: 'notify', title: 'Hi', body: 'Hello' },\n  { do: 'store.set', ns: 'mytool', key: 'n', value: 1 },\n  { do: 'store.update', ns: 'mytool', key: 'n', op: 'inc' },\n  { do: 'net', service: 'pubmed', path: '/esearch.fcgi',\n    params: { db: 'pubmed', term: 'test', retmode: 'json' },\n    save: { ns: 'mytool', key: 'last' } },\n  { do: 'speak', text: 'Time to log hours' },\n  { do: 'remind', title: 'Later', time: '20:00', body: 'Reminder' },\n  { do: 'alarm', label: 'Wake', time: '06:30' },\n]",
+      returns: '',
+      needs: 'net steps need the service on Connections; same rules as Net.call',
+    },
+    {
+      id: 'jobs-list',
+      group: 'Jobs',
+      title: 'List armed jobs',
+      plain: 'See every job Shelf is holding — ids, next run times, last run, last error.',
+      call: 'await Jobs.list()',
+      returns: 'array of job objects',
+      needs: '',
+      try: async () => {
+        const all = await Jobs.list();
+        return all.length
+          ? all.map(j => j.id + ' → ' + (j.nextRun ? new Date(j.nextRun).toLocaleString() : 'done')).join(' · ')
+          : 'No jobs armed.';
+      },
+    },
+    {
+      id: 'jobs-run',
+      group: 'Jobs',
+      title: 'Run a job now',
+      plain: 'Force one job to run immediately (all steps), then reschedule if it repeats.',
+      call: "await Jobs.run('morning')",
+      returns: '{ ok, nextRun } or { ok, removed } for a finished one-shot',
+      needs: '',
+    },
+    {
+      id: 'jobs-cancel',
+      group: 'Jobs',
+      title: 'Cancel a job',
+      plain: 'Stops a scheduled job by id and removes it from Shelf\'s list.',
+      call: "await Jobs.cancel('morning')",
+      returns: 'nothing',
+      needs: '',
+      try: async () => {
+        await Jobs.cancel('_manual_demo');
+        return 'Cancelled _manual_demo (if it was armed).';
+      },
+    },
+    {
+      id: 'jobs-limits',
+      group: 'Jobs',
+      title: 'Background limits',
+      plain: 'Android will not keep your tool\'s WebView alive. Shelf uses a background runner (~15 minute floor) for notify steps, plus a reminder notification at nextRun. Full steps (store, net, speak, alarm, remind) catch up when Shelf opens. Intervals shorter than about 15 minutes are raised to that floor. Tools never reach outside on their own — net steps still go through Net.call and the audit log.',
+      call: '/* automatic — open Shelf to catch up; bg tick ≈ notify only */',
+      returns: '',
       needs: '',
     },
   ];

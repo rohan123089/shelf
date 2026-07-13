@@ -180,8 +180,29 @@ That works fine for a few people. If it ever needs to go to a whole class, that'
 
 ---
 
-## Alarms
+## Alarms and other phone doors
 
 `Phone.remind()` schedules a notification. `Phone.alarm('Label', '06:30')` sets a real
-alarm in the phone's Clock app (can ring through silent mode). Shelf cannot read existing
-Clock alarms — Android does not allow that.
+Clock alarm. `Phone.openAlarms()` opens the Clock alarm list (Shelf still cannot *read*
+those alarms — Android does not allow that).
+
+Clipboard, network, device info, keep-awake, file pick, speak, and listen are also on
+`Phone` — see **What tools can do** / `www/AGENTS.md`.
+
+## Background jobs
+
+Tools cannot keep running when you leave them. Instead the HTML **declares** what to do
+and when; Shelf stores that and carries it out — on a background tick (~15+ minutes while
+Shelf is backgrounded, notify steps), and fully when you open Shelf again.
+
+Put a schedule in the file itself:
+
+```html
+<script type="application/shelf-job">
+{ "id": "morning", "when": "08:00", "repeat": "day",
+  "steps": [{ "do": "notify", "title": "Morning", "body": "Check in" }] }
+</script>
+```
+
+My files arms those blocks on add/update. Or call `Jobs.arm({ ... })` from the tool.
+Try `examples/jobs-ping.html`. Details: `www/AGENTS.md` → Jobs.

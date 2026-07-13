@@ -37,6 +37,7 @@
 <script src="lib/keys.js"></script>
 <script src="lib/net.js"></script>
 <script src="lib/phone.js"></script>
+<script src="lib/jobs.js"></script>
 <script>
 /* ============================================================
    SHELL_SCREENS — the shell's own controls. This list is closed.
@@ -141,6 +142,23 @@ Store.on(msg => { if (msg.type === 'summary' || msg.type === 'restore') drawRail
 
 const note = document.getElementById('note');
 const say = t => { note.textContent = t; };
+
+/* Catch up scheduled jobs when Shelf opens or returns to foreground. */
+(async () => {
+  try {
+    if (window.Jobs) {
+      const r = await Jobs.runDue();
+      if (r.length) say('Ran ' + r.length + ' scheduled job' + (r.length === 1 ? '' : 's') + '.');
+    }
+  } catch (_) {}
+})();
+
+const CapApp = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.App;
+if (CapApp && CapApp.addListener) {
+  CapApp.addListener('appStateChange', ({ isActive }) => {
+    if (isActive && window.Jobs) Jobs.runDue().catch(() => {});
+  });
+}
 
 (async () => {
   const el = document.getElementById('ver');

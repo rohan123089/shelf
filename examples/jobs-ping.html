@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Morning ping</title>
+<!--
+  Example TOOL — schedule lives IN THIS FILE.
+  Load via My files. Shelf reads the shelf-job block and arms it.
+-->
+<script type="application/shelf-job">
+{
+  "id": "example-morning-ping",
+  "title": "Morning ping",
+  "when": "08:00",
+  "repeat": "day",
+  "steps": [
+    { "do": "notify", "title": "Morning", "body": "Open Shelf when you can." },
+    { "do": "store.set", "ns": "example", "key": "lastMorningPing", "value": "armed-from-html" }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="mast"><h1>Morning ping</h1></header>
+<p class="note">
+  This file schedules an 8:00 notify every day. Add it in My files — Shelf arms the job.
+  You can also arm from code with the button below (fires in about two minutes once).
+</p>
+<div class="strip" style="border:0; padding:0; margin-top:16px">
+  <button class="btn" id="soon">Ping me in 2 minutes</button>
+  <button class="btn" id="list">List jobs</button>
+</div>
+<p class="note" id="note"></p>
+<script>
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+document.getElementById('soon').onclick = async () => {
+  const job = await Jobs.arm({
+    id: 'example-soon',
+    title: 'Soon',
+    when: new Date(Date.now() + 2 * 60 * 1000),
+    steps: [
+      { do: 'notify', title: 'Shelf job', body: 'Two minutes later.' },
+      { do: 'store.set', ns: 'example', key: 'lastSoon', value: Date.now() },
+    ],
+  });
+  say('Armed. Next ~' + new Date(job.nextRun).toLocaleTimeString());
+};
+
+document.getElementById('list').onclick = async () => {
+  const all = await Jobs.list();
+  say(all.length
+    ? all.map(j => j.id + ' → ' + (j.nextRun ? new Date(j.nextRun).toLocaleString() : 'done')).join(' · ')
+    : 'No jobs.');
+};
+</script>
+</body>
+</html>

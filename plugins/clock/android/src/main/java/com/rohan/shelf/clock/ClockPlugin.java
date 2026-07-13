@@ -52,4 +52,22 @@ public class ClockPlugin extends Plugin {
             call.reject("Could not open the Clock app: " + e.getMessage(), e);
         }
     }
+
+    /**
+     * Opens the Clock app's alarm list. Android does not let apps read
+     * those alarms — this is the closest door: take the user there.
+     */
+    @PluginMethod
+    public void openAlarms(PluginCall call) {
+        Intent intent = new Intent(AlarmClock.ACTION_SHOW_ALARMS);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            getContext().startActivity(intent);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Could not open alarms: " + e.getMessage(), e);
+        }
+    }
 }

@@ -9,6 +9,14 @@
     "LocalNotifications": {
       "smallIcon": "ic_stat_icon",
       "iconColor": "#123A33"
+    },
+    "BackgroundRunner": {
+      "label": "com.rohan.shelf.jobs",
+      "src": "bg-runner.js",
+      "event": "tick",
+      "repeat": true,
+      "interval": 15,
+      "autoStart": true
     }
   }
 }
