@@ -860,12 +860,14 @@
       } catch (_) {}
     })();
     if (H.addListener) {
-      H.addListener('open', ev => {
-        if (ev && ev.path) goShelfPath(ev.path);
-      }).catch(() => {});
+      try {
+        const p = H.addListener('open', ev => {
+          if (ev && ev.path) goShelfPath(ev.path);
+        });
+        if (p && typeof p.then === 'function') p.catch(() => {});
+      } catch (_) {}
     }
   }
-  wireHomeShortcut();
 
   /* ---------- Android hardware back ----------
      Without this, the system button does nothing useful (or exits).
@@ -879,20 +881,23 @@
   function wireBackButton() {
     const App = plugin('App');
     if (!App || !App.addListener) return;
-    App.addListener('backButton', ({ canGoBack }) => {
-      if (canGoBack) {
-        window.history.back();
-        return;
-      }
-      if (!onHome()) {
-        location.href = location.pathname.includes('/apps/') ? '../index.html' : 'index.html';
-        return;
-      }
-      if (App.exitApp) App.exitApp();
-    });
+    try {
+      App.addListener('backButton', ({ canGoBack }) => {
+        if (canGoBack) {
+          window.history.back();
+          return;
+        }
+        if (!onHome()) {
+          location.href = location.pathname.includes('/apps/') ? '../index.html' : 'index.html';
+          return;
+        }
+        if (App.exitApp) App.exitApp();
+      });
+    } catch (_) {}
   }
-  wireBackButton();
 
+  // Expose Phone before wiring listeners — if a listener throws, tools
+  // and the home screen still need Phone.notify / updateShell / ask.
   window.Phone = {
     isNative,
     ask, allow,
@@ -904,4 +909,7 @@
     copy, paste, online, device, keepAwake, allowSleep, speak, listen,
     pinHome, updateShell,
   };
+
+  try { wireHomeShortcut(); } catch (_) {}
+  try { wireBackButton(); } catch (_) {}
 })();

@@ -15,7 +15,7 @@ const PHONE_ACTIONS = [
   'photo', 'scan', 'contacts', 'saveFile', 'pickFile',
   'share', 'tap', 'open', 'dial', 'text',
   'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep', 'speak', 'listen',
-  'updateShell',
+  'pinHome', 'updateShell',
 ];
 
 const JOBS_ACTIONS = ['arm', 'cancel', 'list', 'run', 'runDue', 'fromHtml'];

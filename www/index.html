@@ -148,6 +148,10 @@ async function runSetup() {
   btn.disabled = true;
   say('Asking for permissions…');
   try {
+    if (!window.Phone) {
+      say('Phone layer did not load. Reinstall Shelf from the latest release.');
+      return;
+    }
     if (!Phone.isNative) {
       say('Permissions need the installed app. Open Shelf on your phone and tap Set up.');
       return;
@@ -170,14 +174,62 @@ async function runSetup() {
 
 document.getElementById('setup').onclick = runSetup;
 
-(async () => {
-  const shell = Store.ns('_shell');
-  if (await shell.get('asked', false)) return;
-  if (!Phone.isNative) {
-    say('On the phone, tap Set up to allow notifications, calendar, location, and the rest.');
-    return;
+document.getElementById('update').onclick = async () => {
+  const btn = document.getElementById('update');
+  btn.disabled = true;
+  try {
+    if (!window.Phone || !Phone.updateShell) {
+      say('Phone layer did not load. Reinstall Shelf from the latest release.');
+      return;
+    }
+    const r = await Phone.updateShell({ onStatus: say });
+    if (r.upToDate) say('Already on ' + r.version + '.');
+    else say('Installer opened for ' + (r.version || 'the new build') + '. Confirm to finish.');
+  } catch (e) {
+    say(e.message || String(e));
   }
-  await runSetup();
+  btn.disabled = false;
+};
+
+document.getElementById('backup').onclick = async () => {
+  try {
+    const name = await Store.backup();
+    say(`Saved ${name} to your downloads.`);
+  } catch (e) {
+    say(`Backup failed: ${e.message}`);
+  }
+};
+
+const file = document.getElementById('file');
+document.getElementById('restore').onclick = () => file.click();
+file.onchange = async () => {
+  if (!file.files[0]) return;
+  try {
+    const n = await Store.restore(file.files[0]);
+    say(`Restored ${n} records.`);
+    drawRail();
+  } catch (e) {
+    say(`That file didn't read as a backup: ${e.message}`);
+  }
+  file.value = '';
+};
+
+(async () => {
+  try {
+    const shell = Store.ns('_shell');
+    if (await shell.get('asked', false)) return;
+    if (!window.Phone) {
+      say('Phone layer did not load. Reinstall Shelf from the latest release.');
+      return;
+    }
+    if (!Phone.isNative) {
+      say('On the phone, tap Set up to allow notifications, calendar, location, and the rest.');
+      return;
+    }
+    await runSetup();
+  } catch (e) {
+    say(e.message || String(e));
+  }
 })();
 
 /* Catch up scheduled jobs when Shelf opens or returns to foreground. */
@@ -210,42 +262,6 @@ if (CapApp && CapApp.addListener) {
   } catch (_) {}
   el.textContent = 'Tools: My files. Shell: Get update.';
 })();
-
-document.getElementById('update').onclick = async () => {
-  const btn = document.getElementById('update');
-  btn.disabled = true;
-  try {
-    const r = await Phone.updateShell({ onStatus: say });
-    if (r.upToDate) say('Already on ' + r.version + '.');
-    else say('Installer opened for ' + (r.version || 'the new build') + '. Confirm to finish.');
-  } catch (e) {
-    say(e.message || String(e));
-  }
-  btn.disabled = false;
-};
-
-document.getElementById('backup').onclick = async () => {
-  try {
-    const name = await Store.backup();
-    say(`Saved ${name} to your downloads.`);
-  } catch (e) {
-    say(`Backup failed: ${e.message}`);
-  }
-};
-
-const file = document.getElementById('file');
-document.getElementById('restore').onclick = () => file.click();
-file.onchange = async () => {
-  if (!file.files[0]) return;
-  try {
-    const n = await Store.restore(file.files[0]);
-    say(`Restored ${n} records.`);
-    drawRail();
-  } catch (e) {
-    say(`That file didn't read as a backup: ${e.message}`);
-  }
-  file.value = '';
-};
 </script>
 </body>
 </html>
