@@ -88,13 +88,22 @@
 
     /* ---------- Phone ---------- */
     {
+      id: 'ask',
+      group: 'Phone',
+      title: 'Set up phone permissions',
+      plain: 'Asks for every permission tools need — notifications, calendar, location, camera, contacts, microphone, barcode scanning. The home screen Set up button runs this. Safe to run again.',
+      call: 'await Phone.ask()',
+      returns: '{ notifications, calendar, location, camera, contacts, microphone, scan } status strings',
+      needs: 'the installed app',
+    },
+    {
       id: 'notify',
       group: 'Phone',
       title: 'Notify me now',
       plain: 'Puts a notification on your phone right away, even if this screen is in the background.',
       call: "await Phone.notify('Saved', 'Backup written.')",
       returns: 'nothing useful — just fires',
-      needs: 'notification permission (asked on first launch)',
+      needs: 'notification permission (Set up on the home screen)',
       try: async () => {
         await Phone.notify('It worked', 'This came from Shelf.');
         return 'Notification sent.';
@@ -107,7 +116,7 @@
       plain: 'Makes your phone buzz at a time you choose, even if the tool is closed. A notification — not a Clock alarm.',
       call: "await Phone.remind('Log your hours', '20:00', { repeat: 'day' })",
       returns: 'an id you can cancel with Phone.cancelReminder',
-      needs: 'notification permission (asked on first launch)',
+      needs: 'notification permission (Set up on the home screen)',
       try: async () => {
         const id = await Phone.remind('Test', new Date(Date.now() + 60000));
         return id
@@ -243,7 +252,7 @@
       plain: 'Listens through the mic and returns what it heard as text.',
       call: 'await Phone.listen()',
       returns: 'a transcript string, or empty if cancelled',
-      needs: 'microphone permission, asked when you use it',
+      needs: 'microphone permission (Set up on the home screen)',
     },
     {
       id: 'addEvent',
@@ -252,7 +261,7 @@
       plain: 'Adds an event to every calendar synced to this phone — personal, school, all of them. No separate login.',
       call: "await Phone.addEvent({ title: 'Clinic', start: '2026-07-18T09:00', location: 'Downers Grove' })",
       returns: 'an event id, or null in a browser',
-      needs: 'calendar permission (asked on first launch)',
+      needs: 'calendar permission (Set up on the home screen)',
     },
     {
       id: 'listEvents',
@@ -261,7 +270,7 @@
       plain: 'Lists events between two dates from every calendar on the phone.',
       call: "await Phone.listEvents(new Date(), '2026-08-01')",
       returns: 'an array of events',
-      needs: 'calendar permission',
+      needs: 'calendar permission (Set up on the home screen)',
     },
     {
       id: 'where',
@@ -270,7 +279,7 @@
       plain: 'Reads your current location from the phone. No Google login, no map key.',
       call: 'await Phone.where()',
       returns: '{ lat, lng, accuracy }',
-      needs: 'location permission, asked when you use it',
+      needs: 'location permission (Set up on the home screen)',
       try: async () => {
         const me = await Phone.where();
         if (!me) return 'Location needs the app, or location is off.';
@@ -285,7 +294,7 @@
       plain: 'Opens the camera and reads a QR code or barcode. You get the text inside.',
       call: 'await Phone.scan()',
       returns: 'the text, or null if you cancel',
-      needs: 'camera permission, asked when you use it',
+      needs: 'camera permission (Set up on the home screen)',
     },
     {
       id: 'photo',
@@ -294,7 +303,7 @@
       plain: 'Takes a picture or picks one from your library. You get an image you can show on screen.',
       call: 'await Phone.photo()',
       returns: 'a data URL for an <img>',
-      needs: 'camera or photos permission, asked when you use it',
+      needs: 'camera or photos permission (Set up on the home screen)',
     },
     {
       id: 'contacts',
@@ -303,7 +312,7 @@
       plain: 'Reads every contact synced to the phone — names, phones, emails.',
       call: 'await Phone.contacts()',
       returns: 'an array of contacts',
-      needs: 'contacts permission, asked when you use it',
+      needs: 'contacts permission (Set up on the home screen)',
     },
     {
       id: 'share',

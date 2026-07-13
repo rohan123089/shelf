@@ -264,8 +264,13 @@ key is genuinely needed, it has to live on a server, and that is not this projec
 
 ```js
 Phone.isNative                 // true in the app, false in a browser
-await Phone.ask()              // permissions. index.html does this on first launch.
+await Phone.ask()              // all permissions. Home screen Set up runs this.
 ```
+
+Permissions: the home screen **Set up** button asks for notifications, calendar,
+location, camera, contacts, microphone, and barcode scanning in one pass. First
+launch runs the same thing. Tools still re-ask when they use a capability, in case
+something was denied.
 
 ### Notifications
 
@@ -402,7 +407,8 @@ const list = await Phone.contacts();               // every contact synced to th
 await Phone.saveFile('hours.csv', csv);            // lands in Documents
 ```
 
-Permissions are asked at the moment they're needed — you don't pre-request anything.
+Home screen **Set up** asks for these permissions upfront. Tools also re-ask at the
+moment of use if something was still denied.
 
 ### The rest
 

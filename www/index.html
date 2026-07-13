@@ -19,6 +19,7 @@
 <nav class="tabs" id="tabs"></nav>
 
 <div class="strip">
+  <button class="btn" id="setup">Set up</button>
   <button class="btn" id="backup">Back up</button>
   <button class="btn" id="restore">Restore</button>
   <button class="btn" id="update">Get update</button>
@@ -133,15 +134,51 @@ async function drawRail() {
 drawRail();
 Store.on(msg => { if (msg.type === 'summary' || msg.type === 'restore') drawRail(); });
 
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+function summarizePerms(r) {
+  const order = ['notifications', 'calendar', 'location', 'camera', 'contacts', 'microphone', 'scan'];
+  const keys = order.filter(k => k in r).concat(Object.keys(r).filter(k => !order.includes(k)));
+  return keys.map(k => k + ': ' + r[k]).join(' · ');
+}
+
+async function runSetup() {
+  const btn = document.getElementById('setup');
+  btn.disabled = true;
+  say('Asking for permissions…');
+  try {
+    if (!Phone.isNative) {
+      say('Permissions need the installed app. Open Shelf on your phone and tap Set up.');
+      return;
+    }
+    const r = await Phone.ask();
+    await Store.ns('_shell').set('asked', true);
+    const bad = Object.entries(r).filter(([, v]) =>
+      v && v !== 'granted' && v !== 'prompt' && v !== 'limited');
+    if (bad.length) {
+      say(summarizePerms(r) + '. Denied ones: open Android settings → Apps → Shelf → Permissions.');
+    } else {
+      say(summarizePerms(r) + '.');
+    }
+  } catch (e) {
+    say(e.message || String(e));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.getElementById('setup').onclick = runSetup;
+
 (async () => {
   const shell = Store.ns('_shell');
   if (await shell.get('asked', false)) return;
-  await Phone.ask();
-  await shell.set('asked', true);
+  if (!Phone.isNative) {
+    say('On the phone, tap Set up to allow notifications, calendar, location, and the rest.');
+    return;
+  }
+  await runSetup();
 })();
-
-const note = document.getElementById('note');
-const say = t => { note.textContent = t; };
 
 /* Catch up scheduled jobs when Shelf opens or returns to foreground. */
 (async () => {

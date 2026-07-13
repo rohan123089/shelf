@@ -41,31 +41,62 @@
   const id = () => Math.floor(Math.random() * 2147483000);
 
   /* ---------- permissions ---------- */
-  // Called once on first launch by index.html. Safe to call again.
+  // Flatten plugin permission payloads into a short status string.
+  function permStatus(r) {
+    if (r == null) return 'unavailable';
+    if (typeof r === 'string') return r;
+    if (typeof r.result === 'string') return r.result;
+    if (typeof r.display === 'string') return r.display;
+    for (const k of ['location', 'coarseLocation', 'camera', 'photos',
+                     'contacts', 'speechRecognition']) {
+      if (typeof r[k] === 'string') return r[k];
+    }
+    const vals = Object.values(r).filter(v => typeof v === 'string');
+    return vals[0] || 'unknown';
+  }
+
+  /**
+   * Ask for every phone permission tools need. Home screen Set up runs this;
+   * first launch does too. Safe to call again — Android only re-prompts when
+   * something is still denied / not-yet-asked.
+   */
   async function ask() {
     const results = {};
+
     const LN = plugin('LocalNotifications');
     if (LN) {
-      try { results.notifications = (await LN.requestPermissions()).display; } catch (_) { results.notifications = 'error'; }
+      try { results.notifications = permStatus(await LN.requestPermissions()); }
+      catch (_) { results.notifications = 'error'; }
     } else if ('Notification' in window) {
       results.notifications = await Notification.requestPermission();
+    } else {
+      results.notifications = 'unavailable';
     }
 
-    const Cal = plugin('CapacitorCalendar');
-    if (Cal) {
-      try {
-        await Cal.requestFullCalendarAccess();
-        results.calendar = 'granted';
-      } catch (_) { results.calendar = 'denied'; }
-    }
+    results.calendar = await allow('calendar');
+    results.location = await allow('location');
+    results.camera = await allow('camera');
+    results.contacts = await allow('contacts');
+    results.microphone = await allow('mic');
+    results.scan = await allow('scan');
 
-    // Asked lazily, the first time an app actually uses them — Android
-    // shows a nicer prompt when it arrives with a reason attached.
     return results;
   }
 
   /** Ask for one permission at the moment it's needed. */
   async function allow(what) {
+    if (what === 'calendar') {
+      const Cal = plugin('CapacitorCalendar');
+      if (!Cal || !Cal.requestFullCalendarAccess) return 'unavailable';
+      try { return permStatus(await Cal.requestFullCalendarAccess()); }
+      catch (_) { return 'denied'; }
+    }
+    if (what === 'mic' || what === 'microphone') {
+      const S = plugin('SpeechRecognition');
+      if (!S || !S.requestPermissions) return 'unavailable';
+      try { return permStatus(await S.requestPermissions()); }
+      catch (_) { return 'denied'; }
+    }
     const P = {
       location: 'Geolocation',
       camera: 'Camera',
@@ -74,7 +105,8 @@
     }[what];
     const M = plugin(P);
     if (!M || !M.requestPermissions) return 'unavailable';
-    try { return await M.requestPermissions(); } catch (_) { return 'denied'; }
+    try { return permStatus(await M.requestPermissions()); }
+    catch (_) { return 'denied'; }
   }
 
   /* ---------- notifications ---------- */
@@ -178,6 +210,11 @@
     const Cal = plugin('CapacitorCalendar');
     if (!Cal) { warn('addEvent'); return null; }
 
+    const cal = await allow('calendar');
+    if (cal !== 'granted') {
+      throw new Error('Calendar permission is ' + cal + '. Tap Set up on the Shelf home screen.');
+    }
+
     const s = when(start);
     const e = end ? when(end) : new Date(s.getTime() + 60 * 60 * 1000);
 
@@ -195,6 +232,12 @@
   async function listEvents(from, to) {
     const Cal = plugin('CapacitorCalendar');
     if (!Cal) { warn('listEvents'); return []; }
+
+    const cal = await allow('calendar');
+    if (cal !== 'granted') {
+      throw new Error('Calendar permission is ' + cal + '. Tap Set up on the Shelf home screen.');
+    }
+
     const res = await Cal.listEventsInRange({ from: when(from).getTime(), to: when(to).getTime() });
     const events = res.result || res.events || [];
     // How many events an app read, and over what window. Never the events.
@@ -236,6 +279,7 @@
   async function where({ precise = true } = {}) {
     const G = plugin('Geolocation');
     Audit.write({ kind: 'phone', action: 'location', target: 'gps', dir: 'in' });
+    await allow('location');
 
     if (G) {
       const p = await G.getCurrentPosition({ enableHighAccuracy: precise, timeout: 15000 });
