@@ -204,6 +204,29 @@ function buildBrief() {
   lines.push('When the file is loaded through My files, the runner injects the shim, guard,');
   lines.push('and shell.css — do not re-load store.js / phone.js / net.js / jobs.js inside that file.');
   lines.push('');
+  lines.push('AUTOMATIC / BACKGROUND WORK (HTML tools)');
+  lines.push('Loaded tools cannot keep running after the user leaves. Do NOT use setInterval,');
+  lines.push('service workers, or background fetch in the tool. Declare work instead:');
+  lines.push('');
+  lines.push('Preferred — schedule lives IN the HTML file (Shelf arms it when My files saves):');
+  lines.push('<script type="application/shelf-job">');
+  lines.push('{ "id": "morning", "when": "08:00", "repeat": "day",');
+  lines.push('  "steps": [');
+  lines.push('    { "do": "notify", "title": "Morning", "body": "Check in" },');
+  lines.push('    { "do": "store.set", "ns": "mytool", "key": "last", "value": 1 }');
+  lines.push('  ] }');
+  lines.push('</script>');
+  lines.push('');
+  lines.push('Or from code while the tool is open:');
+  lines.push("await Jobs.arm({ id: 'soon', when: new Date(Date.now()+120000), steps: [{ do: 'notify', title: 'Hi', body: 'Later' }] });");
+  lines.push("await Jobs.cancel('soon');  await Jobs.list();  await Jobs.run('soon');");
+  lines.push('');
+  lines.push('when: "HH:MM" | ISO/Date | { everyMinutes: N }  (N floored ~15 on Android)');
+  lines.push('repeat: day | week | hour | month | year | omit for one-shot');
+  lines.push('steps.do: notify | remind | alarm | speak | store.set | store.update | net');
+  lines.push('Background tick (~15+ min) can fire notify. Opening Shelf runs due jobs fully');
+  lines.push('(store, net, …). Example: examples/jobs-ping.html');
+  lines.push('');
   lines.push('CAPABILITIES');
 
   const grouped = byGroup();
@@ -240,6 +263,7 @@ function buildBrief() {
     for (const e of grouped[g]) {
       html += `<div class="cap">
         <h3>${esc(e.title)}</h3>
+        <p>${esc(e.plain)}</p>
         <pre>${esc(e.call)}</pre>
         <div class="acts"><button type="button" data-copy-id="${e.id}">Copy</button></div>
       </div>`;

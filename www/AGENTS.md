@@ -18,9 +18,9 @@ No framework, no bundler, no npm on the web side. You edit an HTML file; you loa
 on the phone. Rebuild only when the shell itself changes.
 
 **Capabilities live in one place:** [`lib/manual.js`](lib/manual.js) (`window.MANUAL`).
-The on-phone screen **What tools can do** renders from it. If you add a capability to
-`Phone` / `Net` / `Store`, add a `MANUAL` entry in the **same commit**. If it isn't in
-`MANUAL`, it doesn't exist.
+The on-phone screen **What tools can do** renders from it (plain words, For an AI, cheat
+sheet). If you add a capability to `Phone` / `Net` / `Store` / `Jobs`, add a `MANUAL`
+entry in the **same commit**. If it isn't in `MANUAL`, it doesn't exist.
 
 ---
 
@@ -44,7 +44,7 @@ shell screen that operates the plumbing). Worked examples belong in `examples/`,
 
 ---
 
-## The seven rules
+## The eight rules
 
 1. **Every path is relative. Never start a path with `/`.**
    `../lib/store.js` — right. `/lib/store.js` — blank white screen. This is the number
@@ -55,7 +55,7 @@ shell screen that operates the plumbing). Worked examples belong in `examples/`,
    airplane mode. (`guard.js` will physically block a CDN link anyway — see below.)
 
 3. **Classic scripts only.** No `import`/`export`, no `type="module"`, no npm packages in
-   web code. `Store`, `Phone`, `Keys`, `Net`, `Audit`, `Guard` are globals loaded by
+   web code. `Store`, `Phone`, `Keys`, `Net`, `Jobs`, `Audit`, `Guard` are globals loaded by
    `<script src>` (or injected by the loader for a loaded tool). Every file must still
    open on its own in a browser with no server when it carries its own script tags.
 
@@ -70,6 +70,10 @@ shell screen that operates the plumbing). Worked examples belong in `examples/`,
 
 7. **Degrade, don't crash.** Every `Phone.*` call is safe in a plain browser — it warns
    and returns null. Gate phone-only buttons on `Phone.isNative`.
+
+8. **Background work is declared, not kept alive.** Tools cannot run JS after the user
+   leaves. Put what + when in the HTML (`application/shelf-job` or `Jobs.arm`). Shelf
+   stores and runs it. Never rely on `setInterval` / service workers in a loaded tool.
 
 ---
 
@@ -91,6 +95,7 @@ directly. **Loaded tools skip this** — the runner injects the globals and guar
 <script src="../lib/keys.js"></script>
 <script src="../lib/net.js"></script>
 <script src="../lib/phone.js"></script>
+<script src="../lib/jobs.js"></script>
 <script>
   const db = Store.ns('yourtool');
 </script>
@@ -110,6 +115,11 @@ list is the shell's controls and it is closed.
 **Porting an existing HTML page:** swap `localStorage` for `db.get`/`db.set` (they're
 async — `await` them), swap `fetch()` for `Net.call()`, strip CDN links, check every path
 is relative. Do not restructure it. Load it through My files.
+
+**Automatic / background work in a loaded HTML tool:** do not try to keep a timer alive
+after the user leaves. Put a `<script type="application/shelf-job">` JSON block in the
+file (or call `Jobs.arm` when the tool runs). Shelf arms it on My files save and runs the
+steps later. See **Jobs** below and `examples/jobs-ping.html`.
 
 ---
 

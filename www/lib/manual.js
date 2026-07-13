@@ -447,8 +447,8 @@
     {
       id: 'jobs-html',
       group: 'Jobs',
-      title: 'Put the schedule in the HTML file',
-      plain: 'A script tag with type application/shelf-job holds JSON (same fields as Jobs.arm). When you add or update the file in My files, Shelf reads every such block and arms those jobs. The file is the source of truth for what and when.',
+      title: 'Put the schedule in the HTML file (preferred for loaded tools)',
+      plain: 'For My files tools, put the schedule in the HTML itself. A script tag with type application/shelf-job holds JSON (same fields as Jobs.arm). When you add or update the file in My files, Shelf reads every such block and arms those jobs. The file is the source of truth for what and when — the tool does not need to be open for Shelf to follow it.',
       call: '<script type="application/shelf-job">\n{\n  "id": "morning",\n  "when": "08:00",\n  "repeat": "day",\n  "steps": [{ "do": "notify", "title": "Morning", "body": "Check in" }]\n}\n</script>',
       returns: 'jobs armed on save in My files',
       needs: '',
