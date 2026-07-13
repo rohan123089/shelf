@@ -355,6 +355,19 @@
       },
     },
     {
+      id: 'pinHome',
+      group: 'Phone',
+      title: 'Add to Android home screen',
+      plain: 'Asks Android to put a shortcut on your phone\'s home screen. You confirm in the system prompt. Later, tapping it opens Shelf at that tool.',
+      call: "await Phone.pinHome({ id: 'tool-1', label: 'counter', path: 'apps/run.html?id=1' })",
+      returns: '{ ok: true } when the prompt was shown',
+      needs: 'the installed app; Android 8+; a launcher that supports pinned shortcuts',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        return 'Use Add to home screen on a tool in My files.';
+      },
+    },
+    {
       id: 'updateShell',
       group: 'Phone',
       title: 'Update Shelf',

@@ -139,6 +139,9 @@ in the iframe — Capacitor's plugin bridge only exists on the parent.
 Adding a file with the **same name** replaces the existing tool in place (same id). Use
 **Update** on a row, or **Add or update**, so you do not collect duplicates.
 
+**Add to home screen** (phone only) asks Android to put a launcher shortcut for that
+tool. Tap it later and Shelf opens that file. See `Phone.pinHome`.
+
 A loaded tool is exactly as constrained and logged as anything else. There is no
 separate API for loaded tools. An example written for the loader is the same HTML you
 keep forever — it never needs to be baked into `www/apps/`.
@@ -409,6 +412,12 @@ await Phone.open('tel:6305151234');    // or a map link, a file
 Phone.dial('6305151234');
 Phone.text('6305151234', 'Running late');
 Phone.tap();                           // haptic buzz
+
+await Phone.pinHome({                  // Android home-screen shortcut
+  id: 'tool-abc',
+  label: 'counter',
+  path: 'apps/run.html?id=abc',        // www-relative, no leading /
+});
 ```
 
 ---

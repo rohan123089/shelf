@@ -61,6 +61,7 @@ day-to-day tools.
 1. Write (or edit) an HTML file — start from `examples/counter.html` if you want.
 2. On the phone: **My files** → **Add a tool** → pick the file (or paste the HTML).
 3. Open it. It has `Store`, `Phone`, `Net`, and the same guard as everything else.
+   Optional: **Add to home screen** puts an Android launcher shortcut for that tool.
 
 No sync. No GitHub. No wait. When you change the file, add it again (same name replaces).
 

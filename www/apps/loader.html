@@ -56,6 +56,7 @@
 <p class="note" style="margin-top:12px">
   Add an HTML tool after install. Same file name replaces the old copy — no duplicates.
   Opened tools fill the screen; phone back returns here.
+  On the phone, <strong>Add to home screen</strong> asks Android to put a shortcut on your launcher.
   Scheduled work: put <code>application/shelf-job</code> blocks in the HTML, or call <code>Jobs.arm</code> — Shelf runs them in the background.
   See <a href="manual.html">what tools can do</a>.
 </p>
@@ -163,6 +164,7 @@ async function draw() {
       <div class="meta">${fmtSize(f.html.length)} · updated ${fmtWhen(f.added)}</div>
       <div class="acts">
         <a href="run.html?id=${encodeURIComponent(f.id)}">Open</a>
+        ${Phone.isNative ? `<button type="button" data-pin="${f.id}">Add to home screen</button>` : ''}
         <button type="button" data-up="${f.id}">Update</button>
         <button type="button" data-rm="${f.id}">Remove</button>
       </div>
@@ -209,6 +211,24 @@ document.getElementById('save-paste').onclick = async () => {
 };
 
 document.getElementById('list').onclick = async (e) => {
+  const pin = e.target.closest('[data-pin]');
+  if (pin) {
+    const id = pin.getAttribute('data-pin');
+    const all = await files();
+    const f = all.find(x => x.id === id);
+    if (!f) return;
+    try {
+      await Phone.pinHome({
+        id: 'tool-' + f.id,
+        label: f.name.replace(/\.html$/i, '') || f.name,
+        path: 'apps/run.html?id=' + encodeURIComponent(f.id),
+      });
+      say('Confirm on the next prompt to put ' + f.name + ' on your Android home screen.');
+    } catch (err) {
+      say(err.message || String(err));
+    }
+    return;
+  }
   const up = e.target.closest('[data-up]');
   if (up) {
     replaceId = up.getAttribute('data-up');

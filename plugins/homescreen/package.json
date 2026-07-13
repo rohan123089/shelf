@@ -1,0 +1,14 @@
+{
+  "name": "@shelf/homescreen",
+  "version": "1.0.0",
+  "description": "Pin a Shelf tool shortcut to the Android home screen",
+  "files": ["android"],
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=7.0.0"
+  }
+}

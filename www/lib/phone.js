@@ -756,6 +756,73 @@
     return { upToDate: false, version: tag, installed: true };
   }
 
+  /**
+   * Ask Android to put a shortcut on the phone's home screen (launcher).
+   * The system shows its own confirm prompt. Tapping the shortcut later
+   * opens Shelf at `path` (www-relative, no leading /).
+   *
+   *   await Phone.pinHome({
+   *     id: 'tool-abc',
+   *     label: 'counter',
+   *     path: 'apps/run.html?id=abc',
+   *   });
+   */
+  async function pinHome({ id, label, path }) {
+    if (!id || !label || !path) {
+      throw new Error('pinHome needs id, label, and path.');
+    }
+    if (String(path).startsWith('/')) {
+      throw new Error('path must be relative (no leading /).');
+    }
+    Audit.write({
+      kind: 'phone', action: 'pin-home', target: 'launcher', dir: 'local',
+      note: label,
+    });
+    const H = plugin('Homescreen');
+    if (H && H.pin) {
+      const support = H.isSupported ? await H.isSupported() : { supported: true };
+      if (support && support.supported === false) {
+        throw new Error('This launcher does not support pinning shortcuts.');
+      }
+      return H.pin({ id: String(id), label: String(label), path: String(path) });
+    }
+    if (isNative) {
+      throw new Error('This build cannot pin shortcuts. Update Shelf, then try again.');
+    }
+    warn('pinHome');
+    throw new Error('Add to home screen only works in the installed Android app.');
+  }
+
+  /** Navigate to a www-root-relative path from any shell page. */
+  function goShelfPath(path) {
+    if (!path || path.startsWith('/') || /^https?:/i.test(path)) return;
+    const inApps = /\/apps\//.test(location.pathname || '');
+    const next = inApps ? '../' + path : path;
+    if (location.pathname + location.search === new URL(next, location.href).pathname + new URL(next, location.href).search) {
+      return;
+    }
+    location.href = next;
+  }
+
+  function wireHomeShortcut() {
+    const H = plugin('Homescreen');
+    if (!H) return;
+    (async () => {
+      try {
+        if (H.consume) {
+          const pending = await H.consume();
+          if (pending && pending.path) goShelfPath(pending.path);
+        }
+      } catch (_) {}
+    })();
+    if (H.addListener) {
+      H.addListener('open', ev => {
+        if (ev && ev.path) goShelfPath(ev.path);
+      }).catch(() => {});
+    }
+  }
+  wireHomeShortcut();
+
   /* ---------- Android hardware back ----------
      Without this, the system button does nothing useful (or exits).
      History back when there is history; otherwise leave an app page
@@ -791,6 +858,6 @@
     photo, scan, contacts, saveFile, pickFile,
     share, tap, open, dial, text,
     copy, paste, online, device, keepAwake, allowSleep, speak, listen,
-    updateShell,
+    pinHome, updateShell,
   };
 })();
