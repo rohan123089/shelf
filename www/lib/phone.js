@@ -582,10 +582,21 @@
 
     say('Checking for updates…');
     const headers = await githubHeaders();
-    const release = await httpGet(
+    if (!headers.Authorization) {
+      say('No GitHub token — private Releases need Keys → github, or SHELF_UPDATE_TOKEN in the build.');
+    }
+    let release = await httpGet(
       `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`,
       headers
     );
+    if (typeof release === 'string') {
+      try { release = JSON.parse(release); } catch (_) {
+        throw new Error('GitHub returned a non-JSON release list.');
+      }
+    }
+    if (!release || typeof release !== 'object') {
+      throw new Error('Could not read the latest release from GitHub.');
+    }
 
     const tag = (release.tag_name || '').replace(/^v/, '');
     const asset = (release.assets || []).find(a =>
@@ -628,23 +639,51 @@
     });
 
     // Stream to disk — do NOT pull the APK into JS as base64 (hangs on ~30MB+).
-    const path = 'Shelf-update.apk';
-    const hasAuth = !!(headers.Authorization);
-    const downloadUrl = hasAuth
-      ? asset.url
-      : (asset.browser_download_url || asset.url);
-    const dlHeaders = hasAuth
-      ? { ...headers, Accept: 'application/octet-stream' }
-      : { 'User-Agent': 'Shelf', Accept: '*/*' };
-
     if (!FS.downloadFile) {
       throw new Error(
         'This build cannot stream large updates. Download Shelf.apk from GitHub Releases once, then Get update will work.'
       );
     }
 
+    const path = 'Shelf-update.apk';
+    const auth = headers.Authorization || null;
+    const attempts = [];
+    if (auth && asset.url) {
+      attempts.push({
+        url: asset.url,
+        headers: {
+          Authorization: auth,
+          Accept: 'application/octet-stream',
+          'User-Agent': 'Shelf',
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+      });
+    }
+    if (asset.browser_download_url) {
+      attempts.push({
+        url: asset.browser_download_url,
+        headers: auth
+          ? { Authorization: auth, Accept: 'application/octet-stream', 'User-Agent': 'Shelf' }
+          : { 'User-Agent': 'Shelf', Accept: '*/*' },
+      });
+    }
+    if (!attempts.length && asset.url) {
+      attempts.push({
+        url: asset.url,
+        headers: { Accept: 'application/octet-stream', 'User-Agent': 'Shelf' },
+      });
+    }
+    if (!attempts.length) throw new Error('Latest release has no downloadable APK URL.');
+
     let lastPct = -1;
     let progressHandle = null;
+    let filePath = null;
+    let lastErr = null;
+    const heartbeat = setInterval(() => {
+      if (lastPct < 0) say(mb ? `Downloading (~${mb} MB)… still working` : 'Downloading… still working');
+      else say(`Downloading ${tag || 'update'}… ${lastPct}%`);
+    }, 10000);
+
     try {
       if (FS.addListener) {
         progressHandle = await FS.addListener('progress', ev => {
@@ -656,29 +695,64 @@
           say(`Downloading ${tag || 'update'}… ${pct}%`);
         });
       }
-      await FS.downloadFile({
-        url: downloadUrl,
-        path,
-        directory: 'CACHE',
-        headers: dlHeaders,
-        progress: true,
-        readTimeout: 120000,
-        connectTimeout: 30000,
-      });
+
+      for (let i = 0; i < attempts.length; i++) {
+        const attempt = attempts[i];
+        try {
+          say(mb
+            ? `Downloading ${tag || asset.name} (~${mb} MB)${i ? ' (try ' + (i + 1) + ')' : ''}…`
+            : `Downloading ${tag || asset.name}${i ? ' (try ' + (i + 1) + ')' : ''}…`);
+          try { await FS.deleteFile({ path, directory: 'CACHE' }); } catch (_) {}
+          const result = await FS.downloadFile({
+            url: attempt.url,
+            path,
+            directory: 'CACHE',
+            headers: attempt.headers,
+            progress: true,
+            readTimeout: 300000,
+            connectTimeout: 60000,
+          });
+
+          let st = null;
+          try { st = await FS.stat({ path, directory: 'CACHE' }); } catch (_) {}
+          const size = st && st.size != null ? Number(st.size) : 0;
+          if (size && size < 1000000) {
+            throw new Error('Download was only ' + size + ' bytes — not a real APK (token or network?).');
+          }
+          if (asset.size && size && size < asset.size * 0.85) {
+            throw new Error('Download incomplete (' + size + ' of ' + asset.size + ' bytes).');
+          }
+
+          filePath = (result && result.path)
+            || ((await FS.getUri({ path, directory: 'CACHE' })).uri || '').replace(/^file:\/\//, '');
+          if (!filePath) throw new Error('Download finished but the APK path is missing.');
+          lastErr = null;
+          break;
+        } catch (e) {
+          lastErr = e;
+          filePath = null;
+        }
+      }
     } finally {
+      clearInterval(heartbeat);
       try { if (progressHandle && progressHandle.remove) await progressHandle.remove(); } catch (_) {}
-      try { if (FS.removeAllListeners) await FS.removeAllListeners(); } catch (_) {}
     }
 
-    const { uri } = await FS.getUri({ path, directory: 'CACHE' });
-    const filePath = (uri || '').replace(/^file:\/\//, '');
+    if (!filePath) {
+      const msg = (lastErr && (lastErr.message || String(lastErr))) || 'unknown error';
+      throw new Error(
+        'Could not download the APK. ' + msg +
+        (auth ? '' : ' Add a GitHub token under Keys (service: github), or set SHELF_UPDATE_TOKEN for the next build.')
+      );
+    }
+
     say('Opening installer…');
     Audit.write({
       kind: 'phone', action: 'update-install', target: 'package', dir: 'local',
       note: tag || path,
     });
 
-    await Install.installApk({ filePath: filePath || uri });
+    await Install.installApk({ filePath: filePath });
     return { upToDate: false, version: tag, installed: true };
   }
 

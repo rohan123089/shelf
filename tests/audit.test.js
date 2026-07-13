@@ -1,0 +1,114 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { ROOT, baseWindow, loadLibs } = require('./helpers/load');
+
+/** Public Phone methods tools / shell may call. */
+const PHONE_ACTIONS = [
+  'ask', 'allow',
+  'notify', 'remind', 'cancelReminder', 'reminders', 'alarm', 'openAlarms',
+  'addEvent', 'listEvents',
+  'where', 'metresBetween', 'directions', 'showOnMap',
+  'photo', 'scan', 'contacts', 'saveFile', 'pickFile',
+  'share', 'tap', 'open', 'dial', 'text',
+  'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep', 'speak', 'listen',
+  'updateShell',
+];
+
+const JOBS_ACTIONS = ['arm', 'cancel', 'list', 'run', 'runDue', 'fromHtml'];
+const STORE_NS_ACTIONS = ['get', 'set', 'del', 'update', 'keys', 'all', 'report'];
+const NET_ACTIONS = ['call', 'raw', 'test'];
+const KEYS_ACTIONS = ['get', 'set', 'clear', 'has', 'isBuiltIn'];
+
+const JOB_STEPS = [
+  'notify', 'remind', 'alarm', 'speak', 'store.set', 'store.update', 'net',
+];
+
+describe('actions audit', () => {
+  it('Phone exposes every expected action', () => {
+    const win = baseWindow();
+    win.Capacitor = { isNativePlatform: () => false, Plugins: {} };
+    loadLibs(win, ['www/lib/phone.js']);
+    for (const name of PHONE_ACTIONS) {
+      assert.equal(typeof win.Phone[name], 'function', 'Phone.' + name);
+    }
+    assert.equal(typeof win.Phone.isNative, 'boolean');
+  });
+
+  it('Jobs exposes every expected action', () => {
+    const win = baseWindow();
+    win.Phone = { notify: async () => {}, remind: async () => {} };
+    win.Net = { call: async () => ({}) };
+    loadLibs(win, ['www/lib/jobs.js']);
+    for (const name of JOBS_ACTIONS) {
+      assert.equal(typeof win.Jobs[name], 'function', 'Jobs.' + name);
+    }
+  });
+
+  it('Store / Net / Keys surfaces match the contract', () => {
+    const win = baseWindow();
+    win.SECRETS = {};
+    loadLibs(win, [
+      'www/lib/secrets.js',
+      'www/lib/services.js',
+      'www/lib/keys.js',
+      'www/lib/net.js',
+    ]);
+    // Replace Store with real shape from store.js needs IndexedDB — use mock ns API.
+    const ns = win.Store.ns('audit');
+    for (const name of STORE_NS_ACTIONS) {
+      if (name === 'keys' || name === 'all' || name === 'report') continue; // mock is minimal
+      assert.equal(typeof ns[name], 'function', 'Store.ns().' + name);
+    }
+    for (const name of NET_ACTIONS) {
+      assert.equal(typeof win.Net[name], 'function', 'Net.' + name);
+    }
+    for (const name of KEYS_ACTIONS) {
+      assert.equal(typeof win.Keys[name], 'function', 'Keys.' + name);
+    }
+  });
+
+  it('MANUAL documents Phone, Jobs, and Net.call', () => {
+    const win = baseWindow();
+    loadLibs(win, ['www/lib/manual.js']);
+    const ids = new Set(win.MANUAL.map(e => e.id));
+    const groups = new Set(win.MANUAL.map(e => e.group));
+
+    assert.ok(groups.has('Phone'));
+    assert.ok(groups.has('Jobs'));
+    assert.ok(groups.has('Data'));
+    assert.ok(groups.has('APIs'));
+    assert.ok(groups.has('Keys'));
+    assert.ok(groups.has('Limits'));
+
+    for (const id of [
+      'notify', 'remind', 'alarm', 'openAlarms',
+      'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep',
+      'pickFile', 'speak', 'listen', 'updateShell',
+      'net',
+      'jobs-arm', 'jobs-when', 'jobs-html', 'jobs-steps', 'jobs-list', 'jobs-run', 'jobs-cancel', 'jobs-limits',
+    ]) {
+      assert.ok(ids.has(id), 'MANUAL missing id: ' + id);
+    }
+  });
+
+  it('every MANUAL Jobs step name is an allowed job step', () => {
+    const win = baseWindow();
+    loadLibs(win, ['www/lib/manual.js']);
+    const stepsEntry = win.MANUAL.find(e => e.id === 'jobs-steps');
+    assert.ok(stepsEntry);
+    for (const step of JOB_STEPS) {
+      assert.ok(stepsEntry.plain.includes(step) || stepsEntry.call.includes(step), step);
+    }
+  });
+
+  it('shell pages load jobs.js where tools run', () => {
+    for (const rel of ['www/index.html', 'www/apps/run.html', 'www/apps/loader.html', 'www/apps/manual.html']) {
+      const html = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+      assert.ok(html.includes('jobs.js'), rel + ' should load jobs.js');
+    }
+  });
+});

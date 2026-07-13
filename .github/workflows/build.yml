@@ -33,6 +33,9 @@ jobs:
       - name: Install
         run: npm install
 
+      - name: Test
+        run: npm test
+
       # Optional: fine-grained PAT (Contents: Read on this repo) so Get update works
       # when the repo is private. Anyone with the APK can extract it — use a read-only token.
       - name: Bake update token
