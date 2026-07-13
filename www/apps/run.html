@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Run</title>
+<link rel="stylesheet" href="../lib/shell.css">
+<style>
+  html, body {
+    height: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+  .bar {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 10px var(--pad);
+    padding-top: max(10px, env(safe-area-inset-top));
+    background: var(--drape);
+    border-bottom: 1px solid var(--line);
+    flex: none;
+  }
+  .bar .back { position: static; margin: 0; }
+  .bar .name {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .06em;
+    color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #frame {
+    display: block;
+    width: 100%;
+    height: calc(100% - 44px);
+    border: 0;
+    background: var(--drape);
+  }
+  .miss {
+    padding: var(--pad);
+    color: var(--muted);
+    font-size: 14px;
+  }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <a class="back" href="loader.html">My files</a>
+  <span class="name" id="title"></span>
+</div>
+<iframe id="frame" title="Loaded app"></iframe>
+<p class="miss" id="miss" hidden>That app is not on this phone. Go back and add it again.</p>
+
+<script src="../lib/guard.js"></script>
+<script src="../lib/store.js"></script>
+<script src="../lib/audit.js"></script>
+<script src="../lib/services.js"></script>
+<script src="../lib/connections.js"></script>
+<script src="../lib/keys.js"></script>
+<script src="../lib/net.js"></script>
+<script src="../lib/phone.js"></script>
+<script>
+(async () => {
+  const id = new URLSearchParams(location.search).get('id');
+  const frame = document.getElementById('frame');
+  const miss = document.getElementById('miss');
+
+  const all = await Store.ns('_apps').get('files', []);
+  const app = all.find(f => f.id === id);
+
+  if (!app) {
+    frame.hidden = true;
+    miss.hidden = false;
+    document.getElementById('title').textContent = 'Missing';
+    return;
+  }
+
+  document.title = app.name;
+  document.getElementById('title').textContent = app.name;
+
+  // Net/Phone/Audit live on this window (aliased into the iframe), so the
+  // log reads __app from here. The shim also sets it inside the iframe.
+  window.__app = 'file:' + app.name;
+
+  // Escape so a user's HTML cannot break out of the shim block.
+  const safeName = String(app.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+
+  const shim = '<script>' +
+    "window.__app = 'file:' + '" + safeName + "';" +
+    'window.Store = parent.Store;' +
+    'window.Phone = parent.Phone;' +
+    'window.Net = parent.Net;' +
+    'window.Keys = parent.Keys;' +
+    'window.Audit = parent.Audit;' +
+    'window.SERVICES = parent.SERVICES;' +
+    'window.Connections = parent.Connections;' +
+    '<\/script>';
+
+  const guard = '<script src="../lib/guard.js"><\/script>';
+  const css = '<link rel="stylesheet" href="../lib/shell.css">';
+
+  frame.srcdoc = shim + guard + css + (app.html || '');
+})();
+</script>
+</body>
+</html>

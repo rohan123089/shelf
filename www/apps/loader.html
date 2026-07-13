@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>My files</title>
+<link rel="stylesheet" href="../lib/shell.css">
+<style>
+  label {
+    display: block;
+    font-family: var(--mono); font-size: 10px; letter-spacing: .09em; text-transform: uppercase;
+    color: var(--muted); margin: 14px 0 5px;
+  }
+  input, textarea {
+    width: 100%;
+    font-family: var(--mono); font-size: 13px;
+    padding: 10px 11px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: var(--ink);
+  }
+  textarea { resize: vertical; line-height: 1.5; min-height: 120px; }
+  input:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--deep); outline-offset: 1px;
+  }
+
+  .file {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 13px 15px; margin-bottom: 8px;
+  }
+  .file b { font-size: 14px; display: block; }
+  .file .meta {
+    font-family: var(--mono); font-size: 10.5px;
+    color: var(--muted); margin-top: 3px;
+  }
+  .file .acts { display: flex; gap: 8px; margin-top: 10px; }
+  .file .acts a, .file .acts button {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .07em; text-transform: uppercase;
+    background: none; border: 1px solid var(--line); border-radius: 2px;
+    color: var(--tab); padding: 6px 9px; cursor: pointer; text-decoration: none;
+  }
+  .empty {
+    font-size: 13px; color: var(--muted); margin-top: 8px; line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+
+<a class="back" href="../index.html">Shelf</a>
+
+<header class="mast">
+  <h1>My files</h1>
+</header>
+
+<p class="note" style="margin-top:12px">
+  Add an HTML tool after install. No rebuild. Loaded tools get the same Store, Phone, Net, and guard as anything else.
+  See <a href="manual.html">what tools can do</a>.
+</p>
+
+<div class="strip" style="flex-direction:column; border:0; padding:0; margin-top:16px; gap:8px">
+  <button class="btn" id="pick">Add a tool</button>
+</div>
+<input type="file" id="file" accept=".html,text/html" hidden>
+
+<label>Or paste HTML</label>
+<input id="paste-name" placeholder="mytool.html" autocapitalize="off" spellcheck="false">
+<textarea id="paste" placeholder="<!DOCTYPE html>…"></textarea>
+<div class="strip" style="border:0; padding:0; margin-top:10px">
+  <button class="btn" id="save-paste">Save paste</button>
+</div>
+
+<p class="note" id="note"></p>
+
+<label style="margin-top:24px">Saved tools</label>
+<div id="list"></div>
+
+<script src="../lib/guard.js"></script>
+<script src="../lib/store.js"></script>
+<script src="../lib/audit.js"></script>
+<script src="../lib/services.js"></script>
+<script src="../lib/connections.js"></script>
+<script src="../lib/keys.js"></script>
+<script src="../lib/net.js"></script>
+<script src="../lib/phone.js"></script>
+<script>
+const db = Store.ns('_apps');
+const MAX = 2 * 1024 * 1024; // ~2 MB
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+function fmtSize(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+function fmtWhen(ts) {
+  return new Date(ts).toLocaleString(undefined, {
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
+}
+
+async function files() {
+  return await db.get('files', []);
+}
+
+async function save(name, html) {
+  if (!html || !html.trim()) {
+    say('Nothing to save.');
+    return false;
+  }
+  if (html.length > MAX) {
+    say('Too large. Keep each app under about 2 MB.');
+    return false;
+  }
+  const all = await files();
+  all.unshift({
+    id: uid(),
+    name: name || 'untitled.html',
+    html,
+    added: Date.now(),
+  });
+  await db.set('files', all);
+  return true;
+}
+
+async function draw() {
+  const all = await files();
+  const list = document.getElementById('list');
+  if (!all.length) {
+    list.innerHTML = '<p class="empty">No tools yet. Add a file or paste HTML above.</p>';
+    return;
+  }
+  list.innerHTML = all.map(f => `
+    <div class="file" data-id="${f.id}">
+      <b>${esc(f.name)}</b>
+      <div class="meta">${fmtSize(f.html.length)} · added ${fmtWhen(f.added)}</div>
+      <div class="acts">
+        <a href="run.html?id=${encodeURIComponent(f.id)}">Open</a>
+        <button type="button" data-rm="${f.id}">Remove</button>
+      </div>
+    </div>`).join('');
+}
+
+function esc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+document.getElementById('pick').onclick = () => document.getElementById('file').click();
+
+document.getElementById('file').onchange = async (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const html = await file.text();
+    if (!(await save(file.name, html))) return;
+    say(`Saved ${file.name}.`);
+    draw();
+  } catch (err) {
+    say(`Could not read that file: ${err.message}`);
+  }
+};
+
+document.getElementById('save-paste').onclick = async () => {
+  const name = document.getElementById('paste-name').value.trim() || 'pasted.html';
+  const html = document.getElementById('paste').value;
+  if (!(await save(name, html))) return;
+  document.getElementById('paste').value = '';
+  say(`Saved ${name}.`);
+  draw();
+};
+
+document.getElementById('list').onclick = async (e) => {
+  const btn = e.target.closest('[data-rm]');
+  if (!btn) return;
+  const id = btn.getAttribute('data-rm');
+  const all = (await files()).filter(f => f.id !== id);
+  await db.set('files', all);
+  say('Removed.');
+  draw();
+};
+
+draw();
+</script>
+</body>
+</html>

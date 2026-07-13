@@ -1,0 +1,133 @@
+/* ============================================================
+   net.js — how apps call an API.
+   Classic script. Exposes window.Net. Load after keys.js + services.js.
+
+       const r = await Net.call('openai', '/chat/completions', {
+         body: { model: 'gpt-4o-mini', messages: [{ role:'user', content:'hi' }] }
+       });
+
+   The key gets attached for you. Apps never see it, never store it,
+   never pass it around.
+
+   Requests go out through the phone's own network stack, not the
+   browser's — so CORS does not apply and you can call any API
+   directly, with no server in the middle.
+
+   In a laptop browser this falls back to normal fetch, where CORS
+   DOES apply and some of these calls will be blocked. That's not a
+   bug in your code. Test API work on the phone.
+   ============================================================ */
+(function () {
+  'use strict';
+
+  const cap = () => window.Capacitor;
+  const http = () => (cap() && cap().Plugins && cap().Plugins.CapacitorHttp) || null;
+
+  function qs(params) {
+    const p = new URLSearchParams(params || {}).toString();
+    return p ? '?' + p : '';
+  }
+
+  /** Raw request. No key, no service. Use Net.call unless you have a reason. */
+  async function raw(url, { method = 'GET', headers = {}, body = null, params = null } = {}) {
+    const H = http();
+    const full = url + qs(params);
+
+    if (H) {
+      const res = await H.request({
+        url: full,
+        method,
+        headers: body ? { 'Content-Type': 'application/json', ...headers } : headers,
+        data: body || undefined,
+      });
+      if (res.status >= 400) throw httpError(res.status, res.data, full);
+      return res.data;
+    }
+
+    // browser fallback — Guard.rawFetch is the one path allowed out
+    const f = (window.Guard && Guard.rawFetch) || fetch;
+    const res = await f(full, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json', ...headers } : headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    let data;
+    try { data = JSON.parse(text); } catch (_) { data = text; }
+    if (!res.ok) throw httpError(res.status, data, full);
+    return data;
+  }
+
+  function httpError(status, data, url) {
+    const detail =
+      (data && data.error && (data.error.message || data.error)) ||
+      (typeof data === 'string' ? data.slice(0, 200) : JSON.stringify(data).slice(0, 200));
+    const e = new Error(
+      status === 401 || status === 403
+        ? `That key was rejected (${status}). Check it on the Keys screen.`
+        : `Request failed (${status}). ${detail}`
+    );
+    e.status = status;
+    e.data = data;
+    e.url = url;
+    return e;
+  }
+
+  /**
+   * Call a service from services.js. The key is looked up and attached
+   * according to that service's auth rule.
+   *
+   *   Net.call('gemini', '/models/gemini-2.0-flash:generateContent', {
+   *     method: 'POST',
+   *     body: { contents: [{ parts: [{ text: 'hello' }] }] },
+   *   });
+   */
+  async function call(serviceId, path = '', opts = {}) {
+    // Connections added from the phone land in SERVICES asynchronously.
+    if (window.Connections) await Connections.ready;
+
+    const svc = (window.SERVICES || {})[serviceId];
+    if (!svc) throw new Error(`No service called "${serviceId}". Add it to lib/services.js.`);
+
+    const auth = svc.auth || { in: 'none' };
+    const headers = { ...(svc.headers || {}), ...(opts.headers || {}) };
+    const params = { ...(svc.params || {}), ...(opts.params || {}) };
+
+    if (auth.in !== 'none') {
+      const key = auth.optional
+        ? await Keys.get(serviceId)          // fine if missing
+        : await Keys.require(serviceId);     // throws a message you can show
+
+      if (key) {
+        if (auth.in === 'header') headers[auth.name] = (auth.prefix || '') + key;
+        else if (auth.in === 'query') params[auth.name] = key;
+      }
+    }
+
+    const method = opts.method || (opts.body ? 'POST' : 'GET');
+    const url = svc.base + path;
+
+    // Every outside call gets written down: who called, where it went,
+    // how much went out, how much came back. Never the contents.
+    return Audit.around({
+      kind: 'net',
+      action: method.toLowerCase(),
+      target: `${serviceId} ${path}`.trim(),
+      dir: opts.body ? 'both' : 'in',
+      out: Audit.bytes(opts.body),
+    }, () => raw(url, { method, headers, body: opts.body || null, params }));
+  }
+
+  /** Used by the Test button on the Keys screen. Returns true, or throws. */
+  async function test(serviceId) {
+    const svc = (window.SERVICES || {})[serviceId];
+    if (!svc || !svc.test) throw new Error('This service has no test set up.');
+    await call(serviceId, svc.test.path, {
+      method: svc.test.method || 'GET',
+      params: svc.test.params,
+    });
+    return true;
+  }
+
+  window.Net = { call, raw, test };
+})();

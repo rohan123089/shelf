@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shelf</title>
+<link rel="stylesheet" href="lib/shell.css">
+</head>
+<body>
+
+<header class="mast">
+  <h1>Shelf</h1>
+  <span class="date" id="date"></span>
+</header>
+
+<!-- Tool status lines from db.report(). Hidden while empty. -->
+<div class="rail" id="rail"></div>
+
+<nav class="tabs" id="tabs"></nav>
+
+<div class="strip">
+  <button class="btn" id="backup">Back up</button>
+  <button class="btn" id="restore">Restore</button>
+</div>
+<p class="note" id="note"></p>
+
+<input type="file" id="file" accept="application/json" hidden>
+
+<script src="lib/guard.js"></script>
+<script src="lib/store.js"></script>
+<script src="lib/audit.js"></script>
+<script src="lib/services.js"></script>
+<script src="lib/connections.js"></script>
+<script src="lib/keys.js"></script>
+<script src="lib/net.js"></script>
+<script src="lib/phone.js"></script>
+<script>
+/* ============================================================
+   SHELL_SCREENS — the shell's own controls. This list is closed.
+   New functionality is a loaded tool (My files), not an entry here.
+   ============================================================ */
+const SHELL_SCREENS = [
+  {
+    name: 'My files',
+    blurb: 'Add a tool. Open it. No rebuild.',
+    file: 'apps/loader.html',
+    ns: '_apps',
+    accent: '#3D6B8E',
+  },
+  {
+    name: 'What tools can do',
+    blurb: 'Every door, in plain words and for an AI.',
+    file: 'apps/manual.html',
+    ns: 'manual',
+    accent: '#7A8B99',
+  },
+  {
+    name: 'Keys',
+    blurb: 'Your API keys. Paste, test, done.',
+    file: 'apps/keys.html',
+    ns: 'keys',
+    accent: '#4A5A66',
+  },
+  {
+    name: 'Connections',
+    blurb: 'Reach something new. No computer needed.',
+    file: 'apps/connect.html',
+    ns: 'connect',
+    accent: '#1F6F63',
+  },
+  {
+    name: 'Activity',
+    blurb: 'Everything this shell has called, and where it went.',
+    file: 'apps/activity.html',
+    ns: 'activity',
+    accent: '#6B5B95',
+  },
+];
+
+const SHELL_NS = new Set(SHELL_SCREENS.map(s => s.ns));
+const LOADED_ACCENT = '#C45C26';
+
+document.getElementById('date').textContent =
+  new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+
+const tabs = document.getElementById('tabs');
+
+function tabHtml(a) {
+  return `
+  <a class="tab" href="${a.file}" style="--accent:${a.accent}">
+    <span class="code">${a.ns}</span>
+    <h2>${a.name}</h2>
+    <p>${a.blurb}</p>
+  </a>`;
+}
+
+function shellTabs() {
+  return SHELL_SCREENS.map(tabHtml).join('');
+}
+
+tabs.innerHTML = shellTabs();
+
+(async () => {
+  const files = await Store.ns('_apps').get('files', []);
+  const tools = files.map(f => tabHtml({
+    name: f.name,
+    blurb: 'Loaded tool.',
+    file: 'apps/run.html?id=' + encodeURIComponent(f.id),
+    ns: 'file',
+    accent: LOADED_ACCENT,
+  })).join('');
+  // Tools first, shell controls second.
+  tabs.innerHTML = tools + shellTabs();
+})();
+
+async function drawRail() {
+  const summaries = await Store.summaries();
+  const rail = document.getElementById('rail');
+  rail.innerHTML = Object.keys(summaries)
+    .filter(ns => !SHELL_NS.has(ns) && !ns.startsWith('_'))
+    .map(ns => {
+      const s = summaries[ns];
+      return `<div class="stat">
+        <b>${s.value}</b>
+        <span>${s.label}${s.hint ? ' · ' + s.hint : ''}</span>
+      </div>`;
+    }).join('');
+}
+drawRail();
+Store.on(msg => { if (msg.type === 'summary' || msg.type === 'restore') drawRail(); });
+
+(async () => {
+  const shell = Store.ns('_shell');
+  if (await shell.get('asked', false)) return;
+  await Phone.ask();
+  await shell.set('asked', true);
+})();
+
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+document.getElementById('backup').onclick = async () => {
+  try {
+    const name = await Store.backup();
+    say(`Saved ${name} to your downloads.`);
+  } catch (e) {
+    say(`Backup failed: ${e.message}`);
+  }
+};
+
+const file = document.getElementById('file');
+document.getElementById('restore').onclick = () => file.click();
+file.onchange = async () => {
+  if (!file.files[0]) return;
+  try {
+    const n = await Store.restore(file.files[0]);
+    say(`Restored ${n} records.`);
+    drawRail();
+  } catch (e) {
+    say(`That file didn't read as a backup: ${e.message}`);
+  }
+  file.value = '';
+};
+</script>
+</body>
+</html>

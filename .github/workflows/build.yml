@@ -1,0 +1,116 @@
+# Builds Shelf and posts a finished app under Releases.
+#
+# Works immediately with no setup — it just produces a debug build.
+# Add a keystore (see README) and it starts producing a proper signed
+# release build instead. Nothing here needs changing when you do.
+
+name: Build the app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:            # a "Run workflow" button you can tap from your phone
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install
+        run: npm install
+
+      - name: Icon and splash screen
+        run: npx @capacitor/assets generate --android || echo "no assets/ — using the default icon"
+
+      - name: Create the Android project
+        run: |
+          npx cap add android || true      # already exists on later runs
+          npx cap sync android
+
+      # Every build gets a higher number than the last, so a new one installs
+      # over an old one instead of being refused.
+      - name: Version it
+        id: v
+        run: |
+          CODE=${{ github.run_number }}
+          NAME="1.0.$CODE"
+          sed -i "s/versionCode .*/versionCode $CODE/"     android/app/build.gradle
+          sed -i "s/versionName .*/versionName \"$NAME\"/" android/app/build.gradle
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      # Is there a signing key? If not, fall back to a debug build so this
+      # still works on day one.
+      - name: Is there a keystore
+        id: k
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then echo "signed=yes" >> "$GITHUB_OUTPUT";
+          else echo "signed=no" >> "$GITHUB_OUTPUT"; fi
+
+      # ---------- signed release ----------
+      - name: Build and sign
+        if: steps.k.outputs.signed == 'yes'
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          echo "$KEYSTORE" | base64 -d > keystore.jks
+
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+          cd ..
+
+          TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          UNSIGNED=android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+          "$TOOLS/zipalign" -p -f 4 "$UNSIGNED" aligned.apk
+          "$TOOLS/apksigner" sign \
+            --ks keystore.jks \
+            --ks-pass "env:KS_PASS" \
+            --key-pass "env:KS_PASS" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --out Shelf.apk aligned.apk
+
+          "$TOOLS/apksigner" verify --print-certs Shelf.apk
+          rm -f keystore.jks aligned.apk
+
+      # ---------- fallback, until a keystore exists ----------
+      - name: Build (debug)
+        if: steps.k.outputs.signed == 'no'
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../Shelf.apk
+
+      - name: Publish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.name }}
+          name: Shelf ${{ steps.v.outputs.name }}
+          files: Shelf.apk
+          body: |
+            **Open this page on your phone and tap `Shelf.apk` to install.**
+
+            Android will ask whether to allow installs from your browser.
+            Say yes — it only asks once.
+
+            Installing over an existing copy keeps your data.
+            Uninstalling deletes it. Back up first, from the home screen.

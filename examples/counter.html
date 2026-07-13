@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Counter</title>
+<!--
+  Tiny example TOOL — not part of the shell.
+  Load through My files. Shelf injects Store, Phone, Net, Keys, guard, and shell.css.
+  Paths that start with "/" blank the screen — keep everything relative if you add any.
+
+  Store  — data on the phone, nothing leaves.
+  Phone  — notify, remind, calendar, location, …
+  Net    — call an API by service name; you never see the key.
+-->
+</head>
+<body>
+
+<header class="mast">
+  <h1>Counter</h1>
+</header>
+
+<div class="rail">
+  <div class="stat"><b id="count">0</b><span>times tapped</span></div>
+</div>
+
+<div class="strip" style="flex-direction:column; border:0; padding:0; margin-top:20px">
+  <button class="btn" id="bump">Add one</button>
+  <button class="btn" id="ping">Notify me now</button>
+  <button class="btn" id="api">Call an API</button>
+</div>
+<p class="note" id="note"></p>
+
+<script>
+/* One namespace per tool. Lowercase, no colon. */
+const db = Store.ns('counter');
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+async function draw() {
+  const n = await db.get('count', 0);           // Store: read
+  document.getElementById('count').textContent = n;
+  await db.report({ value: n, label: 'times tapped' });  // home screen line
+}
+draw();
+
+document.getElementById('bump').onclick = async () => {
+  await db.update('count', 0, n => n + 1);      // Store: change
+  Phone.tap();                                  // Phone: haptic
+  draw();
+};
+
+document.getElementById('ping').onclick = async () => {
+  await Phone.notify('It worked', 'This came from the phone, not the page.');
+  say('Sent.');
+};
+
+/* Name the service; Net attaches the key. Never put a key in this file. */
+document.getElementById('api').onclick = async () => {
+  say('Asking PubMed...');
+  try {
+    const r = await Net.call('pubmed', '/esearch.fcgi', {
+      params: { db: 'pubmed', term: 'ayahuasca', retmode: 'json' },
+    });
+    say(`PubMed has ${r.esearchresult.count} papers on ayahuasca.`);
+  } catch (err) {
+    say(err.message);
+  }
+};
+</script>
+</body>
+</html>

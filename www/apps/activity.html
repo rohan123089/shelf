@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Activity</title>
+<link rel="stylesheet" href="../lib/shell.css">
+<style>
+  .filters { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 16px 0 18px; }
+  .filters::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: none;
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase;
+    padding: 7px 11px; border-radius: 2px; cursor: pointer;
+    background: transparent; color: var(--muted); border: 1px solid var(--line);
+  }
+  .chip[aria-pressed="true"] { background: var(--deep); color: var(--drape); border-color: var(--deep); }
+
+  .line {
+    display: grid;
+    grid-template-columns: 14px 1fr auto;
+    gap: 11px;
+    align-items: baseline;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .arrow { font-family: var(--mono); font-size: 13px; line-height: 1; color: var(--muted); }
+  .line.bad .arrow, .line.bad .what { color: var(--tab); }
+
+  .what { font-size: 13.5px; font-weight: 600; }
+  .who {
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: .05em;
+    color: var(--muted); margin-top: 3px;
+  }
+  .when {
+    font-family: var(--mono); font-size: 10.5px; color: var(--line);
+    white-space: nowrap; text-align: right;
+  }
+
+  .empty {
+    padding: 44px 0; text-align: center;
+    font-family: var(--mono); font-size: 11.5px; letter-spacing: .05em;
+    color: var(--muted); line-height: 1.9;
+  }
+</style>
+</head>
+<body>
+
+<a class="back" href="../index.html">Shelf</a>
+
+<header class="mast">
+  <h1>Activity</h1>
+  <span class="date" id="count"></span>
+</header>
+
+<div class="filters" id="filters">
+  <button class="chip" data-k="all"     aria-pressed="true">Everything</button>
+  <button class="chip" data-k="net"     aria-pressed="false">APIs</button>
+  <button class="chip" data-k="phone"   aria-pressed="false">Phone</button>
+  <button class="chip" data-k="key"     aria-pressed="false">Keys</button>
+  <button class="chip" data-k="conn"    aria-pressed="false">Connections</button>
+  <button class="chip" data-k="blocked" aria-pressed="false">Blocked</button>
+</div>
+
+<div id="log"></div>
+
+<div class="strip">
+  <button class="btn" id="save">Save log</button>
+  <button class="btn" id="wipe">Clear log</button>
+</div>
+<p class="note" id="note">Kept on this phone. Records where things went, never what was in them.</p>
+
+<script src="../lib/guard.js"></script>
+<script src="../lib/store.js"></script>
+<script src="../lib/audit.js"></script>
+<script>
+let all = [];
+let filter = 'all';
+
+const ARROW = { out: '\u2191', in: '\u2193', both: '\u21c5', local: '\u00b7' };
+
+const ago = t => {
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.floor(s / 60) + 'm ago';
+  if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+  return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+};
+
+const size = n => !n ? '' : n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} kB`;
+
+function draw() {
+  const rows = filter === 'all' ? all : all.filter(e => e.kind === filter);
+  const log = document.getElementById('log');
+
+  document.getElementById('count').textContent = all.length ? `${all.length} events` : '';
+
+  if (!rows.length) {
+    log.innerHTML = `<p class="empty">
+      Nothing here yet.<br>
+      Every API call, calendar read and key use will land on this page.
+    </p>`;
+    return;
+  }
+
+  log.innerHTML = rows.map(e => {
+    const moved = [e.out && '\u2191' + size(e.out), e.in && '\u2193' + size(e.in)]
+      .filter(Boolean).join('  ');
+
+    const detail = [
+      e.app,
+      e.kind === 'blocked' ? 'refused' : e.action,
+      moved,
+      e.ms ? e.ms + 'ms' : '',
+    ].filter(Boolean).join('  \u00b7  ');
+
+    return `<div class="line ${e.ok ? '' : 'bad'}">
+      <span class="arrow">${ARROW[e.dir] || '\u00b7'}</span>
+      <div>
+        <div class="what">${e.target}</div>
+        <div class="who">${detail}</div>
+        ${e.note ? `<div class="who">${e.note}</div>` : ''}
+      </div>
+      <span class="when">${ago(e.at)}</span>
+    </div>`;
+  }).join('');
+}
+
+async function load() { all = await Audit.entries(); draw(); }
+load();
+
+document.getElementById('filters').addEventListener('click', e => {
+  const chip = e.target.closest('.chip');
+  if (!chip) return;
+  filter = chip.dataset.k;
+  [...document.querySelectorAll('.chip')].forEach(c =>
+    c.setAttribute('aria-pressed', String(c === chip)));
+  draw();
+});
+
+document.getElementById('save').onclick = () => {
+  const blob = new Blob([JSON.stringify(all, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `shelf-activity-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  document.getElementById('note').textContent = 'Saved to your downloads.';
+};
+
+document.getElementById('wipe').onclick = async () => {
+  await Audit.clear();
+  await load();
+  document.getElementById('note').textContent = 'Cleared.';
+};
+</script>
+</body>
+</html>

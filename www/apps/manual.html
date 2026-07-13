@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>What tools can do</title>
+<link rel="stylesheet" href="../lib/shell.css">
+<style>
+  .modes { display: flex; gap: 6px; margin: 18px 0 20px; }
+  .mode {
+    flex: 1;
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase;
+    padding: 9px; border-radius: 2px; cursor: pointer;
+    background: transparent; color: var(--muted); border: 1px solid var(--line);
+  }
+  .mode[aria-pressed="true"] { background: var(--deep); color: var(--drape); border-color: var(--deep); }
+
+  .panel { display: none; }
+  .panel.on { display: block; }
+
+  .cap {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 13px 15px; margin-bottom: 8px;
+  }
+  .cap h3 {
+    font-size: 15px; font-weight: 700; margin: 0 0 6px; color: var(--ink);
+    font-family: var(--sans); letter-spacing: 0; text-transform: none;
+    border: 0; padding: 0;
+  }
+  .cap p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+  .cap .acts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .cap .acts button {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .07em; text-transform: uppercase;
+    background: none; border: 1px solid var(--line); border-radius: 2px;
+    color: var(--tab); padding: 6px 9px; cursor: pointer;
+  }
+  .cap pre, .cheat pre {
+    margin: 8px 0 0;
+    font-family: var(--mono); font-size: 11.5px; line-height: 1.55;
+    background: var(--deep); color: #DCE5E0;
+    padding: 10px 12px; border-radius: var(--radius);
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .group {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--muted); margin: 26px 0 10px; padding-bottom: 7px; border-bottom: 1px solid var(--line);
+  }
+  .group:first-child { margin-top: 8px; }
+  .lead { font-size: 14px; line-height: 1.6; color: var(--muted); margin: 0 0 4px; }
+  .lead b { color: var(--ink); font-weight: 700; }
+  .result {
+    font-family: var(--mono); font-size: 11.5px; color: var(--deep);
+    margin-top: 8px; line-height: 1.45;
+  }
+</style>
+</head>
+<body>
+
+<a class="back" href="../index.html">Shelf</a>
+
+<header class="mast">
+  <h1>What tools can do</h1>
+</header>
+
+<p class="lead" style="margin-top:14px">
+  <b>What Shelf will lend a tool — and what it will not.</b>
+  Loaded tools and built-in screens get the same doors.
+</p>
+
+<div class="modes">
+  <button class="mode" data-m="plain" aria-pressed="true">In plain words</button>
+  <button class="mode" data-m="ai"    aria-pressed="false">For an AI</button>
+  <button class="mode" data-m="cheat" aria-pressed="false">Cheat sheet</button>
+</div>
+
+<p class="note" id="note"></p>
+
+<section class="panel on" id="p-plain"></section>
+<section class="panel" id="p-ai"></section>
+<section class="panel" id="p-cheat"></section>
+
+<script src="../lib/guard.js"></script>
+<script src="../lib/store.js"></script>
+<script src="../lib/audit.js"></script>
+<script src="../lib/services.js"></script>
+<script src="../lib/connections.js"></script>
+<script src="../lib/keys.js"></script>
+<script src="../lib/net.js"></script>
+<script src="../lib/phone.js"></script>
+<script src="../lib/manual.js"></script>
+<script>
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+const GROUPS = ['Data', 'Phone', 'APIs', 'Keys', 'Limits'];
+
+function byGroup() {
+  const out = {};
+  for (const g of GROUPS) out[g] = [];
+  for (const e of MANUAL) (out[e.group] || (out[e.group] = [])).push(e);
+  return out;
+}
+
+async function copy(text, said) {
+  try {
+    await navigator.clipboard.writeText(text);
+    say(said);
+  } catch (_) {
+    say('Copying is blocked here — select the text instead.');
+  }
+}
+
+function esc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/* ---------- tabs ---------- */
+
+document.querySelectorAll('.mode').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.mode').forEach(b => b.setAttribute('aria-pressed', 'false'));
+    btn.setAttribute('aria-pressed', 'true');
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('on'));
+    document.getElementById('p-' + btn.dataset.m).classList.add('on');
+  };
+});
+
+/* ---------- plain words ---------- */
+
+(function drawPlain() {
+  const root = document.getElementById('p-plain');
+  const grouped = byGroup();
+  let html = '';
+  for (const g of GROUPS) {
+    if (!grouped[g] || !grouped[g].length) continue;
+    html += `<div class="group">${g}</div>`;
+    for (const e of grouped[g]) {
+      html += `<div class="cap" data-id="${e.id}">
+        <h3>${esc(e.title)}</h3>
+        <p>${esc(e.plain)}</p>
+        ${e.try ? `<div class="acts"><button type="button" data-try="${e.id}">Try it</button></div>
+                   <div class="result" id="r-${e.id}"></div>` : ''}
+      </div>`;
+    }
+  }
+  root.innerHTML = html;
+
+  root.onclick = async ev => {
+    const btn = ev.target.closest('[data-try]');
+    if (!btn) return;
+    const id = btn.getAttribute('data-try');
+    const entry = MANUAL.find(x => x.id === id);
+    const out = document.getElementById('r-' + id);
+    out.textContent = 'Working…';
+    try {
+      const msg = await entry.try();
+      out.textContent = msg == null ? 'Done.' : String(msg);
+    } catch (err) {
+      out.textContent = err.message || String(err);
+    }
+  };
+})();
+
+/* ---------- AI brief (generated from MANUAL only) ---------- */
+
+const HEADER = `<script src="../lib/guard.js"><\/script>
+<script src="../lib/store.js"><\/script>
+<script src="../lib/audit.js"><\/script>
+<script src="../lib/services.js"><\/script>
+<script src="../lib/connections.js"><\/script>
+<script src="../lib/keys.js"><\/script>
+<script src="../lib/net.js"><\/script>
+<script src="../lib/phone.js"><\/script>`;
+
+function buildBrief() {
+  const lines = [];
+  lines.push('Shelf is a Capacitor Android shell. Its job is to lend powers to small HTML tools:');
+  lines.push('notify, calendar, location, keys, APIs. Tools are the point. The shell is plumbing.');
+  lines.push('');
+  lines.push('Read www/AGENTS.md and follow it. lib/manual.js is the machine-readable list of');
+  lines.push('capabilities — if it is not in MANUAL, it does not exist.');
+  lines.push('');
+  lines.push('RULES');
+  lines.push('1. Every path is relative. Never start a path with "/".');
+  lines.push('2. Nothing loads from the internet (no CDN).');
+  lines.push('3. Classic scripts only — no modules, no npm, no framework.');
+  lines.push('4. One Store namespace per tool, lowercase, no colon.');
+  lines.push('5. Never fetch() an outside host — use Net.call(). Guard blocks and logs the rest.');
+  lines.push('6. Never touch a key. Name a service; Net attaches it.');
+  lines.push('7. Phone.* degrades in a browser. Gate phone-only UI on Phone.isNative.');
+  lines.push('');
+  lines.push('LOADED TOOLS = BUILT-IN TOOLS');
+  lines.push('An HTML file loaded after install through My files gets the same globals');
+  lines.push('(Store, Phone, Net, Keys, Audit, SERVICES, Connections), the same guard.js,');
+  lines.push('and the same Activity log. There is no separate API for loaded tools.');
+  lines.push('Write one file; load it on the phone. Do not add shell screens for user jobs.');
+  lines.push('');
+  lines.push('SCRIPT HEADER (baked/local files under www/ — exact order; guard.js first):');
+  lines.push(HEADER);
+  lines.push('');
+  lines.push('When the file is loaded through My files, the runner injects the shim, guard,');
+  lines.push('and shell.css — do not re-load store.js / phone.js / net.js inside that file.');
+  lines.push('');
+  lines.push('CAPABILITIES');
+
+  const grouped = byGroup();
+  for (const g of GROUPS) {
+    if (!grouped[g] || !grouped[g].length) continue;
+    lines.push('');
+    lines.push('## ' + g);
+    for (const e of grouped[g]) {
+      lines.push('');
+      lines.push(e.title);
+      lines.push(e.plain);
+      lines.push(e.call);
+      if (e.returns) lines.push('Returns: ' + e.returns);
+      if (e.needs) lines.push('Needs: ' + e.needs);
+    }
+  }
+
+  lines.push('');
+  lines.push('Build one self-contained HTML tool. Load it via My files on the phone.');
+  lines.push('Do not add it to the shell. Link ../lib/shell.css and use its classes when you can.');
+  return lines.join('\n');
+}
+
+(function drawAi() {
+  const root = document.getElementById('p-ai');
+  const brief = buildBrief();
+  let html = `<div class="strip" style="border:0; padding:0; margin-bottom:14px">
+    <button class="btn" id="copy-all">Copy everything</button>
+  </div>`;
+  const grouped = byGroup();
+  for (const g of GROUPS) {
+    if (!grouped[g] || !grouped[g].length) continue;
+    html += `<div class="group">${g}</div>`;
+    for (const e of grouped[g]) {
+      html += `<div class="cap">
+        <h3>${esc(e.title)}</h3>
+        <pre>${esc(e.call)}</pre>
+        <div class="acts"><button type="button" data-copy-id="${e.id}">Copy</button></div>
+      </div>`;
+    }
+  }
+  root.innerHTML = html;
+  document.getElementById('copy-all').onclick = () => copy(brief, 'Brief copied.');
+  root.addEventListener('click', ev => {
+    const btn = ev.target.closest('[data-copy-id]');
+    if (!btn) return;
+    const e = MANUAL.find(x => x.id === btn.getAttribute('data-copy-id'));
+    if (!e) return;
+    const block = [e.title, e.plain, e.call,
+      e.returns ? 'Returns: ' + e.returns : '',
+      e.needs ? 'Needs: ' + e.needs : ''].filter(Boolean).join('\n');
+    copy(block, 'Copied.');
+  });
+})();
+
+/* ---------- cheat sheet ---------- */
+
+(function drawCheat() {
+  const root = document.getElementById('p-cheat');
+  const grouped = byGroup();
+  let html = '';
+  for (const g of GROUPS) {
+    if (!grouped[g] || !grouped[g].length) continue;
+    html += `<div class="group">${g}</div>`;
+    for (const e of grouped[g]) {
+      html += `<div class="cap cheat">
+        <h3>${esc(e.title)}</h3>
+        <pre>${esc(e.call)}</pre>
+        <div class="acts"><button type="button" data-copy-id="${e.id}">Copy</button></div>
+      </div>`;
+    }
+  }
+  root.innerHTML = html;
+  root.addEventListener('click', ev => {
+    const btn = ev.target.closest('[data-copy-id]');
+    if (!btn) return;
+    const e = MANUAL.find(x => x.id === btn.getAttribute('data-copy-id'));
+    if (e) copy(e.call, 'Copied.');
+  });
+})();
+</script>
+</body>
+</html>
