@@ -48,11 +48,79 @@
     if (typeof r.result === 'string') return r.result;
     if (typeof r.display === 'string') return r.display;
     for (const k of ['location', 'coarseLocation', 'camera', 'photos',
-                     'contacts', 'speechRecognition']) {
+                     'contacts', 'speechRecognition', 'sms']) {
       if (typeof r[k] === 'string') return r[k];
     }
     const vals = Object.values(r).filter(v => typeof v === 'string');
     return vals[0] || 'unknown';
+  }
+
+  /** Labels for the Set up checklist (stable order). */
+  const PERM_ORDER = [
+    'notifications', 'calendar', 'location', 'camera',
+    'contacts', 'messages', 'microphone', 'scan',
+  ];
+
+  /**
+   * Check current permission state without prompting.
+   * Home Set up screen uses this to draw the checklist.
+   */
+  async function status() {
+    const results = {};
+
+    const LN = plugin('LocalNotifications');
+    if (LN && LN.checkPermissions) {
+      try { results.notifications = permStatus(await LN.checkPermissions()); }
+      catch (_) { results.notifications = 'unknown'; }
+    } else if ('Notification' in window) {
+      results.notifications = Notification.permission;
+    } else {
+      results.notifications = 'unavailable';
+    }
+
+    results.calendar = await checkOne('calendar');
+    results.location = await checkOne('location');
+    results.camera = await checkOne('camera');
+    results.contacts = await checkOne('contacts');
+    results.messages = await checkOne('messages');
+    results.microphone = await checkOne('mic');
+    results.scan = await checkOne('scan');
+
+    return results;
+  }
+
+  async function checkOne(what) {
+    if (what === 'calendar') {
+      const Cal = plugin('CapacitorCalendar');
+      if (!Cal) return 'unavailable';
+      if (Cal.checkFullCalendarAccess) {
+        try { return permStatus(await Cal.checkFullCalendarAccess()); }
+        catch (_) { return 'unknown'; }
+      }
+      return 'prompt';
+    }
+    if (what === 'mic' || what === 'microphone') {
+      const S = plugin('SpeechRecognition');
+      if (!S || !S.checkPermissions) return 'unavailable';
+      try { return permStatus(await S.checkPermissions()); }
+      catch (_) { return 'unknown'; }
+    }
+    if (what === 'messages' || what === 'sms') {
+      const M = plugin('Messages');
+      if (!M || !M.checkPermissions) return 'unavailable';
+      try { return permStatus(await M.checkPermissions()); }
+      catch (_) { return 'unknown'; }
+    }
+    const P = {
+      location: 'Geolocation',
+      camera: 'Camera',
+      contacts: 'Contacts',
+      scan: 'BarcodeScanner',
+    }[what];
+    const M = plugin(P);
+    if (!M || !M.checkPermissions) return 'unavailable';
+    try { return permStatus(await M.checkPermissions()); }
+    catch (_) { return 'unknown'; }
   }
 
   /**
@@ -77,6 +145,7 @@
     results.location = await allow('location');
     results.camera = await allow('camera');
     results.contacts = await allow('contacts');
+    results.messages = await allow('messages');
     results.microphone = await allow('mic');
     results.scan = await allow('scan');
 
@@ -97,6 +166,12 @@
       try { return permStatus(await S.requestPermissions()); }
       catch (_) { return 'denied'; }
     }
+    if (what === 'messages' || what === 'sms') {
+      const M = plugin('Messages');
+      if (!M || !M.requestPermissions) return 'unavailable';
+      try { return permStatus(await M.requestPermissions()); }
+      catch (_) { return 'denied'; }
+    }
     const P = {
       location: 'Geolocation',
       camera: 'Camera',
@@ -107,6 +182,22 @@
     if (!M || !M.requestPermissions) return 'unavailable';
     try { return permStatus(await M.requestPermissions()); }
     catch (_) { return 'denied'; }
+  }
+
+  /**
+   * Opens Android Settings → Apps → Shelf so the user can flip a denied
+   * permission. After Deny once, the system often will not re-prompt.
+   */
+  async function openAppSettings() {
+    Audit.write({ kind: 'phone', action: 'open-settings', target: 'settings', dir: 'local' });
+    const H = plugin('Homescreen');
+    if (H && H.openAppSettings) {
+      return H.openAppSettings();
+    }
+    if (isNative) {
+      throw new Error('This build cannot open app settings. Update Shelf, then try again.');
+    }
+    warn('openAppSettings');
   }
 
   /* ---------- notifications ---------- */
@@ -362,6 +453,28 @@
     const list = r.contacts || [];
     Audit.write({ kind: 'phone', action: 'read-contacts', target: 'contacts', dir: 'in',
                   note: `${list.length} contacts` });
+    return list;
+  }
+
+  /**
+   * Recent SMS on the phone. No Google login — Android READ_SMS.
+   *
+   *   await Phone.messages({ limit: 30 })
+   *   // [{ id, address, body, date, type: 'inbox'|'sent'|'other' }, ...]
+   */
+  async function messages({ limit = 50 } = {}) {
+    const M = plugin('Messages');
+    if (!M) { warn('messages'); return []; }
+    const st = await allow('messages');
+    if (st && st !== 'granted' && st !== 'prompt' && st !== 'limited') {
+      throw new Error('Messages permission is ' + st + '. Open Set up and tap Fix in settings.');
+    }
+    const r = await M.getMessages({ limit });
+    const list = r.messages || [];
+    Audit.write({
+      kind: 'phone', action: 'read-messages', target: 'messages', dir: 'in',
+      note: `${list.length} messages`,
+    });
     return list;
   }
 
@@ -900,11 +1013,12 @@
   // and the home screen still need Phone.notify / updateShell / ask.
   window.Phone = {
     isNative,
-    ask, allow,
+    PERM_ORDER,
+    ask, allow, status, openAppSettings,
     notify, remind, cancelReminder, reminders, alarm, openAlarms,
     addEvent, listEvents,
     where, metresBetween, directions, showOnMap,
-    photo, scan, contacts, saveFile, pickFile,
+    photo, scan, contacts, messages, saveFile, pickFile,
     share, tap, open, dial, text,
     copy, paste, online, device, keepAwake, allowSleep, speak, listen,
     pinHome, updateShell,

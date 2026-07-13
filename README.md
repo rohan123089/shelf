@@ -116,11 +116,21 @@ That screen also has a **Describe it** mode: say what you want to reach in plain
 
 ---
 
+## Set up and Accounts
+
+**Set up** is phone permissions — notifications, calendar, contacts, SMS, location, camera, mic. Calendar and contacts are whatever Android already syncs (including Google). If you denied something once, use **Fix in settings** on that screen.
+
+**Accounts** is optional cloud sign-in (Google → Gmail). Tokens stay in the same encrypted store as Keys. Tools call `Net.call('gmail', …)` and never see the token. Put the Android OAuth client id in `secrets.js` as `googleAndroidClientId`, or paste it on the Accounts screen. Enable the Gmail API on that Google Cloud project.
+
+Do **not** use Accounts for calendar, contacts, or SMS — those stay under Set up.
+
+---
+
 ## Knowing what your tools are doing
 
 **Nothing gets out on its own.** If a tool tries to call a website that isn't declared in `lib/services.js` or Connections — a tracking script, a CDN link, quietly phoning home — the call fails. There is exactly one way out: `Net.call()`.
 
-**Everything that does get out is written down.** There's an **Activity** screen. Every API call, every calendar read, every notification, every time a key was used, every blocked attempt. Who, where, which way, how much, whether it worked — never what was in it.
+**Everything that does get out is written down.** There's an **Activity** screen. Every API call, every calendar read, every notification, every time a key or account was used, every blocked attempt. Who, where, which way, how much, whether it worked — never what was in it.
 
 ---
 

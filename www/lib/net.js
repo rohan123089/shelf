@@ -93,7 +93,14 @@
     const headers = { ...(svc.headers || {}), ...(opts.headers || {}) };
     const params = { ...(svc.params || {}), ...(opts.params || {}) };
 
-    if (auth.in !== 'none') {
+    if (auth.in === 'oauth') {
+      if (!window.Accounts) {
+        throw new Error('Accounts did not load. Reinstall Shelf from the latest release.');
+      }
+      const provider = auth.provider || serviceId;
+      const token = await Accounts.accessToken(provider);
+      headers[auth.name || 'Authorization'] = (auth.prefix || 'Bearer ') + token;
+    } else if (auth.in !== 'none') {
       const key = auth.optional
         ? await Keys.get(serviceId)          // fine if missing
         : await Keys.require(serviceId);     // throws a message you can show

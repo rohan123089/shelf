@@ -196,6 +196,25 @@ window.SERVICES = {
     hint: 'github_pat_... or ghp_...',
   },
 
+  /* Token refresh host — Guard allow-list only. Not shown on Keys. */
+  google_oauth: {
+    label: 'Google OAuth',
+    base: 'https://oauth2.googleapis.com',
+    auth: { in: 'none' },
+    shellOnly: true,
+    help: 'Used by Accounts to refresh Google tokens.',
+  },
+
+  /* Gmail — connect Google under Accounts. No pasteable API key. */
+  gmail: {
+    label: 'Gmail',
+    base: 'https://gmail.googleapis.com/gmail/v1',
+    auth: { in: 'oauth', provider: 'google' },
+    test: { path: '/users/me/profile', method: 'GET' },
+    help: 'Connect Google under Accounts (cloud mail). Calendar/contacts stay on Set up.',
+    hint: 'Accounts → Google',
+  },
+
 };
 
 /* ============================================================

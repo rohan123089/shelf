@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Set up</title>
+<link rel="stylesheet" href="../lib/shell.css">
+<style>
+  .perm {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 13px 15px;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .perm b { font-size: 14px; display: block; }
+  .perm .meta {
+    font-family: var(--mono); font-size: 10.5px;
+    color: var(--muted); margin-top: 3px;
+  }
+  .state {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .08em;
+    text-transform: uppercase; padding: 3px 7px; border-radius: 2px; white-space: nowrap;
+  }
+  .state.ok { background: #123A33; color: #DCE5E0; }
+  .state.bad { background: transparent; color: var(--tab); border: 1px solid var(--line); }
+  .state.mid { background: var(--drape-in); color: var(--deep); }
+  .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+  .acts button {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .07em; text-transform: uppercase;
+    background: none; border: 1px solid var(--line); border-radius: 2px;
+    color: var(--tab); padding: 6px 9px; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+
+<a class="back" href="../index.html">Shelf</a>
+
+<header class="mast">
+  <h1>Set up</h1>
+</header>
+
+<p class="note" style="margin-top:12px">
+  Phone permissions only — calendar and contacts come from what Android already syncs
+  (including Google). No Google login here. For Gmail, use <a href="accounts.html">Accounts</a>.
+  If you denied something once, Android often will not ask again — use Fix in settings.
+</p>
+
+<div class="strip" style="border:0; padding:0; margin-top:16px; gap:8px">
+  <button class="btn" id="ask">Ask for all</button>
+  <button class="btn" id="refresh">Refresh</button>
+</div>
+<p class="note" id="note"></p>
+
+<label style="display:block; font-family:var(--mono); font-size:10px; letter-spacing:.09em;
+  text-transform:uppercase; color:var(--muted); margin:22px 0 8px">Permissions</label>
+<div id="list"></div>
+
+<script src="../lib/guard.js"></script>
+<script src="../lib/store.js"></script>
+<script src="../lib/audit.js"></script>
+<script src="../lib/services.js"></script>
+<script src="../lib/connections.js"></script>
+<script src="../lib/keys.js"></script>
+<script src="../lib/accounts.js"></script>
+<script src="../lib/net.js"></script>
+<script src="../lib/phone.js"></script>
+<script src="../lib/jobs.js"></script>
+<script>
+const LABELS = {
+  notifications: { title: 'Notifications', hint: 'Reminders and alerts from tools' },
+  calendar: { title: 'Calendar', hint: 'Events already synced to this phone' },
+  location: { title: 'Location', hint: 'Where you are right now' },
+  camera: { title: 'Camera', hint: 'Photos and barcode scanning' },
+  contacts: { title: 'Contacts', hint: 'People synced to this phone' },
+  messages: { title: 'Messages', hint: 'Read SMS on this phone' },
+  microphone: { title: 'Microphone', hint: 'Speech to text' },
+  scan: { title: 'Barcode scan', hint: 'Camera for codes' },
+};
+
+const list = document.getElementById('list');
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+function ok(v) {
+  return v === 'granted' || v === 'prompt' || v === 'limited';
+}
+
+function stateClass(v) {
+  if (v === 'granted' || v === 'limited') return 'ok';
+  if (v === 'unavailable') return 'mid';
+  if (v === 'prompt') return 'mid';
+  return 'bad';
+}
+
+function draw(results) {
+  const order = Phone.PERM_ORDER || Object.keys(results);
+  list.innerHTML = order.map(k => {
+    const v = results[k] || 'unknown';
+    const L = LABELS[k] || { title: k, hint: '' };
+    const fix = (!ok(v) && v !== 'unavailable')
+      ? `<div class="acts"><button type="button" data-fix>Fix in settings</button></div>`
+      : '';
+    return `<div class="perm">
+      <div>
+        <b>${L.title}</b>
+        <div class="meta">${L.hint}</div>
+        ${fix}
+      </div>
+      <span class="state ${stateClass(v)}">${v}</span>
+    </div>`;
+  }).join('');
+
+  list.querySelectorAll('[data-fix]').forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        await Phone.openAppSettings();
+        say('Turn the permission on, then come back and tap Refresh.');
+      } catch (e) {
+        say(e.message || String(e));
+      }
+    };
+  });
+}
+
+async function refresh() {
+  if (!window.Phone) {
+    say('Phone layer did not load.');
+    return;
+  }
+  if (!Phone.isNative) {
+    say('Open Shelf on your phone to manage permissions.');
+    draw({
+      notifications: 'unavailable', calendar: 'unavailable', location: 'unavailable',
+      camera: 'unavailable', contacts: 'unavailable', messages: 'unavailable',
+      microphone: 'unavailable', scan: 'unavailable',
+    });
+    return;
+  }
+  const r = await Phone.status();
+  draw(r);
+  const bad = Object.entries(r).filter(([, v]) => v && !ok(v) && v !== 'unavailable');
+  say(bad.length
+    ? bad.length + ' need attention. Tap Fix in settings, allow, then Refresh.'
+    : 'All set for phone permissions.');
+}
+
+document.getElementById('refresh').onclick = refresh;
+
+document.getElementById('ask').onclick = async () => {
+  const btn = document.getElementById('ask');
+  btn.disabled = true;
+  say('Asking for permissions…');
+  try {
+    if (!Phone.isNative) {
+      say('Permissions need the installed app.');
+      return;
+    }
+    const r = await Phone.ask();
+    await Store.ns('_shell').set('asked', true);
+    draw(r);
+    const bad = Object.entries(r).filter(([, v]) => v && !ok(v) && v !== 'unavailable');
+    say(bad.length
+      ? 'Some were denied. Tap Fix in settings for those, then Refresh.'
+      : 'All set for phone permissions.');
+  } catch (e) {
+    say(e.message || String(e));
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+refresh();
+</script>
+</body>
+</html>

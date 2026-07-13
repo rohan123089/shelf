@@ -28,8 +28,8 @@ entry in the **same commit**. If it isn't in `MANUAL`, it doesn't exist.
 
 The shell may contain only plumbing and the screens that operate it:
 
-`lib/` — store, phone, net, keys, guard, audit, connections, services, manual, jobs, shell.css  
-`apps/` — loader, run, manual, keys, connect, activity
+`lib/` — store, phone, net, keys, accounts, guard, audit, connections, services, manual, jobs, shell.css  
+`apps/` — loader, run, manual, keys, accounts, setup, connect, activity
 
 Do **not** put in the shell:
 
@@ -65,8 +65,9 @@ shell screen that operates the plumbing). Worked examples belong in `examples/`,
    `WebSocket` to any external host. Use `Net.call()`. This isn't a style preference —
    `guard.js` blocks it at runtime and logs the attempt.
 
-6. **Never touch a key.** Not in `Store`, not in `localStorage`, not in a variable, not in
-   the tool's code. Name a service; `Net` attaches the key itself.
+6. **Never touch a key or OAuth token.** Not in `Store`, not in `localStorage`, not in a
+   variable, not in the tool's code. Name a service; `Net` attaches the key or account
+   token itself.
 
 7. **Degrade, don't crash.** Every `Phone.*` call is safe in a plain browser — it warns
    and returns null. Gate phone-only buttons on `Phone.isNative`.
@@ -93,6 +94,7 @@ directly. **Loaded tools skip this** — the runner injects the globals and guar
 <script src="../lib/services.js"></script>
 <script src="../lib/connections.js"></script>
 <script src="../lib/keys.js"></script>
+<script src="../lib/accounts.js"></script>
 <script src="../lib/net.js"></script>
 <script src="../lib/phone.js"></script>
 <script src="../lib/jobs.js"></script>
@@ -129,7 +131,7 @@ steps later. See **Jobs** below and `examples/jobs-ping.html`.
 (`apps/run.html`) opens one in a same-origin `iframe` with `srcdoc`.
 
 Before the tool's HTML, the runner injects, in order: a shim that aliases the parent's
-`Store`, `Phone`, `Net`, `Keys`, `Audit`, `SERVICES`, and `Connections` onto the iframe
+`Store`, `Phone`, `Net`, `Keys`, `Accounts`, `Audit`, `SERVICES`, and `Connections` onto the iframe
 (and sets `window.__app` to `file:<name>` for the Activity log); then `guard.js` inside
 the iframe so its `fetch` / XHR / WebSocket / sendBeacon are patched; then `shell.css`
 plus a full-bleed override (no Shelf chrome — the tool owns the screen; use the phone
@@ -364,7 +366,7 @@ fire `notify` steps. Opening Shelf (or returning to it) runs any due job fully �
 
 Reads and writes **every calendar synced to the phone** — personal Google, school, all of
 it — through one permission. There is no separate Google login and no separate school
-login. **Do not add OAuth for this.**
+login. **Do not add OAuth for calendar or contacts.** Those stay on the phone.
 
 ```js
 await Phone.addEvent({
@@ -378,6 +380,34 @@ await Phone.addEvent({
 
 await Phone.listEvents(new Date(), '2026-08-01');
 ```
+
+### Messages (SMS)
+
+```js
+const msgs = await Phone.messages({ limit: 30 });
+// [{ id, address, body, date, type: 'inbox'|'sent'|'other' }, ...]
+
+Phone.text('6305151234', 'Running late');   // opens compose — does not send alone
+```
+
+SMS is an Android permission (**Set up**), not Google sign-in. Activity logs the count, never the body.
+
+### Accounts — cloud sign-in (Gmail)
+
+Use **Accounts** for data that only exists in the cloud (Gmail today). Tokens live in the
+same encrypted vault as Keys. Tools never see them.
+
+```js
+await Accounts.has('google');                 // connected?
+await Net.call('gmail', '/users/me/messages', { params: { maxResults: 10 } });
+```
+
+`Net` attaches the Bearer token when a service has `auth: { in: 'oauth', provider: 'google' }`.
+Connect Google once on the **Accounts** screen (needs an Android OAuth client id in
+`secrets.js` as `googleAndroidClientId`, or pasted on that screen).
+
+**Do not** invent a second OAuth path inside a tool. **Do not** use Accounts for calendar,
+contacts, or SMS.
 
 ### Where you are
 
@@ -490,11 +520,12 @@ apologize. An empty screen invites an action.
 ## Deliberately not here
 
 - **A server.** Everything is on the phone. Don't add a backend.
-- **Login / accounts / OAuth.** Nothing signs in. The calendar comes from the phone, not
-  from Google.
+- **Shelf user accounts.** There is no Shelf login. Optional **Accounts** exist only to
+  reach cloud APIs (Gmail) with the user's own Google identity — tokens stay on device.
+  Calendar, contacts, and SMS still come from the phone, not from OAuth.
 - **A framework.** Adding React here is a regression.
 - **User jobs baked into `www/apps/`.** Those are tools. Load them.
-- **Anything that writes a key or a payload into a log or a store.**
+- **Anything that writes a key, token, or payload into a log or a store.**
 
 ---
 
@@ -509,10 +540,11 @@ apologize. An empty screen invites an action.
 >
 > Classic scripts only — no modules, no npm, no CDN, no framework. All paths relative,
 > never starting with `/`. For a loaded tool, do not re-load store/phone/net — the
-> runner injects Store, Phone, Net, Keys, Audit, guard, and shell.css.
+> runner injects Store, Phone, Net, Keys, Accounts, Audit, guard, and shell.css.
 >
 > Store data with `Store.ns('<namespace>')` and call `db.report()`. Use `Net.call()` for
-> any API — never `fetch()`, never a key in the code. Use `Phone.remind()` /
-> `Phone.addEvent()` for anything touching the phone. Use shell.css classes when you can.
+> any API — never `fetch()`, never a key or token in the code. Use `Phone.remind()` /
+> `Phone.addEvent()` / `Phone.messages()` for phone data. Gmail is `Net.call('gmail', …)`
+> after Accounts → Google. Use shell.css classes when you can.
 >
 > Loaded tools and shell screens get the same globals, the same guard, and the same log.

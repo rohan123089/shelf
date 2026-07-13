@@ -91,9 +91,27 @@
       id: 'ask',
       group: 'Phone',
       title: 'Set up phone permissions',
-      plain: 'Asks for every permission tools need — notifications, calendar, location, camera, contacts, microphone, barcode scanning. The home screen Set up button runs this. Safe to run again.',
+      plain: 'Asks for every permission tools need — notifications, calendar, location, camera, contacts, messages, microphone, barcode scanning. The Set up screen runs this. Safe to run again. Calendar and contacts are phone sync, not Google login.',
       call: 'await Phone.ask()',
-      returns: '{ notifications, calendar, location, camera, contacts, microphone, scan } status strings',
+      returns: '{ notifications, calendar, location, camera, contacts, messages, microphone, scan } status strings',
+      needs: 'the installed app',
+    },
+    {
+      id: 'status',
+      group: 'Phone',
+      title: 'Check permission status',
+      plain: 'Reads current allow/deny state without prompting. The Set up checklist uses this.',
+      call: 'await Phone.status()',
+      returns: 'same shape as Phone.ask()',
+      needs: 'the installed app',
+    },
+    {
+      id: 'openAppSettings',
+      group: 'Phone',
+      title: 'Open app settings',
+      plain: 'Opens Android App info for Shelf so you can flip a denied permission. Use when Ask will not re-prompt.',
+      call: 'await Phone.openAppSettings()',
+      returns: '{ ok: true }',
       needs: 'the installed app',
     },
     {
@@ -312,7 +330,25 @@
       plain: 'Reads every contact synced to the phone — names, phones, emails.',
       call: 'await Phone.contacts()',
       returns: 'an array of contacts',
-      needs: 'contacts permission (Set up on the home screen)',
+      needs: 'contacts permission (Set up)',
+    },
+    {
+      id: 'messages',
+      group: 'Phone',
+      title: 'Read SMS',
+      plain: 'Reads recent text messages on the phone. No Google login — Android SMS permission.',
+      call: 'await Phone.messages({ limit: 30 })',
+      returns: '[{ id, address, body, date, type }, …]',
+      needs: 'messages permission (Set up)',
+    },
+    {
+      id: 'text',
+      group: 'Phone',
+      title: 'Open Messages to send',
+      plain: 'Opens the SMS compose screen with a number and optional body. Does not send by itself.',
+      call: "Phone.text('6305151234', 'Running late')",
+      returns: 'opens Messages',
+      needs: 'a messaging app on the phone',
     },
     {
       id: 'share',
@@ -391,16 +427,25 @@
       id: 'net',
       group: 'APIs',
       title: 'Call an API',
-      plain: 'Ask for a service by name. Shelf attaches the key for you. Your tool never sees the key.',
+      plain: 'Ask for a service by name. Shelf attaches the key or OAuth token for you. Your tool never sees either.',
       call: "await Net.call('pubmed', '/esearch.fcgi', { params: { db: 'pubmed', term: 'ayahuasca', retmode: 'json' } })",
       returns: 'the parsed response',
-      needs: 'the service listed under Connections (or shipped in services.js); a key in Keys if the service needs one',
+      needs: 'the service listed under Connections (or shipped in services.js); a key in Keys, or Google under Accounts for gmail',
       try: async () => {
         const r = await Net.call('pubmed', '/esearch.fcgi', {
           params: { db: 'pubmed', term: 'ayahuasca', retmode: 'json' },
         });
         return 'PubMed has ' + r.esearchresult.count + ' papers on ayahuasca.';
       },
+    },
+    {
+      id: 'gmail',
+      group: 'APIs',
+      title: 'Call Gmail',
+      plain: 'List or send mail through Gmail after connecting Google under Accounts. Same Net.call door — token attached for you.',
+      call: "await Net.call('gmail', '/users/me/messages', { params: { maxResults: 10 } })",
+      returns: 'the parsed Gmail API response',
+      needs: 'Google connected under Accounts',
     },
 
     /* ---------- Keys ---------- */
@@ -416,6 +461,31 @@
         const ok = await Keys.has('openai');
         return ok ? 'OpenAI has a key.' : 'No OpenAI key yet. Add one in Keys.';
       },
+    },
+
+    /* ---------- Accounts ---------- */
+    {
+      id: 'account-has',
+      group: 'Accounts',
+      title: 'Check if Google is connected',
+      plain: 'True when this phone has a Google account linked for cloud APIs like Gmail. Calendar and SMS do not use this.',
+      call: "await Accounts.has('google')",
+      returns: 'true or false',
+      needs: '',
+      try: async () => {
+        if (!window.Accounts) return 'Accounts not loaded.';
+        const ok = await Accounts.has('google');
+        return ok ? 'Google is connected.' : 'Google not connected. Open Accounts.';
+      },
+    },
+    {
+      id: 'account-connect',
+      group: 'Accounts',
+      title: 'Connect Google',
+      plain: 'Starts Google sign-in on the phone. Used by the Accounts screen — tools normally just Net.call gmail after the user connects.',
+      call: "await Accounts.connect('google')",
+      returns: '{ email, name, connectedAt }',
+      needs: 'OAuth client id (secrets.js or pasted on Accounts); installed app',
     },
 
     /* ---------- Limits ---------- */

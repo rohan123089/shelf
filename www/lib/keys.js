@@ -102,6 +102,9 @@
     async list() {
       const out = [];
       for (const [id, svc] of Object.entries(window.SERVICES || {})) {
+        const auth = svc.auth || { in: 'none' };
+        // OAuth → Accounts. shellOnly → Guard allow-list only.
+        if (svc.shellOnly || auth.in === 'oauth') continue;
         out.push({
           id,
           ...svc,

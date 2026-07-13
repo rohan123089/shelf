@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gmail inbox</title>
+<!--
+  Example TOOL — load through My files.
+  Lists recent Gmail threads via Net.call('gmail', …).
+  Connect Google under Accounts first (OAuth client id in secrets or Accounts screen).
+  Tools never see the token. Activity logs the call, not mail bodies.
+-->
+</head>
+<body>
+
+<header class="mast">
+  <h1>Gmail</h1>
+</header>
+
+<p class="note">
+  Cloud mail. Connect Google under Accounts first.
+  Calendar and SMS stay on Set up — they are not this.
+</p>
+
+<div class="strip" style="border:0; padding:0; margin-top:16px">
+  <button class="btn" id="load">Load inbox</button>
+</div>
+<p class="note" id="note"></p>
+<div id="list" style="margin-top:16px"></div>
+
+<script>
+const db = Store.ns('gmail-demo');
+const note = document.getElementById('note');
+const list = document.getElementById('list');
+const say = t => { note.textContent = t; };
+
+document.getElementById('load').onclick = async () => {
+  say('Checking Accounts…');
+  try {
+    if (!(await Accounts.has('google'))) {
+      say('Google is not connected. Open Accounts on the Shelf home screen.');
+      return;
+    }
+    say('Asking Gmail…');
+    const r = await Net.call('gmail', '/users/me/messages', {
+      params: { maxResults: 15, labelIds: 'INBOX' },
+    });
+    const ids = (r.messages || []).map(m => m.id);
+    await db.report({ value: ids.length, label: 'inbox messages' });
+
+    if (!ids.length) {
+      list.innerHTML = '<p class="note">Inbox is empty (or nothing returned).</p>';
+      say('0 messages.');
+      return;
+    }
+
+    const rows = [];
+    for (const id of ids.slice(0, 10)) {
+      const msg = await Net.call('gmail', '/users/me/messages/' + id, {
+        params: { format: 'full' },
+      });
+      const headers = ((msg.payload && msg.payload.headers) || []);
+      const get = n => {
+        const h = headers.find(x => (x.name || '').toLowerCase() === n.toLowerCase());
+        return (h && h.value) || '';
+      };
+      rows.push(`<div class="stat" style="display:block; margin-bottom:8px">
+        <b>${get('Subject') || '(no subject)'}</b>
+        <span>${get('From') || (msg.snippet || '').slice(0, 80)}</span>
+        <div style="margin-top:4px; font-family:var(--mono); font-size:10px; color:var(--muted)">${get('Date')}</div>
+      </div>`);
+    }
+    list.innerHTML = rows.join('');
+    say(ids.length + ' message ids · showing ' + rows.length + ' subjects.');
+  } catch (err) {
+    say(err.message || String(err));
+  }
+};
+</script>
+</body>
+</html>

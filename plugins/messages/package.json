@@ -1,0 +1,14 @@
+{
+  "name": "@shelf/messages",
+  "version": "1.0.0",
+  "description": "Read SMS inbox via Android ContentResolver",
+  "files": ["android"],
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=7.0.0"
+  }
+}

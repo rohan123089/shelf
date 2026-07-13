@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Messages</title>
+<!--
+  Example TOOL — load through My files.
+  Reads SMS via Phone.messages (Android permission, Set up).
+  Activity logs the count, not the bodies.
+-->
+</head>
+<body>
+
+<header class="mast">
+  <h1>Messages</h1>
+</header>
+
+<p class="note">Recent SMS on this phone. Allow Messages under Set up first.</p>
+
+<div class="strip" style="border:0; padding:0; margin-top:16px">
+  <button class="btn" id="load">Load recent</button>
+</div>
+<p class="note" id="note"></p>
+<div id="list" style="margin-top:16px"></div>
+
+<script>
+const db = Store.ns('messages-demo');
+const note = document.getElementById('note');
+const list = document.getElementById('list');
+const say = t => { note.textContent = t; };
+
+function row(m) {
+  const when = new Date(m.date).toLocaleString(undefined, {
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
+  const body = (m.body || '').slice(0, 160);
+  return `<div class="stat" style="display:block; margin-bottom:8px">
+    <b>${m.address || '(unknown)'}</b>
+    <span>${m.type} · ${when}</span>
+    <div style="margin-top:6px; font-size:13px; color:var(--ink)">${body}</div>
+  </div>`;
+}
+
+document.getElementById('load').onclick = async () => {
+  say('Reading…');
+  try {
+    const msgs = await Phone.messages({ limit: 25 });
+    await db.report({ value: msgs.length, label: 'messages shown' });
+    list.innerHTML = msgs.length
+      ? msgs.map(row).join('')
+      : '<p class="note">No messages returned.</p>';
+    say(msgs.length + ' messages.');
+  } catch (err) {
+    say(err.message || String(err));
+  }
+};
+</script>
+</body>
+</html>

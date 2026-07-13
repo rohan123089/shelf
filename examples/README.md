@@ -20,7 +20,9 @@ list. That list is the shell's controls and it stays closed.
 | `counter.html` | Smallest useful tool — Store, a notification, one API call |
 | `checkin.html` | A real tool — location, reminders, hours on site |
 | `jobs-ping.html` | Background job declared in the HTML (`application/shelf-job`) |
+| `messages.html` | Read SMS via `Phone.messages` (Set up → Messages) |
+| `gmail-inbox.html` | List Gmail via `Net.call('gmail', …)` (Accounts → Google) |
 
-When loaded through My files, Shelf injects `Store`, `Phone`, `Net`, `Keys`, and
+When loaded through My files, Shelf injects `Store`, `Phone`, `Net`, `Keys`, `Accounts`, and
 `guard.js`. Do not put `<script src="../lib/...">` tags in a loaded tool — the
 Capacitor bridge only exists on the parent page.

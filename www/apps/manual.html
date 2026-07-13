@@ -85,6 +85,7 @@
 <script src="../lib/services.js"></script>
 <script src="../lib/connections.js"></script>
 <script src="../lib/keys.js"></script>
+<script src="../lib/accounts.js"></script>
 <script src="../lib/net.js"></script>
 <script src="../lib/phone.js"></script>
 <script src="../lib/jobs.js"></script>
@@ -93,7 +94,7 @@
 const note = document.getElementById('note');
 const say = t => { note.textContent = t; };
 
-const GROUPS = ['Data', 'Phone', 'APIs', 'Keys', 'Jobs', 'Limits'];
+const GROUPS = ['Data', 'Phone', 'APIs', 'Keys', 'Accounts', 'Jobs', 'Limits'];
 
 function byGroup() {
   const out = {};
@@ -170,6 +171,7 @@ const HEADER = `<script src="../lib/guard.js"><\/script>
 <script src="../lib/services.js"><\/script>
 <script src="../lib/connections.js"><\/script>
 <script src="../lib/keys.js"><\/script>
+<script src="../lib/accounts.js"><\/script>
 <script src="../lib/net.js"><\/script>
 <script src="../lib/phone.js"><\/script>
 <script src="../lib/jobs.js"><\/script>`;
@@ -177,7 +179,7 @@ const HEADER = `<script src="../lib/guard.js"><\/script>
 function buildBrief() {
   const lines = [];
   lines.push('Shelf is a Capacitor Android shell. Its job is to lend powers to small HTML tools:');
-  lines.push('notify, calendar, location, keys, APIs, background jobs. Tools are the point. The shell is plumbing.');
+  lines.push('notify, calendar, location, keys, accounts (Gmail), APIs, background jobs. Tools are the point. The shell is plumbing.');
   lines.push('');
   lines.push('Read www/AGENTS.md and follow it. lib/manual.js is the machine-readable list of');
   lines.push('capabilities — if it is not in MANUAL, it does not exist.');
@@ -188,13 +190,14 @@ function buildBrief() {
   lines.push('3. Classic scripts only — no modules, no npm, no framework.');
   lines.push('4. One Store namespace per tool, lowercase, no colon.');
   lines.push('5. Never fetch() an outside host — use Net.call(). Guard blocks and logs the rest.');
-  lines.push('6. Never touch a key. Name a service; Net attaches it.');
+  lines.push('6. Never touch a key or OAuth token. Name a service; Net attaches it. Cloud mail uses Accounts → Google.');
   lines.push('7. Phone.* degrades in a browser. Gate phone-only UI on Phone.isNative.');
   lines.push('8. Background work: declare Jobs.arm or <script type="application/shelf-job"> — do not keep a WebView alive.');
+  lines.push('9. Do not add OAuth for calendar/contacts/SMS — those are phone permissions. OAuth is only for cloud-only APIs via Accounts.');
   lines.push('');
   lines.push('LOADED TOOLS = BUILT-IN TOOLS');
   lines.push('An HTML file loaded after install through My files gets the same globals');
-  lines.push('(Store, Phone, Net, Keys, Jobs, Audit, SERVICES, Connections), the same guard.js,');
+  lines.push('(Store, Phone, Net, Keys, Accounts, Jobs, Audit, SERVICES, Connections), the same guard.js,');
   lines.push('and the same Activity log. There is no separate API for loaded tools.');
   lines.push('Write one file; load it on the phone. Do not add shell screens for user jobs.');
   lines.push('');

@@ -8,11 +8,11 @@ const { ROOT, baseWindow, loadLibs } = require('./helpers/load');
 
 /** Public Phone methods tools / shell may call. */
 const PHONE_ACTIONS = [
-  'ask', 'allow',
+  'ask', 'allow', 'status', 'openAppSettings',
   'notify', 'remind', 'cancelReminder', 'reminders', 'alarm', 'openAlarms',
   'addEvent', 'listEvents',
   'where', 'metresBetween', 'directions', 'showOnMap',
-  'photo', 'scan', 'contacts', 'saveFile', 'pickFile',
+  'photo', 'scan', 'contacts', 'messages', 'saveFile', 'pickFile',
   'share', 'tap', 'open', 'dial', 'text',
   'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep', 'speak', 'listen',
   'pinHome', 'updateShell',
@@ -22,6 +22,7 @@ const JOBS_ACTIONS = ['arm', 'cancel', 'list', 'run', 'runDue', 'fromHtml'];
 const STORE_NS_ACTIONS = ['get', 'set', 'del', 'update', 'keys', 'all', 'report'];
 const NET_ACTIONS = ['call', 'raw', 'test'];
 const KEYS_ACTIONS = ['get', 'set', 'clear', 'has', 'isBuiltIn'];
+const ACCOUNTS_ACTIONS = ['connect', 'disconnect', 'has', 'accessToken', 'require', 'list', 'clientId', 'setClientId'];
 
 const JOB_STEPS = [
   'notify', 'remind', 'alarm', 'speak', 'store.set', 'store.update', 'net',
@@ -48,13 +49,14 @@ describe('actions audit', () => {
     }
   });
 
-  it('Store / Net / Keys surfaces match the contract', () => {
+  it('Store / Net / Keys / Accounts surfaces match the contract', () => {
     const win = baseWindow();
     win.SECRETS = {};
     loadLibs(win, [
       'www/lib/secrets.js',
       'www/lib/services.js',
       'www/lib/keys.js',
+      'www/lib/accounts.js',
       'www/lib/net.js',
     ]);
     // Replace Store with real shape from store.js needs IndexedDB — use mock ns API.
@@ -69,9 +71,14 @@ describe('actions audit', () => {
     for (const name of KEYS_ACTIONS) {
       assert.equal(typeof win.Keys[name], 'function', 'Keys.' + name);
     }
+    for (const name of ACCOUNTS_ACTIONS) {
+      assert.equal(typeof win.Accounts[name], 'function', 'Accounts.' + name);
+    }
+    assert.ok(win.SERVICES.gmail, 'gmail service registered');
+    assert.equal(win.SERVICES.gmail.auth.in, 'oauth');
   });
 
-  it('MANUAL documents Phone, Jobs, and Net.call', () => {
+  it('MANUAL documents Phone, Jobs, Accounts, and Net.call', () => {
     const win = baseWindow();
     loadLibs(win, ['www/lib/manual.js']);
     const ids = new Set(win.MANUAL.map(e => e.id));
@@ -82,12 +89,15 @@ describe('actions audit', () => {
     assert.ok(groups.has('Data'));
     assert.ok(groups.has('APIs'));
     assert.ok(groups.has('Keys'));
+    assert.ok(groups.has('Accounts'));
     assert.ok(groups.has('Limits'));
 
     for (const id of [
       'notify', 'remind', 'alarm', 'openAlarms',
       'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep',
       'pickFile', 'speak', 'listen', 'updateShell',
+      'messages', 'status', 'openAppSettings', 'gmail',
+      'account-has', 'account-connect',
       'net',
       'jobs-arm', 'jobs-when', 'jobs-html', 'jobs-steps', 'jobs-list', 'jobs-run', 'jobs-cancel', 'jobs-limits',
     ]) {
@@ -105,10 +115,11 @@ describe('actions audit', () => {
     }
   });
 
-  it('shell pages load jobs.js where tools run', () => {
+  it('shell pages load jobs.js and accounts.js where tools run', () => {
     for (const rel of ['www/index.html', 'www/apps/run.html', 'www/apps/loader.html', 'www/apps/manual.html']) {
       const html = fs.readFileSync(path.join(ROOT, rel), 'utf8');
       assert.ok(html.includes('jobs.js'), rel + ' should load jobs.js');
+      assert.ok(html.includes('accounts.js'), rel + ' should load accounts.js');
     }
   });
 });

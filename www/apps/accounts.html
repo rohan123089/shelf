@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Accounts</title>
+<link rel="stylesheet" href="../lib/shell.css">
+<style>
+  .svc {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin-bottom: 10px;
+  }
+  .svc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .svc h2 { font-size: 16px; font-weight: 700; margin: 0; }
+  .state {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .08em;
+    text-transform: uppercase; padding: 3px 7px; border-radius: 2px; white-space: nowrap;
+  }
+  .state.on { background: #123A33; color: #DCE5E0; }
+  .state.off { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+
+  .help { font-family: var(--mono); font-size: 10.5px; color: var(--muted); margin: 7px 0 12px; letter-spacing: .03em; }
+  .row { display: flex; gap: 7px; margin-top: 8px; }
+  input[type=text], input[type=password] {
+    flex: 1; min-width: 0;
+    font-family: var(--mono); font-size: 13px;
+    padding: 10px 11px;
+    background: var(--drape);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: var(--ink);
+  }
+  input:focus-visible { outline: 2px solid var(--deep); outline-offset: 1px; }
+  .row .btn { flex: 0 0 auto; }
+  .msg { font-family: var(--mono); font-size: 11px; margin-top: 9px; letter-spacing: .03em; min-height: 1.2em; }
+  .msg.ok { color: var(--deep); }
+  .msg.bad { color: var(--tab); }
+  .warn {
+    border-left: 3px solid var(--tab);
+    padding: 12px 14px;
+    margin: 22px 0 0;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--muted);
+  }
+  .warn b { color: var(--ink); font-weight: 700; }
+</style>
+</head>
+<body>
+
+<a class="back" href="../index.html">Shelf</a>
+
+<header class="mast">
+  <h1>Accounts</h1>
+</header>
+
+<p class="note" style="margin-top:12px">
+  Sign in for cloud-only services (Gmail). Calendar, contacts, and SMS stay under
+  <a href="setup.html">Set up</a> — those use the phone, not Google login.
+</p>
+
+<div id="list" style="margin-top:22px"></div>
+
+<p class="warn">
+  <b>Tokens stay on this phone.</b> Same encrypted store as Keys. Activity logs that you
+  connected and that a call used the account — never the token, never mail contents.
+  Tools call <code>Net.call('gmail', …)</code> and never see the token.
+</p>
+
+<script src="../lib/guard.js"></script>
+<script src="../lib/store.js"></script>
+<script src="../lib/audit.js"></script>
+<script src="../lib/secrets.js"></script>
+<script src="../lib/services.js"></script>
+<script src="../lib/connections.js"></script>
+<script src="../lib/keys.js"></script>
+<script src="../lib/accounts.js"></script>
+<script src="../lib/net.js"></script>
+<script src="../lib/phone.js"></script>
+<script>
+const list = document.getElementById('list');
+
+function say(el, text, ok) {
+  el.textContent = text;
+  el.className = 'msg ' + (ok ? 'ok' : 'bad');
+}
+
+async function render() {
+  const rows = await Accounts.list();
+  list.innerHTML = rows.map(a => {
+    const state = a.connected ? 'on' : 'off';
+    const label = a.connected
+      ? (a.profile && a.profile.email) || 'Connected'
+      : 'Not connected';
+    const who = a.connected && a.profile && a.profile.name
+      ? `<div class="help">${a.profile.name}</div>` : '';
+    return `<div class="svc" data-id="${a.id}">
+      <div class="svc-head">
+        <h2>${a.label}</h2>
+        <span class="state ${state}">${label}</span>
+      </div>
+      <div class="help">${a.blurb}</div>
+      ${who}
+      <div class="help">Client id: ${a.hasClientId ? 'set' : 'needed — paste below or secrets.js'}</div>
+      <div class="row">
+        <input type="password" id="cid-${a.id}" placeholder="OAuth client id (Android)"
+               autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="btn" data-save-cid="${a.id}">Save id</button>
+      </div>
+      <div class="row">
+        <button class="btn" data-connect="${a.id}">${a.connected ? 'Reconnect' : 'Connect'}</button>
+        ${a.connected ? `<button class="btn" data-disconnect="${a.id}">Disconnect</button>` : ''}
+      </div>
+      <div class="msg" id="msg-${a.id}"></div>
+    </div>`;
+  }).join('');
+
+  list.querySelectorAll('[data-save-cid]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute('data-save-cid');
+      const msg = document.getElementById('msg-' + id);
+      try {
+        const v = document.getElementById('cid-' + id).value;
+        await Accounts.setClientId(id, v);
+        document.getElementById('cid-' + id).value = '';
+        say(msg, 'Client id saved on this phone.', true);
+        render();
+      } catch (e) {
+        say(msg, e.message || String(e), false);
+      }
+    };
+  });
+
+  list.querySelectorAll('[data-connect]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute('data-connect');
+      const msg = document.getElementById('msg-' + id);
+      say(msg, 'Opening Google sign-in…', true);
+      try {
+        const p = await Accounts.connect(id);
+        say(msg, 'Connected' + (p && p.email ? ': ' + p.email : '.'), true);
+        render();
+      } catch (e) {
+        say(msg, e.message || String(e), false);
+      }
+    };
+  });
+
+  list.querySelectorAll('[data-disconnect]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute('data-disconnect');
+      const msg = document.getElementById('msg-' + id);
+      try {
+        await Accounts.disconnect(id);
+        say(msg, 'Disconnected.', true);
+        render();
+      } catch (e) {
+        say(msg, e.message || String(e), false);
+      }
+    };
+  });
+}
+
+render();
+</script>
+</body>
+</html>

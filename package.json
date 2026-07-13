@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@capacitor-community/contacts": "7.2.0",
+    "@capacitor-community/generic-oauth2": "7.0.0",
     "@capacitor-community/keep-awake": "6.0.0",
     "@capacitor-community/speech-recognition": "7.0.1",
     "@capacitor-community/text-to-speech": "6.1.0",
@@ -32,6 +33,7 @@
     "@m430/capacitor-app-install": "0.0.3",
     "@shelf/clock": "file:plugins/clock",
     "@shelf/homescreen": "file:plugins/homescreen",
+    "@shelf/messages": "file:plugins/messages",
     "capacitor-secure-storage-plugin": "0.11.0"
   },
   "devDependencies": {
