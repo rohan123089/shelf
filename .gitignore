@@ -1,6 +1,8 @@
 node_modules/
 /android/
 .DS_Store
+**/.gradle/
+**/build/
 
 # never commit the signing key
 *.jks
