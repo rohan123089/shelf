@@ -618,40 +618,60 @@
       // Older plugin shape — continue; install will fail loudly if blocked.
     }
 
-    say(`Downloading ${tag || asset.name}…`);
+    const mb = asset.size ? Math.max(1, Math.round(asset.size / 1048576)) : null;
+    say(mb
+      ? `Downloading ${tag || asset.name} (~${mb} MB)…`
+      : `Downloading ${tag || asset.name}…`);
     Audit.write({
       kind: 'phone', action: 'update-download', target: 'github', dir: 'in',
-      note: tag || asset.name,
+      note: (tag || asset.name) + (mb ? ' · ' + mb + 'MB' : ''),
     });
 
-    // Asset API URL requires Accept: application/octet-stream (+ auth if private).
-    const dlHeaders = {
-      ...headers,
-      Accept: 'application/octet-stream',
-    };
-    const data = await httpGet(asset.url, dlHeaders, { binary: true });
+    // Stream to disk — do NOT pull the APK into JS as base64 (hangs on ~30MB+).
+    const path = 'Shelf-update.apk';
+    const hasAuth = !!(headers.Authorization);
+    const downloadUrl = hasAuth
+      ? asset.url
+      : (asset.browser_download_url || asset.url);
+    const dlHeaders = hasAuth
+      ? { ...headers, Accept: 'application/octet-stream' }
+      : { 'User-Agent': 'Shelf', Accept: '*/*' };
 
-    // CapacitorHttp on Android often returns base64 for blob responses.
-    let base64;
-    if (typeof data === 'string') {
-      base64 = data;
-    } else if (data && data instanceof ArrayBuffer) {
-      const bytes = new Uint8Array(data);
-      let bin = '';
-      const chunk = 0x8000;
-      for (let i = 0; i < bytes.length; i += chunk) {
-        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-      }
-      base64 = btoa(bin);
-    } else {
-      throw new Error('Download came back in an unexpected shape.');
+    if (!FS.downloadFile) {
+      throw new Error(
+        'This build cannot stream large updates. Download Shelf.apk from GitHub Releases once, then Get update will work.'
+      );
     }
 
-    const path = 'Shelf-update.apk';
-    await FS.writeFile({ path, data: base64, directory: 'CACHE' });
+    let lastPct = -1;
+    let progressHandle = null;
+    try {
+      if (FS.addListener) {
+        progressHandle = await FS.addListener('progress', ev => {
+          const total = ev.contentLength || asset.size || 0;
+          if (!total) return;
+          const pct = Math.min(99, Math.floor((100 * (ev.bytes || 0)) / total));
+          if (pct === lastPct || pct < lastPct + 2) return;
+          lastPct = pct;
+          say(`Downloading ${tag || 'update'}… ${pct}%`);
+        });
+      }
+      await FS.downloadFile({
+        url: downloadUrl,
+        path,
+        directory: 'CACHE',
+        headers: dlHeaders,
+        progress: true,
+        readTimeout: 120000,
+        connectTimeout: 30000,
+      });
+    } finally {
+      try { if (progressHandle && progressHandle.remove) await progressHandle.remove(); } catch (_) {}
+      try { if (FS.removeAllListeners) await FS.removeAllListeners(); } catch (_) {}
+    }
+
     const { uri } = await FS.getUri({ path, directory: 'CACHE' });
     const filePath = (uri || '').replace(/^file:\/\//, '');
-
     say('Opening installer…');
     Audit.write({
       kind: 'phone', action: 'update-install', target: 'package', dir: 'local',
