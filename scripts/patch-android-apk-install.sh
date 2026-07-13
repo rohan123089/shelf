@@ -44,4 +44,25 @@ if [[ -f "$GRADLE" ]] && ! grep -q 'background-runner/android/src/main/libs' "$G
   fi
 fi
 
-echo "Patched Android for APK install + background jobs."
+# --- Google Accounts / AppAuth redirect (generic-oauth2) ---
+# Manifest merger requires this placeholder; scheme must match Accounts.redirectUrl
+# (com.rohan.shelf:/ → scheme com.rohan.shelf).
+if [[ -f "$GRADLE" ]] && ! grep -q 'appAuthRedirectScheme' "$GRADLE"; then
+  if grep -q 'defaultConfig {' "$GRADLE"; then
+    sed -i '/defaultConfig {/a\        manifestPlaceholders = [appAuthRedirectScheme: "com.rohan.shelf"]' "$GRADLE"
+    echo "Set appAuthRedirectScheme for OAuth"
+  else
+    echo "WARN: no defaultConfig in $GRADLE — OAuth build may fail"
+  fi
+fi
+
+STRINGS=android/app/src/main/res/values/strings.xml
+if [[ -f "$STRINGS" ]]; then
+  if grep -q 'name="custom_url_scheme"' "$STRINGS"; then
+    sed -i 's|<string name="custom_url_scheme">[^<]*</string>|<string name="custom_url_scheme">com.rohan.shelf</string>|' "$STRINGS"
+  else
+    sed -i 's|</resources>|    <string name="custom_url_scheme">com.rohan.shelf</string>\n</resources>|' "$STRINGS"
+  fi
+fi
+
+echo "Patched Android for APK install + background jobs + OAuth redirect."
