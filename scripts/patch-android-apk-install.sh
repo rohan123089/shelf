@@ -14,6 +14,23 @@ fi
 
 mkdir -p "$XMLDIR"
 
+# --- Phone permissions that must appear in Settings ---
+# Calendar + Contacts plugins declare @Permission in code but leave AndroidManifest
+# empty / incomplete; without uses-permission here, Android never shows the toggles.
+# SMS is declared on the messages plugin; ensure it lands on the app too.
+add_perm() {
+  local perm="$1"
+  if ! grep -q "$perm" "$MANIFEST"; then
+    sed -i "s|<application|    <uses-permission android:name=\"$perm\" />\n\n    <application|" "$MANIFEST"
+    echo "Added $perm"
+  fi
+}
+add_perm 'android.permission.READ_CALENDAR'
+add_perm 'android.permission.WRITE_CALENDAR'
+add_perm 'android.permission.READ_CONTACTS'
+add_perm 'android.permission.WRITE_CONTACTS'
+add_perm 'android.permission.READ_SMS'
+
 # --- APK install ---
 if ! grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' "$MANIFEST"; then
   sed -i 's|<application|    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n\n    <application|' "$MANIFEST"
@@ -65,4 +82,4 @@ if [[ -f "$STRINGS" ]]; then
   fi
 fi
 
-echo "Patched Android for APK install + background jobs + OAuth redirect."
+echo "Patched Android for permissions + APK install + background jobs + OAuth redirect."
