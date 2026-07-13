@@ -180,8 +180,8 @@ That works fine for a few people. If it ever needs to go to a whole class, that'
 
 ---
 
-## Later: a real ringing alarm
+## Alarms
 
-`Phone.remind()` handles reminders. If you ever want an alarm that goes off in your **Clock app** and rings through silent mode, that needs about twenty lines of Android code — a small add-on that hands the alarm to the Clock app. Ask Claude for "a Capacitor plugin named Clock that fires `AlarmClock.ACTION_SET_ALARM`" when you want it.
-
-Until then, `Phone.alarm()` quietly sets a reminder instead, so nothing breaks.
+`Phone.remind()` schedules a notification. `Phone.alarm('Label', '06:30')` sets a real
+alarm in the phone's Clock app (can ring through silent mode). Shelf cannot read existing
+Clock alarms — Android does not allow that.

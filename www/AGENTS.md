@@ -266,11 +266,14 @@ const id = await Phone.remind('SEVA Clinic', '2026-07-18T08:30', { body: 'Bring 
 
 await Phone.cancelReminder(id);
 await Phone.reminders();       // everything queued, across all tools
+
+await Phone.alarm('Wake up', '06:30');   // Clock app — can ring through silent mode
 ```
 
-`Phone.remind` covers essentially every "remind me" need. `Phone.alarm()` is only for
-something that must ring through silent mode — and it currently falls back to a reminder,
-so don't build around it.
+`Phone.remind` is a notification. `Phone.alarm` hands the time to the phone's **Clock** app
+(via `AlarmClock.ACTION_SET_ALARM`). Shelf cannot list or edit alarms already on the phone —
+Android does not expose that. If you need "remind me" in-app, use `remind`. If you need a
+real alarm that rings like the Clock app, use `alarm`.
 
 ### Calendar
 

@@ -104,7 +104,7 @@
       id: 'remind',
       group: 'Phone',
       title: 'Remind me later',
-      plain: 'Makes your phone buzz at a time you choose, even if the tool is closed.',
+      plain: 'Makes your phone buzz at a time you choose, even if the tool is closed. A notification — not a Clock alarm.',
       call: "await Phone.remind('Log your hours', '20:00', { repeat: 'day' })",
       returns: 'an id you can cancel with Phone.cancelReminder',
       needs: 'notification permission (asked on first launch)',
@@ -113,6 +113,21 @@
         return id
           ? 'Reminder set for about a minute from now. (id ' + id + ')'
           : 'Reminders need the installed app — this is a browser.';
+      },
+    },
+    {
+      id: 'alarm',
+      group: 'Phone',
+      title: 'Set a Clock alarm',
+      plain: 'Puts an alarm in your phone\'s Clock app — the kind that can ring through silent mode. Shelf cannot read alarms already on the phone; Android does not allow that.',
+      call: "await Phone.alarm('Wake up', '06:30')",
+      returns: '{ ok, hour, minute, label }',
+      needs: 'the Clock app on the phone',
+      try: async () => {
+        if (!Phone.isNative) return 'Alarms need the installed app — this is a browser.';
+        const inOne = new Date(Date.now() + 2 * 60000);
+        await Phone.alarm('Shelf test', inOne);
+        return 'Asked the Clock app for an alarm in about two minutes.';
       },
     },
     {

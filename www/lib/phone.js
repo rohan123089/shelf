@@ -132,17 +132,31 @@
   }
 
   /**
-   * A real alarm in the Clock app — the kind that rings through silent mode.
-   * Needs the small Kotlin add-on described in AGENTS.md. Until that's in,
-   * this quietly becomes a reminder instead, so nothing breaks.
+   * Real Clock-app alarm — rings through silent mode.
+   * Hands the time to the phone's Clock app via AlarmClock.ACTION_SET_ALARM.
+   *
+   *   await Phone.alarm('Clinic', '20:00');
+   *   await Phone.alarm('Wake up', '2026-07-18T06:30');
    */
   async function alarm(label, time) {
+    const at = when(time);
+    Audit.write({
+      kind: 'phone', action: 'alarm', target: 'clock', dir: 'local',
+      note: at.toLocaleString(),
+    });
     const Clock = plugin('Clock');
     if (Clock) {
-      const at = when(time);
-      return Clock.setAlarm({ label, hour: at.getHours(), minute: at.getMinutes() });
+      return Clock.setAlarm({
+        label: label || '',
+        hour: at.getHours(),
+        minute: at.getMinutes(),
+        skipUi: true,
+      });
     }
-    console.info('[Phone] No Clock add-on installed — setting a reminder instead of a ringing alarm.');
+    if (isNative) {
+      throw new Error('This build has no Clock plugin. Update Shelf, then try again.');
+    }
+    warn('alarm');
     return remind(label, time);
   }
 
