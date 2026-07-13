@@ -215,7 +215,7 @@ function buildBrief() {
   lines.push('    { "do": "notify", "title": "Morning", "body": "Check in" },');
   lines.push('    { "do": "store.set", "ns": "mytool", "key": "last", "value": 1 }');
   lines.push('  ] }');
-  lines.push('</script>');
+  lines.push('<\/script>');
   lines.push('');
   lines.push('Or from code while the tool is open:');
   lines.push("await Jobs.arm({ id: 'soon', when: new Date(Date.now()+120000), steps: [{ do: 'notify', title: 'Hi', body: 'Later' }] });");
