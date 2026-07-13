@@ -121,9 +121,13 @@ is relative. Do not restructure it. Load it through My files.
 Before the tool's HTML, the runner injects, in order: a shim that aliases the parent's
 `Store`, `Phone`, `Net`, `Keys`, `Audit`, `SERVICES`, and `Connections` onto the iframe
 (and sets `window.__app` to `file:<name>` for the Activity log); then `guard.js` inside
-the iframe so its `fetch` / XHR / WebSocket / sendBeacon are patched; then `shell.css`;
-then the file. Do not re-load `store.js` / `phone.js` / `net.js` in the iframe —
-Capacitor's plugin bridge only exists on the parent.
+the iframe so its `fetch` / XHR / WebSocket / sendBeacon are patched; then `shell.css`
+plus a full-bleed override (no Shelf chrome — the tool owns the screen; use the phone
+back button to leave); then the file. Do not re-load `store.js` / `phone.js` / `net.js`
+in the iframe — Capacitor's plugin bridge only exists on the parent.
+
+Adding a file with the **same name** replaces the existing tool in place (same id). Use
+**Update** on a row, or **Add or update**, so you do not collect duplicates.
 
 A loaded tool is exactly as constrained and logged as anything else. There is no
 separate API for loaded tools. An example written for the loader is the same HTML you

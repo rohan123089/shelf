@@ -4,52 +4,45 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Run</title>
-<link rel="stylesheet" href="../lib/shell.css">
 <style>
   html, body {
     height: 100%;
-    max-width: none;
+    width: 100%;
     margin: 0;
     padding: 0;
     overflow: hidden;
-  }
-  .bar {
-    display: flex;
-    align-items: baseline;
-    gap: 12px;
-    padding: 10px var(--pad);
-    padding-top: max(10px, env(safe-area-inset-top));
-    background: var(--drape);
-    border-bottom: 1px solid var(--line);
-    flex: none;
-  }
-  .bar .back { position: static; margin: 0; }
-  .bar .name {
-    font-family: var(--mono); font-size: 11px; letter-spacing: .06em;
-    color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    background: #000;
   }
   #frame {
     display: block;
+    position: fixed;
+    inset: 0;
     width: 100%;
-    height: calc(100% - 44px);
+    height: 100%;
     border: 0;
-    background: var(--drape);
+    background: #DCE5E0;
   }
   .miss {
-    padding: var(--pad);
-    color: var(--muted);
+    padding: 24px 20px;
+    padding-top: max(24px, env(safe-area-inset-top));
+    font-family: system-ui, sans-serif;
     font-size: 14px;
+    color: #5E7069;
+    background: #DCE5E0;
+    min-height: 100%;
   }
+  .miss a { color: #B23A32; }
 </style>
 </head>
 <body>
 
-<div class="bar">
-  <a class="back" href="loader.html">My files</a>
-  <span class="name" id="title"></span>
-</div>
-<iframe id="frame" title="Loaded app"></iframe>
-<p class="miss" id="miss" hidden>That app is not on this phone. Go back and add it again.</p>
+<iframe id="frame" title="Loaded tool" allow="geolocation; microphone; camera"></iframe>
+<p class="miss" id="miss" hidden>
+  That tool is not on this phone.
+  <a href="loader.html">My files</a>
+  ·
+  <a href="../index.html">Shelf</a>
+</p>
 
 <script src="../lib/guard.js"></script>
 <script src="../lib/store.js"></script>
@@ -71,18 +64,15 @@
   if (!app) {
     frame.hidden = true;
     miss.hidden = false;
-    document.getElementById('title').textContent = 'Missing';
     return;
   }
 
   document.title = app.name;
-  document.getElementById('title').textContent = app.name;
 
   // Net/Phone/Audit live on this window (aliased into the iframe), so the
   // log reads __app from here. The shim also sets it inside the iframe.
   window.__app = 'file:' + app.name;
 
-  // Escape so a user's HTML cannot break out of the shim block.
   const safeName = String(app.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
   const shim = '<script>' +
@@ -97,7 +87,14 @@
     '<\/script>';
 
   const guard = '<script src="../lib/guard.js"><\/script>';
-  const css = '<link rel="stylesheet" href="../lib/shell.css">';
+  // shell.css for classes/fonts, then undo the shell's page chrome so the
+  // tool owns the full screen. Phone back leaves this page.
+  const css =
+    '<link rel="stylesheet" href="../lib/shell.css">' +
+    '<style>html,body{max-width:none!important;margin:0!important;' +
+    'padding:env(safe-area-inset-top) env(safe-area-inset-right) ' +
+    'env(safe-area-inset-bottom) env(safe-area-inset-left)!important;' +
+    'min-height:100%;}</style>';
 
   frame.srcdoc = shim + guard + css + (app.html || '');
 })();

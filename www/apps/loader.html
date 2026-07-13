@@ -34,7 +34,7 @@
     font-family: var(--mono); font-size: 10.5px;
     color: var(--muted); margin-top: 3px;
   }
-  .file .acts { display: flex; gap: 8px; margin-top: 10px; }
+  .file .acts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
   .file .acts a, .file .acts button {
     font-family: var(--mono); font-size: 10px; letter-spacing: .07em; text-transform: uppercase;
     background: none; border: 1px solid var(--line); border-radius: 2px;
@@ -54,12 +54,13 @@
 </header>
 
 <p class="note" style="margin-top:12px">
-  Add an HTML tool after install. No rebuild. Loaded tools get the same Store, Phone, Net, and guard as anything else.
+  Add an HTML tool after install. Same file name replaces the old copy — no duplicates.
+  Opened tools fill the screen; phone back returns here.
   See <a href="manual.html">what tools can do</a>.
 </p>
 
 <div class="strip" style="flex-direction:column; border:0; padding:0; margin-top:16px; gap:8px">
-  <button class="btn" id="pick">Add a tool</button>
+  <button class="btn" id="pick">Add or update a tool</button>
 </div>
 <input type="file" id="file" accept=".html,text/html" hidden>
 
@@ -85,9 +86,11 @@
 <script src="../lib/phone.js"></script>
 <script>
 const db = Store.ns('_apps');
-const MAX = 2 * 1024 * 1024; // ~2 MB
+const MAX = 2 * 1024 * 1024;
 const note = document.getElementById('note');
 const say = t => { note.textContent = t; };
+
+let replaceId = null; // when set, next file pick updates that tool
 
 function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -109,24 +112,32 @@ async function files() {
   return await db.get('files', []);
 }
 
-async function save(name, html) {
+/** Same name (or replaceId) overwrites in place and keeps the id. */
+async function save(name, html, { id } = {}) {
   if (!html || !html.trim()) {
     say('Nothing to save.');
     return false;
   }
   if (html.length > MAX) {
-    say('Too large. Keep each app under about 2 MB.');
+    say('Too large. Keep each tool under about 2 MB.');
     return false;
   }
+  name = name || 'untitled.html';
   const all = await files();
-  all.unshift({
-    id: uid(),
-    name: name || 'untitled.html',
-    html,
-    added: Date.now(),
-  });
+  const now = Date.now();
+  let i = -1;
+  if (id) i = all.findIndex(f => f.id === id);
+  if (i < 0) i = all.findIndex(f => f.name === name);
+
+  if (i >= 0) {
+    all[i] = { ...all[i], name, html, added: now };
+    await db.set('files', all);
+    return { updated: true, name };
+  }
+
+  all.unshift({ id: uid(), name, html, added: now });
   await db.set('files', all);
-  return true;
+  return { updated: false, name };
 }
 
 async function draw() {
@@ -139,9 +150,10 @@ async function draw() {
   list.innerHTML = all.map(f => `
     <div class="file" data-id="${f.id}">
       <b>${esc(f.name)}</b>
-      <div class="meta">${fmtSize(f.html.length)} · added ${fmtWhen(f.added)}</div>
+      <div class="meta">${fmtSize(f.html.length)} · updated ${fmtWhen(f.added)}</div>
       <div class="acts">
         <a href="run.html?id=${encodeURIComponent(f.id)}">Open</a>
+        <button type="button" data-up="${f.id}">Update</button>
         <button type="button" data-rm="${f.id}">Remove</button>
       </div>
     </div>`).join('');
@@ -152,16 +164,22 @@ function esc(s) {
     .replace(/"/g, '&quot;');
 }
 
-document.getElementById('pick').onclick = () => document.getElementById('file').click();
+document.getElementById('pick').onclick = () => {
+  replaceId = null;
+  document.getElementById('file').click();
+};
 
 document.getElementById('file').onchange = async (e) => {
   const file = e.target.files && e.target.files[0];
+  const id = replaceId;
+  replaceId = null;
   e.target.value = '';
   if (!file) return;
   try {
     const html = await file.text();
-    if (!(await save(file.name, html))) return;
-    say(`Saved ${file.name}.`);
+    const r = await save(file.name, html, { id });
+    if (!r) return;
+    say(r.updated ? `Updated ${r.name}.` : `Saved ${r.name}.`);
     draw();
   } catch (err) {
     say(`Could not read that file: ${err.message}`);
@@ -171,13 +189,20 @@ document.getElementById('file').onchange = async (e) => {
 document.getElementById('save-paste').onclick = async () => {
   const name = document.getElementById('paste-name').value.trim() || 'pasted.html';
   const html = document.getElementById('paste').value;
-  if (!(await save(name, html))) return;
+  const r = await save(name, html);
+  if (!r) return;
   document.getElementById('paste').value = '';
-  say(`Saved ${name}.`);
+  say(r.updated ? `Updated ${r.name}.` : `Saved ${r.name}.`);
   draw();
 };
 
 document.getElementById('list').onclick = async (e) => {
+  const up = e.target.closest('[data-up]');
+  if (up) {
+    replaceId = up.getAttribute('data-up');
+    document.getElementById('file').click();
+    return;
+  }
   const btn = e.target.closest('[data-rm]');
   if (!btn) return;
   const id = btn.getAttribute('data-rm');
