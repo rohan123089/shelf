@@ -531,6 +531,12 @@ apologize. An empty screen invites an action.
 
 ## The prompt to paste
 
+Two prompts. The first is for building a new tool. The second is for handing an AI a
+tool that already exists — especially one whose API call **hangs forever or fails** —
+so it fixes the real cause instead of chasing Capacitor, Android, or CORS settings.
+
+### Building a new tool
+
 > This is Shelf: a Capacitor Android **shell** that lends phone powers to small HTML
 > tools. Read `www/AGENTS.md` and follow it exactly. Capabilities are listed in
 > `www/lib/manual.js` — if it isn't there, it doesn't exist.
@@ -548,3 +554,43 @@ apologize. An empty screen invites an action.
 > after Accounts → Google. Use shell.css classes when you can.
 >
 > Loaded tools and shell screens get the same globals, the same guard, and the same log.
+
+### Fixing a tool whose API call hangs or fails
+
+> This is a Shelf tool: a self-contained HTML file that runs inside a Capacitor Android
+> shell, in a same-origin iframe. Read `www/AGENTS.md` if you have it.
+>
+> **The rule that matters here:** a tool must **never** reach the internet on its own —
+> no `fetch()`, no `XMLHttpRequest`, no `WebSocket` to any external host. The only door
+> out is the global `Net.call()`. Shelf's `guard.js` enforces this at runtime.
+>
+> **So if a direct `fetch()` to an external API hangs forever with no error (or fails
+> with a "Blocked" message), that is Shelf working as designed — not a bug.** Do **not**
+> try to fix it by editing `capacitor.config.json`, `AndroidManifest.xml`, a
+> Content-Security-Policy, or `network_security_config.xml`, and do **not** enable or
+> reconfigure any native HTTP plugin. Those are already correct. The entire fix lives in
+> the HTML: replace every external `fetch()`/`XHR` with `Net.call()`.
+>
+> `Net`, `Store`, `Phone`, `Keys`, `Accounts` are globals the runner already injects into
+> the tool. Do not add `<script>` tags for them and do not re-load store/phone/net.
+> Never put an API key or token in the code — name the service and Shelf attaches the key.
+> Keep every path relative, classic scripts only, no CDN.
+>
+> `Net.call(service, path, opts)`: `path` is appended to the service's base URL; `method`
+> defaults to POST when there's a `body`, GET otherwise; the response comes back already
+> parsed; errors throw with a readable `.message` and a numeric `.status`. Wrap each call
+> in try/catch and show `err.message` to the user. Shape of a call (Gemini shown):
+>
+> ```js
+> const r = await Net.call('gemini', '/models/gemini-2.0-flash:generateContent', {
+>   method: 'POST',
+>   body: { contents: [{ parts: [{ text: prompt }] }] },
+> });
+> const text = r.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+> ```
+>
+> Known services include `gemini`, `openai`, `anthropic`, `gmail`, and others listed in
+> `lib/services.js`. If the tool needs a host that isn't a known service, do **not** call
+> it directly — stop and tell me to add it on the Connections screen on the phone.
+>
+> Rewrite my tool to follow all of this. Change nothing outside the HTML file.

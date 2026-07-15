@@ -200,5 +200,7 @@ It'll be one line to fix. Then commit the fix and it builds again on its own.
 **Things that are not the build failing:**
 - Yellow "deprecated" warnings during install — ignore, always there
 - The app opening to a white screen — a file is in the wrong folder. Recheck Step 1.
-- "App not installed" on your phone — you have an older copy signed with a different
-  key. Uninstall the old one first.
+- "App not installed" on your phone — the copy you have was signed with a different
+  key than the new one. Back up from the home screen, uninstall the old app, then
+  install the new release. You only have to do this once: from then on every build is
+  signed with the same key, so **Get update** installs cleanly over the last one.

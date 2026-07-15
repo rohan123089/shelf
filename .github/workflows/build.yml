@@ -121,9 +121,19 @@ jobs:
           rm -f keystore.jks aligned.apk
 
       # ---------- fallback, until a keystore exists ----------
+      # Use a fixed debug keystore (scripts/debug.keystore.b64) instead of the
+      # random one Gradle would make on each throwaway runner. Without this, every
+      # build is signed with a different key and Android refuses to install one over
+      # another — the "App not installed" error on Get update. This gives every debug
+      # build the same signature, so updates install cleanly. It is NOT a real signing
+      # key (standard non-secret debug credentials); set up a release keystore before
+      # sharing the app — see README. The first move onto this key needs one manual
+      # uninstall + reinstall (back up first); after that Get update just works.
       - name: Build (debug)
         if: steps.k.outputs.signed == 'no'
         run: |
+          mkdir -p ~/.android
+          base64 -d scripts/debug.keystore.b64 > ~/.android/debug.keystore
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug

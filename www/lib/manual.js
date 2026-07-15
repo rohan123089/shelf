@@ -493,9 +493,9 @@
       id: 'blocked',
       group: 'Limits',
       title: 'Raw calls out are blocked',
-      plain: 'A tool cannot phone home on its own. A plain fetch to a website that isn\'t on the Connections list is refused, and the attempt is written down.',
-      call: "fetch('https://example.com')  // refused — use Net.call instead",
-      returns: 'throws; never reaches the network',
+      plain: 'A tool cannot phone home on its own. A plain fetch, XHR, or WebSocket to a host that isn\'t a known service is refused, and the attempt is written down. Inside a loaded tool a refused call may hang forever with no error rather than throw. That is Shelf working as designed — not a Capacitor, CORS, or Android bug. Do not change native config to get around it; switch the call to Net.call.',
+      call: "fetch('https://example.com')  // refused / hangs — use Net.call instead",
+      returns: 'throws or hangs; never reaches the network',
       needs: '',
     },
     {
