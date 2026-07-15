@@ -27,8 +27,6 @@
 <p class="note" id="note"></p>
 <p class="note" id="ver" style="margin-top:4px"></p>
 
-<input type="file" id="file" accept="application/json" hidden>
-
 <script src="lib/guard.js"></script>
 <script src="lib/store.js"></script>
 <script src="lib/audit.js"></script>
@@ -40,6 +38,7 @@
 <script src="lib/net.js"></script>
 <script src="lib/phone.js"></script>
 <script src="lib/jobs.js"></script>
+<script src="lib/incoming.js"></script>
 <script>
 /* ============================================================
    SHELL_SCREENS — the shell's own controls. This list is closed.
@@ -182,19 +181,50 @@ document.getElementById('backup').onclick = async () => {
   }
 };
 
-const file = document.getElementById('file');
-document.getElementById('restore').onclick = () => file.click();
-file.onchange = async () => {
-  if (!file.files[0]) return;
+document.getElementById('restore').onclick = async () => {
   try {
-    const n = await Store.restore(file.files[0]);
+    const picked = await Phone.pickFile({ accept: '.json,application/json', as: 'text' });
+    if (!picked || !picked.text) {
+      say('No file chosen.');
+      return;
+    }
+    const blob = new Blob([picked.text], { type: 'application/json' });
+    const file = new File([blob], picked.name || 'backup.json', { type: picked.type || 'application/json' });
+    const n = await Store.restore(file);
     say(`Restored ${n} records.`);
     drawRail();
+    const all = await Store.ns('_apps').get('files', []);
+    tabs.innerHTML = all.map(f => tabHtml({
+      name: f.name,
+      blurb: 'Loaded tool.',
+      file: 'apps/run.html?id=' + encodeURIComponent(f.id),
+      ns: 'file',
+      accent: LOADED_ACCENT,
+    })).join('') + shellTabs();
   } catch (e) {
     say(`That file didn't read as a backup: ${e.message}`);
   }
-  file.value = '';
 };
+
+async function tryPendingBackup() {
+  const shell = Store.ns('_shell');
+  const pending = await shell.get('pendingBackup', null);
+  if (!pending || !pending.text) return;
+  await shell.del('pendingBackup');
+  try {
+    const blob = new Blob([pending.text], { type: 'application/json' });
+    const file = new File([blob], pending.name || 'backup.json', { type: 'application/json' });
+    const n = await Store.restore(file);
+    say(`Restored ${n} records from shared backup.`);
+    drawRail();
+  } catch (e) {
+    say(`Shared backup could not be restored: ${e.message}`);
+  }
+}
+
+if (new URLSearchParams(location.search).get('restore') === '1') {
+  tryPendingBackup();
+}
 
 (async () => {
   try {

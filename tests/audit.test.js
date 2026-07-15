@@ -13,7 +13,7 @@ const PHONE_ACTIONS = [
   'addEvent', 'listEvents',
   'where', 'metresBetween', 'directions', 'showOnMap',
   'photo', 'scan', 'contacts', 'messages', 'saveFile', 'pickFile',
-  'share', 'tap', 'open', 'dial', 'text',
+  'share', 'shareFile', 'tap', 'open', 'dial', 'text',
   'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep', 'speak', 'listen',
   'pinHome', 'updateShell',
 ];
@@ -95,7 +95,7 @@ describe('actions audit', () => {
     for (const id of [
       'notify', 'remind', 'alarm', 'openAlarms',
       'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep',
-      'pickFile', 'speak', 'listen', 'updateShell',
+      'pickFile', 'speak', 'listen', 'updateShell', 'shareFile',
       'messages', 'status', 'openAppSettings', 'gmail',
       'account-has', 'account-connect',
       'net',

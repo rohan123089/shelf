@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Share receiver</title>
+<!--
+  Example TOOL — load through My files.
+  Share text or a link from another app into Shelf; this tool opens automatically.
+-->
+<script type="application/shelf-share">
+{ "accept": ["text/plain", "text/*"], "auto": true }
+</script>
+<style>
+  .box {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px 16px; margin-top: 14px; font-size: 14px; line-height: 1.5;
+    white-space: pre-wrap; word-break: break-word;
+  }
+</style>
+</head>
+<body>
+
+<header class="mast">
+  <h1>Share receiver</h1>
+</header>
+
+<p class="note">Share from Chrome, Notes, or anywhere → Shelf → this tool.</p>
+<div class="box" id="out">Waiting for a share…</div>
+
+<script>
+const out = document.getElementById('out');
+
+function show(share) {
+  if (!share) return;
+  const lines = [];
+  if (share.title) lines.push('Title: ' + share.title);
+  if (share.text) lines.push(share.text);
+  if (share.url && share.url !== share.text) lines.push(share.url);
+  out.textContent = lines.join('\n\n') || JSON.stringify(share, null, 2);
+}
+
+if (window.__incomingShare) show(window.__incomingShare);
+
+Store.on(msg => {
+  if (msg.type === 'message' && msg.ns === '_shell' && msg.payload?.kind === 'share-delivered') {
+    show(msg.payload.payload || msg.payload);
+  }
+});
+</script>
+</body>
+</html>

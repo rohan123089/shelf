@@ -55,9 +55,11 @@
 <script src="../lib/net.js"></script>
 <script src="../lib/phone.js"></script>
 <script src="../lib/jobs.js"></script>
+<script src="../lib/incoming.js"></script>
 <script>
 (async () => {
   const id = new URLSearchParams(location.search).get('id');
+  const wantShare = new URLSearchParams(location.search).get('share') === '1';
   const frame = document.getElementById('frame');
   const miss = document.getElementById('miss');
 
@@ -76,6 +78,11 @@
   // log reads __app from here. The shim also sets it inside the iframe.
   window.__app = 'file:' + app.name;
 
+  let incomingShare = null;
+  if (wantShare && window.Incoming) {
+    incomingShare = await Incoming.consumeShare();
+  }
+
   const safeName = String(app.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
   const shim = '<script>' +
@@ -91,6 +98,15 @@
     'window.Connections = parent.Connections;' +
     '<\/script>';
 
+  let shareScript = '';
+  if (incomingShare) {
+    const shareJson = JSON.stringify(incomingShare).replace(/<\//g, '<\\/');
+    shareScript = '<script>window.__incomingShare = ' + shareJson + ';<\/script>';
+    try {
+      Store.ns('_shell').send({ kind: 'share-delivered', tool: app.name, payload: incomingShare });
+    } catch (_) {}
+  }
+
   const guard = '<script src="../lib/guard.js"><\/script>';
   // shell.css for classes/fonts, then undo the shell's page chrome so the
   // tool owns the full screen. Phone back leaves this page.
@@ -101,7 +117,7 @@
     'env(safe-area-inset-bottom) env(safe-area-inset-left)!important;' +
     'min-height:100%;}</style>';
 
-  frame.srcdoc = shim + guard + css + (app.html || '');
+  frame.srcdoc = shim + shareScript + guard + css + (app.html || '');
 })();
 </script>
 </body>

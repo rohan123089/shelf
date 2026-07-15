@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Send to a tool</title>
+<link rel="stylesheet" href="../lib/shell.css">
+<style>
+  .preview {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 13px 15px; margin: 14px 0 18px; font-size: 13px; line-height: 1.5;
+    word-break: break-word;
+  }
+  .preview .kind {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .09em; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 6px;
+  }
+  .tool {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 13px 15px; margin-bottom: 8px;
+  }
+  .tool b { font-size: 14px; display: block; }
+  .tool .meta {
+    font-family: var(--mono); font-size: 10.5px; color: var(--muted); margin-top: 3px;
+  }
+  .tool button {
+    margin-top: 10px;
+    font-family: var(--mono); font-size: 10px; letter-spacing: .07em; text-transform: uppercase;
+    background: none; border: 1px solid var(--line); border-radius: 2px;
+    color: var(--tab); padding: 6px 9px; cursor: pointer;
+  }
+  .section {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .09em; text-transform: uppercase;
+    color: var(--muted); margin: 18px 0 8px;
+  }
+</style>
+</head>
+<body>
+
+<a class="back" href="../index.html">Shelf</a>
+
+<header class="mast">
+  <h1>Send to a tool</h1>
+</header>
+
+<p class="note" style="margin-top:12px">
+  Something was shared into Shelf. Pick a tool to receive it, or add a
+  <code>application/shelf-share</code> block to a tool so it opens automatically next time.
+</p>
+
+<div id="preview"></div>
+<p class="note" id="note"></p>
+
+<div id="handlers"></div>
+<div id="all"></div>
+
+<script src="../lib/guard.js"></script>
+<script src="../lib/store.js"></script>
+<script src="../lib/audit.js"></script>
+<script src="../lib/services.js"></script>
+<script src="../lib/connections.js"></script>
+<script src="../lib/keys.js"></script>
+<script src="../lib/accounts.js"></script>
+<script src="../lib/net.js"></script>
+<script src="../lib/phone.js"></script>
+<script src="../lib/jobs.js"></script>
+<script src="../lib/incoming.js"></script>
+<script>
+const shell = Store.ns('_shell');
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+function esc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function previewHtml(payload) {
+  const kind = payload.kind === 'share' ? 'Shared text' : payload.kind;
+  const bits = [];
+  if (payload.title) bits.push('<strong>' + esc(payload.title) + '</strong>');
+  if (payload.text) bits.push(esc(payload.text.length > 400 ? payload.text.slice(0, 400) + '…' : payload.text));
+  if (payload.url && payload.url !== payload.text) bits.push(esc(payload.url));
+  if (payload.name) bits.push('<span style="color:var(--muted)">' + esc(payload.name) + '</span>');
+  return `<div class="preview"><div class="kind">${esc(kind)} · ${esc(payload.mime || 'text/plain')}</div>${bits.join('<br>') || '—'}</div>`;
+}
+
+function toolRow(f, { waiting } = {}) {
+  return `<div class="tool">
+    <b>${esc(f.name)}</b>
+    <div class="meta">${waiting ? 'Waiting for shares' : 'No shelf-share block — send anyway'}</div>
+    <button type="button" data-send="${f.id}">Send here</button>
+  </div>`;
+}
+
+async function sendTo(id, payload) {
+  try {
+    const path = await Incoming.deliverToTool(id, payload);
+    if (Phone.goShelfPath) Phone.goShelfPath(path);
+    else location.href = path;
+  } catch (e) {
+    say(e.message || String(e));
+  }
+}
+
+document.body.onclick = async (e) => {
+  const btn = e.target.closest('[data-send]');
+  if (!btn) return;
+  const payload = await shell.get('pendingIncoming', null);
+  if (!payload) {
+    say('Nothing left to send.');
+    return;
+  }
+  await shell.del('pendingIncoming');
+  await sendTo(btn.getAttribute('data-send'), payload);
+};
+
+(async () => {
+  const payload = await shell.get('pendingIncoming', null);
+  if (!payload) {
+    document.getElementById('preview').innerHTML = '<p class="note">Nothing waiting. Share from another app into Shelf to land here.</p>';
+    return;
+  }
+
+  document.getElementById('preview').innerHTML = previewHtml(payload);
+
+  const handlers = await Incoming.findHandlers(payload);
+  const handlerIds = new Set(handlers.map(h => h.file.id));
+  const all = await Store.ns('_apps').get('files', []);
+
+  const handlersEl = document.getElementById('handlers');
+  const allEl = document.getElementById('all');
+
+  if (handlers.length) {
+    handlersEl.innerHTML = '<div class="section">Tools waiting for this</div>' +
+      handlers.map(h => toolRow(h.file, { waiting: true })).join('');
+  } else {
+    handlersEl.innerHTML = '<p class="note">No tool declared a shelf-share handler for this type yet.</p>';
+  }
+
+  const rest = all.filter(f => !handlerIds.has(f.id));
+  if (rest.length) {
+    allEl.innerHTML = '<div class="section">All tools</div>' +
+      rest.map(f => toolRow(f)).join('');
+  } else if (!all.length) {
+    allEl.innerHTML = '<p class="note">No tools yet. Add one in My files first.</p>';
+  }
+})();
+</script>
+</body>
+</html>

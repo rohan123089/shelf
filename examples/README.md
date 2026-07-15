@@ -22,6 +22,7 @@ list. That list is the shell's controls and it stays closed.
 | `jobs-ping.html` | Background job declared in the HTML (`application/shelf-job`) |
 | `messages.html` | Read SMS via `Phone.messages` (Set up → Messages) |
 | `gmail-inbox.html` | List Gmail via `Net.call('gmail', …)` (Accounts → Google) |
+| `share-receiver.html` | Receive shares from other apps (`application/shelf-share`) |
 
 When loaded through My files, Shelf injects `Store`, `Phone`, `Net`, `Keys`, `Accounts`, and
 `guard.js`. Do not put `<script src="../lib/...">` tags in a loaded tool — the

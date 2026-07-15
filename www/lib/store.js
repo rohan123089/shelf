@@ -161,14 +161,10 @@
       );
       const name = `shell-backup-${new Date().toISOString().slice(0, 10)}.json`;
 
-      // On the phone, <a download> does not land in your Downloads folder — it
-      // often saves nowhere useful. Write through Phone.saveFile, then open the
-      // share sheet so you can put a copy in Downloads, Drive, or Files.
-      if (window.Phone && Phone.isNative && Phone.saveFile) {
-        await Phone.saveFile(name, text);
-        if (Phone.share) {
-          try { await Phone.share(text); } catch (_) {}
-        }
+      // On the phone, <a download> does not land in Downloads. Write a temp file
+      // and open the share sheet with the file attached so you can save it anywhere.
+      if (window.Phone && Phone.isNative && Phone.shareFile) {
+        await Phone.shareFile(name, text, 'application/json');
         return { name, native: true };
       }
 

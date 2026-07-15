@@ -1,0 +1,14 @@
+{
+  "name": "@shelf/incoming",
+  "version": "1.0.0",
+  "description": "Open HTML files and receive shares from other Android apps",
+  "files": ["android"],
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=7.0.0"
+  }
+}

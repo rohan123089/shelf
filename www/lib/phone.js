@@ -349,6 +349,23 @@
     warn('share');
   }
 
+  /** Write a file and open the share sheet with it attached (backup, export, …). */
+  async function shareFile(name, text, mime = 'application/octet-stream') {
+    Audit.write({
+      kind: 'phone', action: 'share-file', target: name, dir: 'out',
+      out: Audit.bytes(text),
+    });
+    const F = plugin('Filesystem');
+    const S = plugin('Share');
+    if (!F || !S) {
+      warn('shareFile');
+      throw new Error('Share is only available in the installed Android app.');
+    }
+    await F.writeFile({ path: name, data: text, directory: 'CACHE', encoding: 'utf8' });
+    const { uri } = await F.getUri({ path: name, directory: 'CACHE' });
+    return S.share({ title: name, dialogTitle: 'Save or send', files: [uri] });
+  }
+
   async function tap() {
     const H = plugin('Haptics');
     if (H) return H.impact({ style: 'Light' });
@@ -955,9 +972,9 @@
     if (!path || path.startsWith('/') || /^https?:/i.test(path)) return;
     const inApps = /\/apps\//.test(location.pathname || '');
     const next = inApps ? '../' + path : path;
-    if (location.pathname + location.search === new URL(next, location.href).pathname + new URL(next, location.href).search) {
-      return;
-    }
+    const cur = location.pathname + location.search;
+    const dest = new URL(next, location.href);
+    if (cur === dest.pathname + dest.search) return;
     location.href = next;
   }
 
@@ -1019,9 +1036,9 @@
     addEvent, listEvents,
     where, metresBetween, directions, showOnMap,
     photo, scan, contacts, messages, saveFile, pickFile,
-    share, tap, open, dial, text,
+    share, shareFile, tap, open, dial, text,
     copy, paste, online, device, keepAwake, allowSleep, speak, listen,
-    pinHome, updateShell,
+    pinHome, updateShell, goShelfPath,
   };
 
   try { wireHomeShortcut(); } catch (_) {}
