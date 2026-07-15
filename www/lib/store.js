@@ -154,14 +154,26 @@
       const keys = await raw.keys();
       const data = {};
       for (const k of keys) data[k] = await raw.get(k);
-      const blob = new Blob(
-        [JSON.stringify({ app: 'shell', version: 1, at: new Date().toISOString(), data }, null, 2)],
-        { type: 'application/json' }
+      const text = JSON.stringify(
+        { app: 'shell', version: 1, at: new Date().toISOString(), data },
+        null,
+        2
       );
       const name = `shell-backup-${new Date().toISOString().slice(0, 10)}.json`;
 
+      // On the phone, <a download> does not land in your Downloads folder — it
+      // often saves nowhere useful. Write through Phone.saveFile, then open the
+      // share sheet so you can put a copy in Downloads, Drive, or Files.
+      if (window.Phone && Phone.isNative && Phone.saveFile) {
+        await Phone.saveFile(name, text);
+        if (Phone.share) {
+          try { await Phone.share(text); } catch (_) {}
+        }
+        return { name, native: true };
+      }
+
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
       a.download = name;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);

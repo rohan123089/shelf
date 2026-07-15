@@ -171,8 +171,12 @@ document.getElementById('update').onclick = async () => {
 
 document.getElementById('backup').onclick = async () => {
   try {
-    const name = await Store.backup();
-    say(`Saved ${name} to your downloads.`);
+    const r = await Store.backup();
+    if (r && typeof r === 'object' && r.native) {
+      say(`Saved ${r.name}. Use the menu that opened to put a copy in Downloads, Drive, or Files.`);
+    } else {
+      say(`Saved ${r} to your downloads.`);
+    }
   } catch (e) {
     say(`Backup failed: ${e.message}`);
   }
