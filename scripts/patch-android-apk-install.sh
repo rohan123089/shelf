@@ -82,4 +82,20 @@ if [[ -f "$STRINGS" ]]; then
   fi
 fi
 
-echo "Patched Android for permissions + APK install + background jobs + OAuth redirect."
+# --- Stable CI signing (debug builds) ---
+# ~/.android/debug.keystore alone did NOT stick on GitHub runners — releases
+# 1.0.25 / 27 / 28 each had a different cert, so Get update always failed with
+# "App not installed". Wire an explicit signingConfig instead.
+if [[ -f "$GRADLE" && -f scripts/debug.keystore.b64 ]]; then
+  base64 -d scripts/debug.keystore.b64 > android/app/shelf-ci.keystore
+  python3 scripts/wire-ci-signing.py "$GRADLE"
+fi
+
+# Prefer ACTION_VIEW + MIME for APK installs — ACTION_INSTALL_PACKAGE is deprecated
+# and on some phones fails with a bare "App not installed".
+INSTALL_JAVA=node_modules/@m430/capacitor-app-install/android/src/main/java/com/m430/plugins/app_install/AppInstallPlugin.java
+if [[ -f "$INSTALL_JAVA" ]]; then
+  python3 scripts/patch-app-install-intent.py "$INSTALL_JAVA"
+fi
+
+echo "Patched Android for permissions + APK install + background jobs + OAuth redirect + CI signing."

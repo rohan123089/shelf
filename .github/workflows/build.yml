@@ -129,23 +129,30 @@ jobs:
           rm -f keystore.jks aligned.apk
 
       # ---------- fallback, until a keystore exists ----------
-      # Use a fixed debug keystore (scripts/debug.keystore.b64) instead of the
-      # random one Gradle would make on each throwaway runner. Without this, every
-      # build is signed with a different key and Android refuses to install one over
-      # another — the "App not installed" error on Get update. This gives every debug
-      # build the same signature, so updates install cleanly. It is NOT a real signing
-      # key (standard non-secret debug credentials); set up a release keystore before
-      # sharing the app — see README. The first move onto this key needs one manual
-      # uninstall + reinstall (back up first); after that Get update just works.
+      # Explicit signingConfigs.ci (scripts/patch-android-apk-install.sh) pins every
+      # debug APK to scripts/debug.keystore.b64. Writing ~/.android/debug.keystore
+      # alone did NOT work — releases 1.0.25/27/28 each had a different cert, so
+      # Get update always showed "App not installed". Verify the fingerprint below
+      # or the build fails.
       - name: Build (debug)
         if: steps.k.outputs.signed == 'no'
         run: |
-          mkdir -p ~/.android
-          base64 -d scripts/debug.keystore.b64 > ~/.android/debug.keystore
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../Shelf.apk
+          cd ..
+          cp android/app/build/outputs/apk/debug/app-debug.apk Shelf.apk
+
+          TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          CERT=$("$TOOLS/apksigner" verify --print-certs Shelf.apk | awk '/SHA-256 digest:/{print $NF; exit}')
+          EXPECT=$(tr -d ' \r\n' < scripts/expected-debug-cert.sha256 | tr 'A-F' 'a-f')
+          GOT=$(echo "$CERT" | tr -d ' :\r\n' | tr 'A-F' 'a-f')
+          echo "APK SHA-256 cert: $GOT"
+          echo "Expected:         $EXPECT"
+          if [ "$GOT" != "$EXPECT" ]; then
+            echo "::error::Debug APK is not signed with the fixed CI keystore. Get update will keep failing."
+            exit 1
+          fi
 
       - name: Publish
         uses: softprops/action-gh-release@v2
@@ -158,3 +165,7 @@ jobs:
 
             Or open this page and tap `Shelf.apk`. Installing over an existing copy keeps your data.
             Uninstalling deletes it. Back up first, from the home screen.
+
+            If this is the first build after the stable-signing fix (or you still see
+            “App not installed”), Back up → uninstall Shelf → install this APK once.
+            Later Get update installs should then succeed without uninstalling.
