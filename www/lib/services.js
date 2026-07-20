@@ -21,9 +21,11 @@ window.SERVICES = {
     base: 'https://api.anthropic.com/v1',
     auth: { in: 'header', name: 'x-api-key' },
     headers: { 'anthropic-version': '2023-06-01' },
+    advanced: true,
+    keyUrl: 'https://console.anthropic.com/settings/keys',
     // A quick request used by the "Test" button on the Keys screen.
     test: { path: '/models', method: 'GET' },
-    help: 'console.anthropic.com → API keys',
+    help: 'Console API key — not the same as signing into claude.ai with Google.',
     hint: 'sk-ant-...',
   },
 
@@ -31,8 +33,10 @@ window.SERVICES = {
     label: 'OpenAI',
     base: 'https://api.openai.com/v1',
     auth: { in: 'header', name: 'Authorization', prefix: 'Bearer ' },
+    advanced: true,
+    keyUrl: 'https://platform.openai.com/api-keys',
     test: { path: '/models', method: 'GET' },
-    help: 'platform.openai.com → API keys',
+    help: 'API key from platform.openai.com — not a ChatGPT login.',
     hint: 'sk-...',
   },
 
@@ -40,8 +44,10 @@ window.SERVICES = {
     label: 'Gemini',
     base: 'https://generativelanguage.googleapis.com/v1beta',
     auth: { in: 'query', name: 'key' },
+    advanced: true,
+    keyUrl: 'https://aistudio.google.com/apikey',
     test: { path: '/models', method: 'GET' },
-    help: 'aistudio.google.com → Get API key',
+    help: 'Your own AI Studio key. Sign in with Google for Gmail does not unlock Gemini.',
     hint: 'AIza...',
   },
 
@@ -181,19 +187,20 @@ window.SERVICES = {
     hint: 'AIza...',
   },
 
-  /* Used by Get update to read Releases. Private repos need a token. */
+  /* Releases, My files pull, tools. Prefer Connect → Sign in with GitHub. */
   github: {
     label: 'GitHub',
     base: 'https://api.github.com',
-    auth: { in: 'header', name: 'Authorization', prefix: 'Bearer ', optional: true },
+    auth: { in: 'oauth', provider: 'github', optional: true },
     builtinKey: _S.github,
     headers: {
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'Shelf',
     },
     test: { path: '/rate_limit', method: 'GET' },
-    help: 'Fine-grained token with Contents: Read on the Shelf repo. Only needed if the repo is private and no update token was baked into the build.',
-    hint: 'github_pat_... or ghp_...',
+    help: 'Public works with no sign-in. Private: Connect → Sign in with GitHub (or a baked update token).',
+    hint: 'Connect → GitHub',
   },
 
   /* Token refresh host — Guard allow-list only. Not shown on Keys. */
@@ -205,14 +212,42 @@ window.SERVICES = {
     help: 'Used by Accounts to refresh Google tokens.',
   },
 
-  /* Gmail — connect Google under Accounts. No pasteable API key. */
+  /* Microsoft token host — Guard allow-list only. */
+  microsoft_oauth: {
+    label: 'Microsoft OAuth',
+    base: 'https://login.microsoftonline.com',
+    auth: { in: 'none' },
+    shellOnly: true,
+    help: 'Used by Accounts to refresh Microsoft tokens.',
+  },
+
+  /* GitHub OAuth token host — Guard allow-list only. */
+  github_oauth: {
+    label: 'GitHub OAuth',
+    base: 'https://github.com',
+    auth: { in: 'none' },
+    shellOnly: true,
+    help: 'Used by Accounts for Sign in with GitHub.',
+  },
+
+  /* Gmail — Connect → Google. No pasteable API key. */
   gmail: {
     label: 'Gmail',
     base: 'https://gmail.googleapis.com/gmail/v1',
     auth: { in: 'oauth', provider: 'google' },
     test: { path: '/users/me/profile', method: 'GET' },
-    help: 'Connect Google under Accounts (cloud mail). Calendar/contacts stay on Set up.',
-    hint: 'Accounts → Google',
+    help: 'Connect → Sign in with Google. Calendar/contacts stay under phone permissions.',
+    hint: 'Connect → Google',
+  },
+
+  /* Outlook / school mail — Connect → Microsoft. */
+  outlook: {
+    label: 'Outlook',
+    base: 'https://graph.microsoft.com/v1.0',
+    auth: { in: 'oauth', provider: 'microsoft' },
+    test: { path: '/me', method: 'GET' },
+    help: 'Connect → Sign in with Microsoft (personal or school).',
+    hint: 'Connect → Microsoft',
   },
 
 };

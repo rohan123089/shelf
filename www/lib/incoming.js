@@ -1,6 +1,6 @@
 /* ============================================================
    incoming.js — route opened HTML files and shares from other apps.
-   Exposes window.Incoming. Load after store.js and phone.js.
+   Exposes window.Incoming. Load after store.js, phone.js, and net.js.
 
    Tools declare a share handler in HTML (like shelf-job):
 
@@ -10,6 +10,20 @@
 
    auto: true — open this tool immediately when a matching share arrives.
    accept — mime patterns; default accepts everything.
+
+   Tools (or My files) can pull HTML from GitHub or any https page:
+
+     <script type="application/shelf-source">
+     { "repo": "owner/name", "path": "tools/foo.html", "ref": "main" }
+     </script>
+
+     <script type="application/shelf-source">
+     { "url": "https://example.com/tools/foo.html" }
+     </script>
+
+     await Incoming.pullGithub('https://github.com/owner/name/blob/main/tools/foo.html');
+     await Incoming.pullHttp('https://example.com/tools/foo.html');
+     await Incoming.pullSource(urlOrSource);
    ============================================================ */
 (function () {
   'use strict';
@@ -23,9 +37,12 @@
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   }
 
-  function parseShelfShare(html) {
+  function parseScriptBlocks(html, type) {
     if (!html) return [];
-    const re = /<script[^>]*type=["']application\/shelf-share["'][^>]*>([\s\S]*?)<\/script>/gi;
+    const re = new RegExp(
+      '<script[^>]*type=["\']' + type.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '["\'][^>]*>([\\s\\S]*?)<\\/script>',
+      'gi'
+    );
     const out = [];
     let m;
     while ((m = re.exec(html))) {
@@ -34,6 +51,337 @@
       try { out.push(JSON.parse(raw)); } catch (_) {}
     }
     return out;
+  }
+
+  function parseShelfShare(html) {
+    return parseScriptBlocks(html, 'application/shelf-share');
+  }
+
+  /** First application/shelf-source block, normalized, or null. */
+  function parseShelfSource(html) {
+    const blocks = parseScriptBlocks(html, 'application/shelf-source');
+    if (!blocks.length) return null;
+    return normalizeSource(blocks[0]);
+  }
+
+  function normalizeSource(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+
+    if (raw.kind === 'http' && raw.url) {
+      try { return parseHttpUrl(raw.url); } catch (_) { return null; }
+    }
+
+    if (raw.url) {
+      try { return parseGithubUrl(raw.url); } catch (_) {
+        try { return parseHttpUrl(raw.url); } catch (_) { return null; }
+      }
+    }
+
+    let owner = raw.owner;
+    let repo = raw.repo;
+    if (!owner && typeof raw.repo === 'string' && raw.repo.includes('/')) {
+      const parts = raw.repo.split('/');
+      owner = parts[0];
+      repo = parts[1];
+    }
+    const path = String(raw.path || '').replace(/^\/+/, '');
+    if (!owner || !repo || !path) return null;
+    return {
+      kind: 'github',
+      owner: String(owner),
+      repo: String(repo),
+      path,
+      ref: String(raw.ref || raw.branch || 'main'),
+    };
+  }
+
+  /**
+   * Parse a GitHub file URL or short form owner/repo:path[@ref].
+   * Accepts blob/raw/raw.githubusercontent.com links.
+   */
+  function parseGithubUrl(input) {
+    const s = String(input || '').trim();
+    if (!s) throw new Error('Paste a GitHub file URL.');
+
+    let m = s.match(
+      /^https?:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+?)\/?$/i
+    );
+    if (m) return { kind: 'github', owner: m[1], repo: m[2], ref: m[3], path: m[4] };
+
+    m = s.match(
+      /^https?:\/\/(?:www\.)?github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/]+)\/(.+?)\/?$/i
+    );
+    if (m) return { kind: 'github', owner: m[1], repo: m[2], ref: m[3], path: m[4] };
+
+    m = s.match(/^([^/\s]+)\/([^/\s@:]+)(?:@([^:\s]+))?:(.+)$/);
+    if (m) {
+      return {
+        kind: 'github',
+        owner: m[1],
+        repo: m[2],
+        ref: m[3] || 'main',
+        path: m[4].replace(/^\/+/, ''),
+      };
+    }
+
+    throw new Error(
+      'Need a GitHub file link (…/blob/main/file.html) or owner/repo:path/file.html.'
+    );
+  }
+
+  /** Full https URL for a hosted HTML tool. */
+  function parseHttpUrl(input) {
+    const s = String(input || '').trim();
+    if (!s) throw new Error('Paste an https link to an HTML page.');
+    let u;
+    try { u = new URL(s); } catch (_) {
+      throw new Error('That does not look like a URL.');
+    }
+    if (u.protocol !== 'https:') {
+      throw new Error('Only https links. http sends the page in the clear.');
+    }
+    return { kind: 'http', url: u.href, host: u.host };
+  }
+
+  function looksLikeGithubUrl(s) {
+    return /github\.com\//i.test(s) || /raw\.githubusercontent\.com\//i.test(s) ||
+      /^[^/\s]+\/[^/\s@:]+(?:@[^:\s]+)?:.+$/.test(String(s || '').trim());
+  }
+
+  function decodeGithubContent(content) {
+    const b64 = String(content || '').replace(/\s/g, '');
+    const bin = atob(b64);
+    if (typeof TextDecoder === 'undefined') return bin;
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+
+  function encodeGithubPath(path) {
+    return String(path)
+      .split('/')
+      .filter(Boolean)
+      .map(encodeURIComponent)
+      .join('/');
+  }
+
+  /** So relative css/js on the hosted page resolve to that site. */
+  function withBaseHref(html, pageUrl) {
+    if (!html || /<base\s/i.test(html)) return html;
+    try {
+      const u = new URL(pageUrl);
+      const dir = u.href.replace(/[^/]*$/, '');
+      const tag = '<base href="' + dir.replace(/"/g, '&quot;') + '">';
+      if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, m => m + '\n' + tag);
+      return tag + '\n' + html;
+    } catch (_) {
+      return html;
+    }
+  }
+
+  /**
+   * Open the page's origin in Guard so relative assets can load.
+   * User-visible on Connections; same rules as adding a host there.
+   */
+  async function ensureOriginConnection(pageUrl) {
+    if (!window.Connections) return null;
+    await Connections.ready;
+    let u;
+    try { u = new URL(pageUrl); } catch (_) { return null; }
+    const host = u.host;
+    const known = Connections.all().some(c => {
+      try { return new URL(c.base).host === host; } catch (_) { return false; }
+    });
+    if (known) return null;
+
+    let id = 'site-' + host.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase();
+    if (!id || id === 'site-') id = 'site-host';
+    id = id.slice(0, 48);
+    const base = u.origin;
+    try {
+      await Connections.add({
+        id,
+        label: host,
+        base,
+        auth: { in: 'none' },
+        help: 'Added when you pulled a hosted page into My files, so that site can load its own files.',
+      });
+      return id;
+    } catch (err) {
+      if (/already/i.test(err.message || '')) return null;
+      try {
+        await Connections.add({
+          id: id + '-' + Date.now().toString(36).slice(-4),
+          label: host,
+          base,
+          auth: { in: 'none' },
+          help: 'Added when you pulled a hosted page into My files.',
+        });
+      } catch (_) {}
+      return null;
+    }
+  }
+
+  /**
+   * Fetch one file via the github service. Returns { html, name, source, sha }.
+   * Private repos need Connect → GitHub (or a baked-in update token).
+   */
+  async function fetchGithubFile(source) {
+    const src = typeof source === 'string' ? parseGithubUrl(source) : normalizeSource(source);
+    if (!src || src.kind === 'http' || !src.owner) {
+      throw new Error('GitHub source needs owner, repo, and path.');
+    }
+    if (!window.Net) throw new Error('Net did not load.');
+
+    const data = await Net.call(
+      'github',
+      `/repos/${encodeURIComponent(src.owner)}/${encodeURIComponent(src.repo)}/contents/${encodeGithubPath(src.path)}`,
+      { params: { ref: src.ref || 'main' } }
+    );
+
+    if (Array.isArray(data)) {
+      throw new Error('That path is a folder. Point at one .html file.');
+    }
+    if (!data || data.type !== 'file') {
+      throw new Error('Not a file on GitHub.');
+    }
+    if (!data.content) {
+      throw new Error('File is too large to pull this way (about 1 MB max). Keep the tool smaller.');
+    }
+
+    const html = decodeGithubContent(data.content);
+    const name =
+      (data.name && /\.html?/i.test(data.name) && data.name) ||
+      src.path.split('/').pop() ||
+      'tool.html';
+
+    return {
+      html,
+      name,
+      source: { kind: 'github', owner: src.owner, repo: src.repo, path: src.path, ref: src.ref || 'main' },
+      sha: data.sha || null,
+    };
+  }
+
+  /** Fetch a hosted HTML page (https). Uses Net.raw so CORS does not apply on the phone. */
+  async function fetchHttpFile(source) {
+    const src = typeof source === 'string' ? parseHttpUrl(source) : normalizeSource(source);
+    if (!src || src.kind !== 'http') throw new Error('Need an https link to an HTML page.');
+    if (!window.Net) throw new Error('Net did not load.');
+
+    const run = () => Net.raw(src.url, { method: 'GET' });
+    const data = window.Audit && Audit.around
+      ? await Audit.around({
+          kind: 'net', action: 'get', target: 'url ' + src.host, dir: 'in',
+        }, run)
+      : await run();
+
+    let html = data;
+    if (html && typeof html === 'object') {
+      throw new Error('That link returned data, not an HTML page. Point at a .html file.');
+    }
+    html = String(html == null ? '' : html);
+    if (!html.trim()) throw new Error('That page was empty.');
+    if (html.length > MAX) throw new Error('Too large. Keep each tool under about 2 MB.');
+
+    html = withBaseHref(html, src.url);
+    await ensureOriginConnection(src.url);
+
+    let name = 'hosted.html';
+    try {
+      const path = new URL(src.url).pathname;
+      const base = path.split('/').filter(Boolean).pop() || '';
+      if (/\.html?/i.test(base)) name = base;
+      else if (base) name = base.replace(/[^\w.-]+/g, '-') + '.html';
+    } catch (_) {}
+
+    return {
+      html,
+      name,
+      source: { kind: 'http', url: src.url, host: src.host },
+    };
+  }
+
+  /** Fetch from GitHub and save into My files (same overwrite-by-name rules). */
+  async function pullGithub(source, { id } = {}) {
+    const file = await fetchGithubFile(source);
+    return importHtml(file.name, file.html, { id, source: file.source });
+  }
+
+  /** Fetch a hosted https page and save into My files. */
+  async function pullHttp(source, { id } = {}) {
+    const file = await fetchHttpFile(source);
+    return importHtml(file.name, file.html, { id, source: file.source });
+  }
+
+  /** GitHub file, https page, or shelf-source object. */
+  async function pullSource(source, opts) {
+    if (typeof source === 'string') {
+      if (looksLikeGithubUrl(source)) return pullGithub(source, opts);
+      return pullHttp(source, opts);
+    }
+    const src = normalizeSource(source);
+    if (!src) throw new Error('Need a GitHub source or an https link.');
+    if (src.kind === 'http') return pullHttp(src, opts);
+    return pullGithub(src, opts);
+  }
+
+  /** Repos the signed-in GitHub user can see (needs Connect → GitHub). */
+  async function listGithubRepos({ perPage = 30 } = {}) {
+    if (!window.Accounts || !(await Accounts.has('github'))) {
+      throw new Error('Sign in with GitHub under Connect first.');
+    }
+    const data = await Net.call('github', '/user/repos', {
+      params: { sort: 'updated', per_page: perPage, affiliation: 'owner,collaborator,organization_member' },
+    });
+    if (!Array.isArray(data)) throw new Error('Could not list GitHub repos.');
+    return data.map(r => ({
+      fullName: r.full_name,
+      name: r.name,
+      private: !!r.private,
+      defaultBranch: r.default_branch || 'main',
+      owner: r.owner && r.owner.login,
+    }));
+  }
+
+  /**
+   * List .html files under a path in a repo (Contents API).
+   * path '' = repo root. Folders returned too so the UI can drill in.
+   */
+  async function listGithubHtml(owner, repo, { path = '', ref } = {}) {
+    if (!owner || !repo) throw new Error('Need owner and repo.');
+    const branch = ref || 'main';
+    const apiPath = path
+      ? `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodeGithubPath(path)}`
+      : `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents`;
+    const data = await Net.call('github', apiPath, { params: { ref: branch } });
+
+    if (!Array.isArray(data)) {
+      if (data && data.type === 'file' && /\.html?/i.test(data.name || '')) {
+        return {
+          ref: branch,
+          dirs: [],
+          files: [{ name: data.name, path: data.path, source: { owner, repo, path: data.path, ref: branch } }],
+        };
+      }
+      throw new Error('That path is not a folder of files.');
+    }
+
+    const dirs = [];
+    const files = [];
+    for (const item of data) {
+      if (item.type === 'dir') dirs.push({ name: item.name, path: item.path });
+      else if (item.type === 'file' && /\.html?/i.test(item.name || '')) {
+        files.push({
+          name: item.name,
+          path: item.path,
+          source: { owner, repo, path: item.path, ref: branch },
+        });
+      }
+    }
+    dirs.sort((a, b) => a.name.localeCompare(b.name));
+    files.sort((a, b) => a.name.localeCompare(b.name));
+    return { ref: branch, dirs, files };
   }
 
   function mimeMatches(pattern, mime) {
@@ -61,23 +409,32 @@
     return appsDb().get('files', []);
   }
 
-  /** Same overwrite-by-name rules as My files. */
-  async function importHtml(name, html) {
+  /** Same overwrite-by-name rules as My files. Optional source sticks for later pulls. */
+  async function importHtml(name, html, { id: preferId, source } = {}) {
     if (!html || !html.trim()) throw new Error('Nothing to import.');
     if (html.length > MAX) throw new Error('Too large. Keep each tool under about 2 MB.');
 
     name = name || 'untitled.html';
     const all = await files();
     const now = Date.now();
-    let i = all.findIndex(f => f.name === name);
-    let id;
+    let i = -1;
+    if (preferId) i = all.findIndex(f => f.id === preferId);
+    if (i < 0) i = all.findIndex(f => f.name === name);
 
+    const fromHtml = parseShelfSource(html);
+    const nextSource = source || fromHtml || (i >= 0 ? all[i].source : null) || null;
+
+    let id;
     if (i >= 0) {
       id = all[i].id;
       all[i] = { ...all[i], name, html, added: now };
+      if (nextSource) all[i].source = nextSource;
+      else delete all[i].source;
     } else {
       id = uid();
-      all.unshift({ id, name, html, added: now });
+      const entry = { id, name, html, added: now };
+      if (nextSource) entry.source = nextSource;
+      all.unshift(entry);
     }
     await appsDb().set('files', all);
 
@@ -89,7 +446,7 @@
       }
     } catch (_) {}
 
-    return { id, name, updated: i >= 0, jobsArmed };
+    return { id, name, updated: i >= 0, jobsArmed, source: nextSource };
   }
 
   async function findHandlers(payload) {
@@ -182,6 +539,16 @@
 
   const Incoming = {
     parseShelfShare,
+    parseShelfSource,
+    parseGithubUrl,
+    parseHttpUrl,
+    fetchGithubFile,
+    fetchHttpFile,
+    pullGithub,
+    pullHttp,
+    pullSource,
+    listGithubRepos,
+    listGithubHtml,
     accepts,
     importHtml,
     findHandlers,

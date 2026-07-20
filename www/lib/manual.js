@@ -428,7 +428,7 @@
       plain: 'Downloads the newest Shelf install file from GitHub and opens the phone installer. Used by Get update on the home screen — not something tools call.',
       call: 'await Phone.updateShell()',
       returns: '{ upToDate, version }',
-      needs: 'the installed app; for a private repo, a GitHub read token (baked in or in Keys)',
+      needs: 'the installed app; for a private repo, Sign in with GitHub under Connect (or a baked update token)',
     },
 
     /* ---------- APIs ---------- */
@@ -439,7 +439,7 @@
       plain: 'Ask for a service by name. Shelf attaches the key or OAuth token for you. Your tool never sees either.',
       call: "await Net.call('pubmed', '/esearch.fcgi', { params: { db: 'pubmed', term: 'ayahuasca', retmode: 'json' } })",
       returns: 'the parsed response',
-      needs: 'the service listed under Connections (or shipped in services.js); a key in Keys, or Google under Accounts for gmail',
+      needs: 'the service in services.js or Connections; a key under Connect → Advanced / Keys, or a signed-in account for gmail/outlook/github',
       try: async () => {
         const r = await Net.call('pubmed', '/esearch.fcgi', {
           params: { db: 'pubmed', term: 'ayahuasca', retmode: 'json' },
@@ -451,10 +451,55 @@
       id: 'gmail',
       group: 'APIs',
       title: 'Call Gmail',
-      plain: 'List or send mail through Gmail after connecting Google under Accounts. Same Net.call door — token attached for you.',
+      plain: 'List or send mail through Gmail after Connect → Sign in with Google. Same Net.call door — token attached for you.',
       call: "await Net.call('gmail', '/users/me/messages', { params: { maxResults: 10 } })",
       returns: 'the parsed Gmail API response',
-      needs: 'Google connected under Accounts',
+      needs: 'Google signed in under Connect',
+    },
+    {
+      id: 'outlook',
+      group: 'APIs',
+      title: 'Call Outlook',
+      plain: 'Mail through Microsoft Graph after Connect → Sign in with Microsoft (personal or school).',
+      call: "await Net.call('outlook', '/me/messages', { params: { $top: 10 } })",
+      returns: 'the parsed Graph API response',
+      needs: 'Microsoft signed in under Connect',
+    },
+    {
+      id: 'github',
+      group: 'APIs',
+      title: 'Call GitHub',
+      plain: 'Read repos and files. Public works with no sign-in; private needs Connect → Sign in with GitHub. My files → Pick from GitHub uses the same door.',
+      call: "await Net.call('github', '/repos/owner/name/contents/path/file.html', { params: { ref: 'main' } })",
+      returns: 'the parsed GitHub API response (file bodies are base64 in content)',
+      needs: 'optional: Sign in with GitHub under Connect for private repos',
+    },
+    {
+      id: 'pullGithub',
+      group: 'APIs',
+      title: 'Pull a tool from GitHub',
+      plain: 'Download one HTML file from a repo and save it under My files. Prefer My files → Pick from GitHub after signing in.',
+      call: "await Incoming.pullGithub({ repo: 'owner/name', path: 'tool.html', ref: 'main' })",
+      returns: '{ id, name, updated, jobsArmed, source }',
+      needs: 'github service; Sign in with GitHub for private repos',
+    },
+    {
+      id: 'pullHttp',
+      group: 'APIs',
+      title: 'Pull a hosted HTML page',
+      plain: 'Download an https HTML page into My files so it runs with Store, Phone, and Net. Prefer My files → Add from link. Single-file tools work best. Remembers the URL for Pull update.',
+      call: "await Incoming.pullHttp('https://example.com/tools/foo.html')",
+      returns: '{ id, name, updated, jobsArmed, source }',
+      needs: 'https URL; on a laptop browser CORS may block — test on the phone',
+    },
+    {
+      id: 'pullSource',
+      group: 'APIs',
+      title: 'Pull from GitHub or a link',
+      plain: 'Same as pullGithub or pullHttp depending on the source. Used by My files → Pull update.',
+      call: "await Incoming.pullSource('https://example.com/tool.html')",
+      returns: '{ id, name, updated, jobsArmed, source }',
+      needs: '',
     },
 
     /* ---------- Keys ---------- */
@@ -462,13 +507,13 @@
       id: 'has',
       group: 'Keys',
       title: 'Check if a key is there',
-      plain: 'Ask whether a service already has a key. You can check — you cannot read the key itself.',
+      plain: 'Ask whether a service already has a key. You can check — you cannot read the key itself. AI keys live under Connect → Advanced.',
       call: "await Keys.has('openai')",
       returns: 'true or false',
       needs: '',
       try: async () => {
         const ok = await Keys.has('openai');
-        return ok ? 'OpenAI has a key.' : 'No OpenAI key yet. Add one in Keys.';
+        return ok ? 'OpenAI has a key.' : 'No OpenAI key yet. Add one under Connect → Advanced.';
       },
     },
 
@@ -476,25 +521,25 @@
     {
       id: 'account-has',
       group: 'Accounts',
-      title: 'Check if Google is connected',
-      plain: 'True when this phone has a Google account linked for cloud APIs like Gmail. Calendar and SMS do not use this.',
+      title: 'Check if an account is connected',
+      plain: 'True when this phone has signed in (google, microsoft, or github). Calendar and SMS do not use this.',
       call: "await Accounts.has('google')",
       returns: 'true or false',
       needs: '',
       try: async () => {
         if (!window.Accounts) return 'Accounts not loaded.';
         const ok = await Accounts.has('google');
-        return ok ? 'Google is connected.' : 'Google not connected. Open Accounts.';
+        return ok ? 'Google is connected.' : 'Google not connected. Open Connect.';
       },
     },
     {
       id: 'account-connect',
       group: 'Accounts',
-      title: 'Connect Google',
-      plain: 'Starts Google sign-in on the phone. Used by the Accounts screen — tools normally just Net.call gmail after the user connects.',
+      title: 'Sign in (Connect screen)',
+      plain: 'Starts Google, Microsoft, or GitHub sign-in on the phone. Used by Connect — tools normally just Net.call after the user signs in.',
       call: "await Accounts.connect('google')",
       returns: '{ email, name, connectedAt }',
-      needs: 'OAuth client id (secrets.js or pasted on Accounts); installed app',
+      needs: 'OAuth client id (secrets.js or Connect builder); installed app',
     },
 
     /* ---------- Limits ---------- */

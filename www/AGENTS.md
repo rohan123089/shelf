@@ -131,7 +131,7 @@ steps later. See **Jobs** below and `examples/jobs-ping.html`.
 (`apps/run.html`) opens one in a same-origin `iframe` with `srcdoc`.
 
 Before the tool's HTML, the runner injects, in order: a shim that aliases the parent's
-`Store`, `Phone`, `Net`, `Keys`, `Accounts`, `Audit`, `SERVICES`, and `Connections` onto the iframe
+`Store`, `Phone`, `Net`, `Keys`, `Accounts`, `Audit`, `Jobs`, `Incoming`, `SERVICES`, and `Connections` onto the iframe
 (and sets `window.__app` to `file:<name>` for the Activity log); then `guard.js` inside
 the iframe so its `fetch` / XHR / WebSocket / sendBeacon are patched; then `shell.css`
 plus a full-bleed override (no Shelf chrome — the tool owns the screen; use the phone
@@ -140,6 +140,23 @@ in the iframe — Capacitor's plugin bridge only exists on the parent.
 
 Adding a file with the **same name** replaces the existing tool in place (same id). Use
 **Update** on a row, or **Add or update**, so you do not collect duplicates.
+
+**Pick from GitHub** (My files) lists repos after Connect → Sign in with GitHub, then
+pulls one HTML file via the `github` service. Public repos need no sign-in; private ones
+need Sign in with GitHub (or a baked update token). Tools may call `Incoming.pullGithub(…)`
+— never `fetch()`. URL paste remains as a collapsed fallback.
+
+**Add from link** (My files) pulls a hosted **https** HTML page into My files and runs it
+like any other tool (same-origin `srcdoc`, so it gets Store / Phone / Net). Opening a live
+cross-origin site in an iframe cannot receive those powers — the page has to be pulled in.
+Prefer a single-file HTML tool (Shelf style). Shelf adds the page’s origin to Connections
+so relative assets can load, and remembers the URL for **Pull update**. You can also declare:
+
+```html
+<script type="application/shelf-source">
+{ "url": "https://example.com/tools/foo.html" }
+</script>
+```
 
 **Add to home screen** (phone only) asks Android to put a launcher shortcut for that
 tool. Tap it later and Shelf opens that file. See `Phone.pinHome`.
@@ -266,10 +283,10 @@ key is genuinely needed, it has to live on a server, and that is not this projec
 
 ```js
 Phone.isNative                 // true in the app, false in a browser
-await Phone.ask()              // all permissions. Home screen Set up runs this.
+await Phone.ask()              // all permissions. Home screen Connect runs this.
 ```
 
-Permissions: the home screen **Set up** button asks for notifications, calendar,
+Permissions: the home screen **Connect** button asks for notifications, calendar,
 location, camera, contacts, microphone, and barcode scanning in one pass. First
 launch runs the same thing. Tools still re-ask when they use a capability, in case
 something was denied.
@@ -390,24 +407,31 @@ const msgs = await Phone.messages({ limit: 30 });
 Phone.text('6305151234', 'Running late');   // opens compose — does not send alone
 ```
 
-SMS is an Android permission (**Set up**), not Google sign-in. Activity logs the count, never the body.
+SMS is an Android permission (**Connect**), not Google sign-in. Activity logs the count, never the body.
 
-### Accounts — cloud sign-in (Gmail)
+### Accounts — cloud sign-in (Google, Microsoft, GitHub)
 
-Use **Accounts** for data that only exists in the cloud (Gmail today). Tokens live in the
+Use **Connect** (or Accounts) for data that only exists in the cloud. Tokens live in the
 same encrypted vault as Keys. Tools never see them.
 
 ```js
 await Accounts.has('google');                 // connected?
 await Net.call('gmail', '/users/me/messages', { params: { maxResults: 10 } });
+
+await Accounts.has('microsoft');
+await Net.call('outlook', '/me/messages', { params: { $top: 10 } });
+
+await Accounts.has('github');
+await Net.call('github', '/user/repos', { params: { per_page: 10 } });
 ```
 
-`Net` attaches the Bearer token when a service has `auth: { in: 'oauth', provider: 'google' }`.
-Connect Google once on the **Accounts** screen (needs an Android OAuth client id in
-`secrets.js` as `googleAndroidClientId`, or pasted on that screen).
+`Net` attaches the Bearer token when a service has `auth: { in: 'oauth', provider: '…' }`.
+Sign in once under **Connect** (needs OAuth client ids baked via secrets / Actions, or
+pasted in the builder section).
 
 **Do not** invent a second OAuth path inside a tool. **Do not** use Accounts for calendar,
-contacts, or SMS.
+contacts, or SMS. **Do not** expect Claude.ai / ChatGPT / Gemini website logins to unlock
+API keys — those stay under Connect → Advanced (paste).
 
 ### Where you are
 
@@ -437,7 +461,7 @@ const list = await Phone.contacts();               // every contact synced to th
 await Phone.saveFile('hours.csv', csv);            // lands in Documents
 ```
 
-Home screen **Set up** asks for these permissions upfront. Tools also re-ask at the
+Home screen **Connect** asks for these permissions upfront. Tools also re-ask at the
 moment of use if something was still denied.
 
 ### The rest
@@ -520,8 +544,8 @@ apologize. An empty screen invites an action.
 ## Deliberately not here
 
 - **A server.** Everything is on the phone. Don't add a backend.
-- **Shelf user accounts.** There is no Shelf login. Optional **Accounts** exist only to
-  reach cloud APIs (Gmail) with the user's own Google identity — tokens stay on device.
+- **Shelf user accounts.** There is no Shelf login. Optional **Connect** sign-ins exist only to
+  reach cloud APIs (Gmail, Outlook, GitHub) with the user's own identity — tokens stay on device.
   Calendar, contacts, and SMS still come from the phone, not from OAuth.
 - **A framework.** Adding React here is a regression.
 - **User jobs baked into `www/apps/`.** Those are tools. Load them.
@@ -551,7 +575,8 @@ so it fixes the real cause instead of chasing Capacitor, Android, or CORS settin
 > Store data with `Store.ns('<namespace>')` and call `db.report()`. Use `Net.call()` for
 > any API — never `fetch()`, never a key or token in the code. Use `Phone.remind()` /
 > `Phone.addEvent()` / `Phone.messages()` for phone data. Gmail is `Net.call('gmail', …)`
-> after Accounts → Google. Use shell.css classes when you can.
+> after Connect → Google; Outlook is `Net.call('outlook', …)` after Microsoft. Use shell.css
+> classes when you can.
 >
 > Loaded tools and shell screens get the same globals, the same guard, and the same log.
 
@@ -582,14 +607,14 @@ so it fixes the real cause instead of chasing Capacitor, Android, or CORS settin
 > in try/catch and show `err.message` to the user. Shape of a call (Gemini shown):
 >
 > ```js
-> const r = await Net.call('gemini', '/models/gemini-2.0-flash:generateContent', {
+> const r = await Net.call('gemini', '/models/gemini-3.5-flash:generateContent', {
 >   method: 'POST',
 >   body: { contents: [{ parts: [{ text: prompt }] }] },
 > });
 > const text = r.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
 > ```
 >
-> Known services include `gemini`, `openai`, `anthropic`, `gmail`, and others listed in
+> Known services include `gemini`, `openai`, `anthropic`, `gmail`, `outlook`, `github`, and others listed in
 > `lib/services.js`. If the tool needs a host that isn't a known service, do **not** call
 > it directly — stop and tell me to add it on the Connections screen on the phone.
 >

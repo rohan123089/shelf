@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hosted link</title>
+<!--
+  Example: host this file on https, then on the phone use
+  My files → Add from link → paste the URL.
+
+  Shelf downloads the HTML, runs it with Store / Phone / Net,
+  and remembers the URL for Pull update.
+
+  Prefer one self-contained HTML file (no CDN). External APIs
+  still go through Net.call and must be known services.
+-->
+<script type="application/shelf-source">
+{
+  "url": "https://example.com/replace-with-your-hosted-tool.html"
+}
+</script>
+</head>
+<body>
+
+<header class="mast">
+  <h1>Hosted link</h1>
+</header>
+
+<p class="note">
+  Edit the <code>application/shelf-source</code> URL to your real https page,
+  host this file (or any Shelf-style HTML), then Add from link / Pull update.
+</p>
+
+<div class="rail">
+  <div class="stat"><b id="n">0</b><span>taps on this phone</span></div>
+</div>
+<div class="strip" style="flex-direction:column; border:0; padding:0; margin-top:20px">
+  <button class="btn" id="bump">Add one</button>
+</div>
+<p class="note" id="note"></p>
+
+<script>
+const db = Store.ns('hosted-link');
+const say = t => { document.getElementById('note').textContent = t; };
+
+async function draw() {
+  const n = await db.get('n', 0);
+  document.getElementById('n').textContent = n;
+  await db.report({ value: n, label: 'hosted taps' });
+}
+draw();
+
+document.getElementById('bump').onclick = async () => {
+  await db.update('n', 0, x => x + 1);
+  if (window.Phone) Phone.tap();
+  draw();
+  say('Saved on this phone — not on the website.');
+};
+</script>
+</body>
+</html>

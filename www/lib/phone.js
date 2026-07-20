@@ -695,6 +695,12 @@
       'X-GitHub-Api-Version': '2022-11-28',
       'User-Agent': 'Shelf',
     };
+    try {
+      if (window.Accounts && await Accounts.has('github')) {
+        headers.Authorization = 'Bearer ' + await Accounts.accessToken('github');
+        return headers;
+      }
+    } catch (_) {}
     if (window.Keys) {
       const key = await Keys.get('github');
       if (key) headers.Authorization = 'Bearer ' + key;
@@ -714,7 +720,7 @@
       if (res.status >= 400) {
         const err = new Error(
           res.status === 404
-            ? 'Release not found. If the repo is private, add a GitHub token in Keys (or set SHELF_UPDATE_TOKEN for the build).'
+            ? 'Release not found. If the repo is private, sign in with GitHub under Connect (or bake SHELF_UPDATE_TOKEN).'
             : `GitHub returned ${res.status}.`
         );
         err.status = res.status;
@@ -727,7 +733,7 @@
     if (!res.ok) {
       const err = new Error(
         res.status === 404
-          ? 'Release not found. If the repo is private, add a GitHub token in Keys.'
+          ? 'Release not found. If the repo is private, sign in with GitHub under Connect.'
           : `GitHub returned ${res.status}.`
       );
       err.status = res.status;
@@ -757,7 +763,7 @@
     say('Checking for updates…');
     const headers = await githubHeaders();
     if (!headers.Authorization) {
-      say('No GitHub token — private Releases need Keys → github, or SHELF_UPDATE_TOKEN in the build.');
+      say('Not signed in to GitHub — private Releases need Connect → GitHub, or SHELF_UPDATE_TOKEN in the build.');
     }
     let release = await httpGet(
       `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`,
@@ -916,7 +922,7 @@
       const msg = (lastErr && (lastErr.message || String(lastErr))) || 'unknown error';
       throw new Error(
         'Could not download the APK. ' + msg +
-        (auth ? '' : ' Add a GitHub token under Keys (service: github), or set SHELF_UPDATE_TOKEN for the next build.')
+        (auth ? '' : ' Sign in with GitHub under Connect, or set SHELF_UPDATE_TOKEN for the next build.')
       );
     }
 

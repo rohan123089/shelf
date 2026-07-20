@@ -19,7 +19,7 @@
 <nav class="tabs" id="tabs"></nav>
 
 <div class="strip">
-  <a class="btn" id="setup" href="apps/setup.html">Set up</a>
+  <a class="btn" id="setup" href="apps/setup.html">Connect</a>
   <button class="btn" id="backup">Back up</button>
   <button class="btn" id="restore">Restore</button>
   <button class="btn" id="update">Get update</button>
@@ -53,8 +53,8 @@ const SHELL_SCREENS = [
     accent: '#3D6B8E',
   },
   {
-    name: 'Set up',
-    blurb: 'Phone permissions. Fix denied ones in settings.',
+    name: 'Connect',
+    blurb: 'Sign in or skip. Phone permissions and cloud accounts.',
     file: 'apps/setup.html',
     ns: 'setup',
     accent: '#5A6B4E',
@@ -68,14 +68,14 @@ const SHELL_SCREENS = [
   },
   {
     name: 'Keys',
-    blurb: 'Your API keys. Paste, test, done.',
+    blurb: 'Pasteable API keys (advanced). Prefer Connect for sign-in.',
     file: 'apps/keys.html',
     ns: 'keys',
     accent: '#4A5A66',
   },
   {
     name: 'Accounts',
-    blurb: 'Sign in for Gmail and other cloud mail.',
+    blurb: 'Same sign-ins as Connect (Google, Microsoft, GitHub).',
     file: 'apps/accounts.html',
     ns: 'accounts',
     accent: '#8B5A2B',
@@ -229,16 +229,16 @@ if (new URLSearchParams(location.search).get('restore') === '1') {
 (async () => {
   try {
     const shell = Store.ns('_shell');
-    if (await shell.get('asked', false)) return;
+    if (await shell.get('connectDone', false) || await shell.get('asked', false)) return;
     if (!window.Phone) {
       say('Phone layer did not load. Reinstall Shelf from the latest release.');
       return;
     }
     if (!Phone.isNative) {
-      say('On the phone, open Set up to allow notifications, calendar, messages, and the rest.');
+      say('On the phone, open Connect to sign in or set phone permissions.');
       return;
     }
-    say('First launch — open Set up to allow phone permissions.');
+    say('First launch — open Connect to sign in (or skip) and allow phone permissions.');
   } catch (e) {
     say(e.message || String(e));
   }

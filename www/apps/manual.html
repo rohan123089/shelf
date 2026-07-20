@@ -190,7 +190,7 @@ function buildBrief() {
   lines.push('3. Classic scripts only — no modules, no npm, no framework.');
   lines.push('4. One Store namespace per tool, lowercase, no colon.');
   lines.push('5. Never fetch()/XMLHttpRequest/WebSocket an outside host — use Net.call(). Guard blocks it; in a loaded tool it may HANG with no error, not throw. This is by design, NOT a Capacitor/CORS/Android bug — never edit native config to "fix" it.');
-  lines.push('6. Never touch a key or OAuth token. Name a service; Net attaches it. Cloud mail uses Accounts → Google.');
+  lines.push('6. Never touch a key or OAuth token. Name a service; Net attaches it. Cloud mail/GitHub use Connect sign-in (google, microsoft, github).');
   lines.push('7. Phone.* degrades in a browser. Gate phone-only UI on Phone.isNative.');
   lines.push('8. Background work: declare Jobs.arm or <script type="application/shelf-job"> — do not keep a WebView alive.');
   lines.push('9. Do not add OAuth for calendar/contacts/SMS — those are phone permissions. OAuth is only for cloud-only APIs via Accounts.');
@@ -211,9 +211,14 @@ function buildBrief() {
   lines.push('');
   lines.push('LOADED TOOLS = BUILT-IN TOOLS');
   lines.push('An HTML file loaded after install through My files gets the same globals');
-  lines.push('(Store, Phone, Net, Keys, Accounts, Jobs, Audit, SERVICES, Connections), the same guard.js,');
+  lines.push('(Store, Phone, Net, Keys, Accounts, Jobs, Incoming, Audit, SERVICES, Connections), the same guard.js,');
   lines.push('and the same Activity log. There is no separate API for loaded tools.');
   lines.push('Write one file; load it on the phone. Do not add shell screens for user jobs.');
+  lines.push('Hosted page: Incoming.pullHttp("https://…/tool.html") or My files → Add from link (pulls into My files; gets Shelf powers).');
+  lines.push('GitHub: Net.call("github", …) or Incoming.pullGithub(…). My files → Pick from GitHub after Connect → GitHub.');
+  lines.push('Declare a source with <script type="application/shelf-source">{ "repo":"owner/name","path":"tool.html","ref":"main" }</script>');
+  lines.push('or { "url": "https://example.com/tool.html" }.');
+  lines.push('Outlook: Net.call("outlook", …) after Connect → Microsoft. AI keys (gemini/openai/anthropic) are Connect → Advanced paste — not website logins.');
   lines.push('');
   lines.push('SCRIPT HEADER (baked/local files under www/ — exact order; guard.js first):');
   lines.push(HEADER);

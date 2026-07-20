@@ -66,4 +66,22 @@ describe('Incoming', () => {
     const pending = await w.Store.ns('_shell').get('pendingIncoming', null);
     assert.equal(pending.text, 'pick me');
   });
+
+  it('parseHttpUrl accepts https only', () => {
+    const w = win();
+    const src = w.Incoming.parseHttpUrl('https://example.com/tools/foo.html');
+    assert.equal(src.kind, 'http');
+    assert.equal(src.host, 'example.com');
+    assert.throws(() => w.Incoming.parseHttpUrl('http://example.com/x.html'));
+  });
+
+  it('parseShelfSource reads hosted url sources', () => {
+    const w = win();
+    const html = `<html><script type="application/shelf-source">
+    { "url": "https://example.com/a.html" }
+    </script></html>`;
+    const src = w.Incoming.parseShelfSource(html);
+    assert.equal(src.kind, 'http');
+    assert.equal(src.url, 'https://example.com/a.html');
+  });
 });

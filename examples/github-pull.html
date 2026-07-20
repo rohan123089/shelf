@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GitHub pull</title>
+<!--
+  Example TOOL — not part of the shell.
+  Load through My files (or My files → From GitHub).
+
+  Edit the application/shelf-source block to your repo/path, then
+  Pull update on the My files row (or the button below) refreshes this file.
+  Public repos: no key. Private: Keys → GitHub.
+-->
+<script type="application/shelf-source">
+{
+  "repo": "owner/your-tools",
+  "path": "github-pull.html",
+  "ref": "main"
+}
+</script>
+</head>
+<body>
+
+<header class="mast">
+  <h1>GitHub pull</h1>
+</header>
+
+<p class="note">
+  This tool declares where it lives on GitHub. After you point
+  <code>application/shelf-source</code> at a real file, Pull update
+  (My files) or the button below fetches a fresh copy.
+</p>
+
+<div class="strip" style="flex-direction:column; border:0; padding:0; margin-top:20px">
+  <button class="btn" id="pull">Pull update from GitHub</button>
+</div>
+<p class="note" id="note"></p>
+
+<script>
+const db = Store.ns('github-pull');
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+async function thisTool() {
+  const all = await Store.ns('_apps').get('files', []);
+  const tag = window.__app || '';
+  return all.find(f => tag === 'file:' + f.name) ||
+    all.find(f => f.name === 'github-pull.html') ||
+    null;
+}
+
+document.getElementById('pull').onclick = async () => {
+  const mine = await thisTool();
+  const src = (mine && mine.source) ||
+    (window.Incoming && Incoming.parseShelfSource
+      ? Incoming.parseShelfSource(document.documentElement.outerHTML)
+      : null);
+  if (!src || src.owner === 'owner') {
+    say('Edit the application/shelf-source block to your real owner/repo and path, save in My files, then try again.');
+    return;
+  }
+  say('Pulling…');
+  try {
+    const r = await Incoming.pullGithub(src, mine ? { id: mine.id } : {});
+    await db.report({ value: 1, label: 'pulled', hint: r.name });
+    say(
+      (r.updated ? 'Updated' : 'Saved') + ' ' + r.name +
+      '. Leave and open again to run the new copy.'
+    );
+  } catch (err) {
+    say(err.message || String(err));
+  }
+};
+</script>
+</body>
+</html>

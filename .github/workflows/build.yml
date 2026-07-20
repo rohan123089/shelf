@@ -39,17 +39,23 @@ jobs:
       # Optional: fine-grained PAT (Contents: Read on this repo) so Get update works
       # when the repo is private. Anyone with the APK can extract it — use a read-only token.
       # Optional secrets baked into the APK (readable if someone unpacks it — keep them
-      # read-only / not billed: GitHub Contents:Read, Google Android OAuth client id).
+      # read-only / not billed: GitHub Contents:Read, OAuth client ids).
       - name: Bake secrets
         env:
           TOKEN: ${{ secrets.SHELF_UPDATE_TOKEN }}
           GOOGLE: ${{ secrets.GOOGLE_ANDROID_CLIENT_ID }}
+          MICROSOFT: ${{ secrets.MICROSOFT_ANDROID_CLIENT_ID }}
+          GITHUB_OAUTH: ${{ secrets.GITHUB_OAUTH_CLIENT_ID }}
+          GITHUB_OAUTH_SECRET: ${{ secrets.GITHUB_OAUTH_CLIENT_SECRET }}
         run: |
           node <<'NODE'
           const fs = require('fs');
           const out = {};
           if (process.env.TOKEN) out.github = process.env.TOKEN;
           if (process.env.GOOGLE) out.googleAndroidClientId = process.env.GOOGLE;
+          if (process.env.MICROSOFT) out.microsoftAndroidClientId = process.env.MICROSOFT;
+          if (process.env.GITHUB_OAUTH) out.githubOAuthClientId = process.env.GITHUB_OAUTH;
+          if (process.env.GITHUB_OAUTH_SECRET) out.githubOAuthClientSecret = process.env.GITHUB_OAUTH_SECRET;
           if (Object.keys(out).length) {
             fs.writeFileSync(
               'www/lib/secrets.js',
@@ -57,7 +63,7 @@ jobs:
             );
             console.log('Baked into secrets.js:', Object.keys(out).join(', '));
           } else {
-            console.log('No SHELF_UPDATE_TOKEN or GOOGLE_ANDROID_CLIENT_ID — skip bake.');
+            console.log('No bake secrets set — skip bake.');
           }
           NODE
 
