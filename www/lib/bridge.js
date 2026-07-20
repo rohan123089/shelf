@@ -1,0 +1,172 @@
+/* ============================================================
+   bridge.js — let a live https site use Shelf when opened inside it.
+   Classic script. Exposes window.ShelfBridge. Load on the parent
+   (run-hosted.html), not inside the remote page.
+
+   Remote pages cannot receive Store/Phone via injection (cross-origin).
+   They postMessage here; we call Phone / Store / Net / Accounts / Jobs
+   and reply. Only the origin registered for that hosted app is accepted.
+
+   Guest script for the website: vendor/shelf-bridge.js (copy into the
+   Firebase / hosted project and <script src> it).
+   ============================================================ */
+(function () {
+  'use strict';
+
+  const PHONE_OPS = {
+    'Phone.notify': 'notify',
+    'Phone.remind': 'remind',
+    'Phone.cancelReminder': 'cancelReminder',
+    'Phone.reminders': 'reminders',
+    'Phone.alarm': 'alarm',
+    'Phone.photo': 'photo',
+    'Phone.scan': 'scan',
+    'Phone.listen': 'listen',
+    'Phone.speak': 'speak',
+    'Phone.share': 'share',
+    'Phone.shareFile': 'shareFile',
+    'Phone.tap': 'tap',
+    'Phone.copy': 'copy',
+    'Phone.paste': 'paste',
+    'Phone.where': 'where',
+    'Phone.online': 'online',
+    'Phone.device': 'device',
+    'Phone.keepAwake': 'keepAwake',
+    'Phone.allowSleep': 'allowSleep',
+    'Phone.open': 'open',
+    'Phone.dial': 'dial',
+    'Phone.text': 'text',
+    'Phone.contacts': 'contacts',
+    'Phone.messages': 'messages',
+    'Phone.addEvent': 'addEvent',
+    'Phone.listEvents': 'listEvents',
+    'Phone.saveFile': 'saveFile',
+    'Phone.pickFile': 'pickFile',
+    'Phone.directions': 'directions',
+    'Phone.showOnMap': 'showOnMap',
+  };
+
+  const STORE_METHODS = new Set(['get', 'set', 'del', 'update', 'keys', 'all', 'report', 'send']);
+  const ACCOUNT_OPS = new Set(['Accounts.has', 'Accounts.connect', 'Accounts.disconnect', 'Accounts.profile']);
+  const JOB_OPS = new Set(['Jobs.arm', 'Jobs.cancel', 'Jobs.list', 'Jobs.run']);
+
+  function originOf(url) {
+    try { return new URL(url).origin; } catch (_) { return null; }
+  }
+
+  function reply(source, origin, id, payload) {
+    try {
+      source.postMessage(Object.assign({ shelf: 1, id }, payload), origin);
+    } catch (_) {}
+  }
+
+  async function runOp(op, args) {
+    args = Array.isArray(args) ? args : [];
+
+    if (op === 'Shelf.ping' || op === 'ping') {
+      return {
+        ok: true,
+        isNative: !!(window.Phone && Phone.isNative),
+        app: window.__app || null,
+      };
+    }
+
+    if (PHONE_OPS[op]) {
+      if (!window.Phone) throw new Error('Phone is not available.');
+      const fn = Phone[PHONE_OPS[op]];
+      if (typeof fn !== 'function') throw new Error('Unknown Phone call: ' + op);
+      if (op === 'Phone.isNative') return !!Phone.isNative;
+      return await fn.apply(Phone, args);
+    }
+
+    if (op === 'Phone.isNative') {
+      return !!(window.Phone && Phone.isNative);
+    }
+
+    if (op === 'Net.call') {
+      if (!window.Net) throw new Error('Net is not available.');
+      return await Net.call(args[0], args[1], args[2] || {});
+    }
+
+    if (op.indexOf('Store.') === 0 || op.indexOf('store.') === 0) {
+      if (!window.Store) throw new Error('Store is not available.');
+      // Store.ns.get | Store.get with ns in args[0]
+      const parts = op.replace(/^store\./i, 'Store.').split('.');
+      if (parts[1] === 'ns' && parts[2] && STORE_METHODS.has(parts[2])) {
+        const ns = args[0];
+        if (!ns || typeof ns !== 'string') throw new Error('Store.ns needs a namespace string.');
+        const db = Store.ns(ns);
+        const method = parts[2];
+        if (method === 'update') {
+          // args: ns, key, fallback, opName — cannot pass functions over postMessage
+          throw new Error('Store.update cannot cross the bridge (no functions). Use get/set.');
+        }
+        return await db[method].apply(db, args.slice(1));
+      }
+      throw new Error('Use Store.ns.get / Store.ns.set / … with the namespace as the first argument.');
+    }
+
+    if (ACCOUNT_OPS.has(op)) {
+      if (!window.Accounts) throw new Error('Accounts is not available.');
+      const name = op.split('.')[1];
+      return await Accounts[name].apply(Accounts, args);
+    }
+
+    if (JOB_OPS.has(op)) {
+      if (!window.Jobs) throw new Error('Jobs is not available.');
+      const name = op.split('.')[1];
+      return await Jobs[name].apply(Jobs, args);
+    }
+
+    throw new Error('Bridge refused unknown op: ' + op);
+  }
+
+  /**
+   * Start listening. allowedOrigin is the https origin of the iframe site
+   * (e.g. https://ask-a-question-56c20.web.app).
+   */
+  function listen({ allowedOrigin, targetWindow } = {}) {
+    if (!allowedOrigin) throw new Error('Bridge needs allowedOrigin.');
+    const origin = String(allowedOrigin).replace(/\/$/, '');
+
+    async function onMessage(ev) {
+      if (!ev || ev.origin !== origin) return;
+      if (targetWindow && ev.source !== targetWindow) return;
+      const data = ev.data;
+      if (!data || data.shelf !== 1 || data.id == null) return;
+      if (data.reply) return; // ignore our own replies if echoed
+
+      const id = data.id;
+      const op = data.op;
+      try {
+        const result = await runOp(op, data.args);
+        reply(ev.source, ev.origin, id, { ok: true, result, reply: true });
+        if (window.Audit && Audit.write) {
+          Audit.write({
+            kind: 'bridge', action: 'ok', target: op, dir: 'local',
+            note: origin,
+          });
+        }
+      } catch (err) {
+        reply(ev.source, ev.origin, id, {
+          ok: false,
+          error: (err && err.message) || String(err),
+          reply: true,
+        });
+        if (window.Audit && Audit.write) {
+          Audit.write({
+            kind: 'bridge', action: 'err', target: op, dir: 'local',
+            ok: false, note: origin,
+          });
+        }
+      }
+    }
+
+    window.addEventListener('message', onMessage);
+    return function stop() {
+      window.removeEventListener('message', onMessage);
+    };
+  }
+
+  window.ShelfBridge = { listen, originOf, runOp };
+})();

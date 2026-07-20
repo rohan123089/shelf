@@ -1,0 +1,191 @@
+/* ============================================================
+   shelf-bridge.js — drop this into a hosted website (Firebase, etc.).
+
+   Copy to your web project and include BEFORE your app scripts:
+
+     <script src="/shelf-bridge.js"></script>
+
+   In a normal browser tab: Shelf.isEmbedded is false; phone calls
+   reject (catch them) so the site still works with Firebase alone.
+
+   Inside Shelf (My files → Open live site): calls reach Phone / Store /
+   Net / Accounts / Jobs on the phone via postMessage.
+
+   Prefer helpers below. Anything on the host allowlist also works as:
+     await Shelf.call('Phone.scan', []);
+     await Shelf.call('Jobs.list', []);
+
+   Examples:
+     if ((await Shelf.ready()).embedded) await Shelf.notify('Hi', 'From the site');
+     const db = Shelf.store('monthlyq');
+     await db.set('x', 1);
+     await Shelf.net('gmail', '/users/me/profile', { method: 'GET' });
+   ============================================================ */
+(function (root) {
+  'use strict';
+
+  var SEQ = 0;
+  var pending = {};
+  var TIMEOUT_MS = 120000;
+
+  function embedded() {
+    try {
+      return !!(root.parent && root.parent !== root);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function call(op, args) {
+    if (!embedded()) {
+      return Promise.reject(new Error('Not inside Shelf. Open this site from Shelf → My files → Open live site.'));
+    }
+    var id = 's' + (++SEQ) + '_' + Date.now();
+    return new Promise(function (resolve, reject) {
+      pending[id] = { resolve: resolve, reject: reject };
+      var t = setTimeout(function () {
+        if (!pending[id]) return;
+        delete pending[id];
+        reject(new Error('Shelf bridge timed out on ' + op));
+      }, TIMEOUT_MS);
+      pending[id].timer = t;
+      try {
+        root.parent.postMessage({ shelf: 1, id: id, op: op, args: args || [] }, '*');
+      } catch (err) {
+        clearTimeout(t);
+        delete pending[id];
+        reject(err);
+      }
+    });
+  }
+
+  root.addEventListener('message', function (ev) {
+    var data = ev.data;
+    if (!data || data.shelf !== 1 || !data.reply || data.id == null) return;
+    var p = pending[data.id];
+    if (!p) return;
+    clearTimeout(p.timer);
+    delete pending[data.id];
+    if (data.ok) p.resolve(data.result);
+    else p.reject(new Error(data.error || 'Shelf bridge error'));
+  });
+
+  function storeNs(ns) {
+    return {
+      get: function (key, fallback) {
+        return call('Store.ns.get', [ns, key, fallback]);
+      },
+      set: function (key, value) {
+        return call('Store.ns.set', [ns, key, value]);
+      },
+      del: function (key) {
+        return call('Store.ns.del', [ns, key]);
+      },
+      keys: function () {
+        return call('Store.ns.keys', [ns]);
+      },
+      all: function () {
+        return call('Store.ns.all', [ns]);
+      },
+      report: function (summary) {
+        return call('Store.ns.report', [ns, summary]);
+      },
+      send: function (payload) {
+        return call('Store.ns.send', [ns, payload]);
+      },
+    };
+  }
+
+  function phone(name) {
+    return function () {
+      return call('Phone.' + name, Array.prototype.slice.call(arguments));
+    };
+  }
+
+  var Shelf = {
+    get isEmbedded() {
+      return embedded();
+    },
+
+    ready: function () {
+      if (!embedded()) return Promise.resolve({ embedded: false, isNative: false });
+      return call('Shelf.ping', []).then(function (r) {
+        return { embedded: true, isNative: !!(r && r.isNative), app: r && r.app };
+      }).catch(function () {
+        return { embedded: false, isNative: false };
+      });
+    },
+
+    call: call,
+
+    notify: phone('notify'),
+    remind: phone('remind'),
+    cancelReminder: phone('cancelReminder'),
+    reminders: phone('reminders'),
+    alarm: phone('alarm'),
+    photo: phone('photo'),
+    scan: phone('scan'),
+    listen: phone('listen'),
+    speak: phone('speak'),
+    share: phone('share'),
+    shareFile: phone('shareFile'),
+    tap: phone('tap'),
+    copy: phone('copy'),
+    paste: phone('paste'),
+    where: phone('where'),
+    online: phone('online'),
+    device: phone('device'),
+    keepAwake: phone('keepAwake'),
+    allowSleep: phone('allowSleep'),
+    open: phone('open'),
+    dial: phone('dial'),
+    text: phone('text'),
+    contacts: phone('contacts'),
+    messages: phone('messages'),
+    addEvent: phone('addEvent'),
+    listEvents: phone('listEvents'),
+    saveFile: phone('saveFile'),
+    pickFile: phone('pickFile'),
+    directions: phone('directions'),
+    showOnMap: phone('showOnMap'),
+
+    accountsHas: function (provider) {
+      return call('Accounts.has', [provider || 'google']);
+    },
+    accountsConnect: function (provider) {
+      return call('Accounts.connect', [provider || 'google']);
+    },
+    accountsDisconnect: function (provider) {
+      return call('Accounts.disconnect', [provider || 'google']);
+    },
+    accountsProfile: function (provider) {
+      return call('Accounts.profile', [provider || 'google']);
+    },
+
+    net: function (service, path, opts) {
+      return call('Net.call', [service, path, opts || {}]);
+    },
+
+    store: storeNs,
+
+    jobsArm: function (spec) {
+      return call('Jobs.arm', [spec]);
+    },
+    jobsCancel: function (id) {
+      return call('Jobs.cancel', [id]);
+    },
+    jobsList: function () {
+      return call('Jobs.list', []);
+    },
+    jobsRun: function (id) {
+      return call('Jobs.run', [id]);
+    },
+  };
+
+  Object.defineProperty(Shelf, 'isNative', {
+    get: function () { return false; },
+    configurable: true,
+  });
+
+  root.Shelf = Shelf;
+})(typeof window !== 'undefined' ? window : this);

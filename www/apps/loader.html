@@ -58,11 +58,12 @@
   Opened tools fill the screen; phone back returns here.
   On the phone, tap an <strong>.html</strong> file elsewhere and choose <strong>Shelf</strong> to open it here.
   <strong>Share to Shelf</strong> from other apps sends text or files to a tool.
+  <strong>Open live site</strong> embeds your Firebase (or other) https app in Shelf and
+  gives it Phone / Store / Net through <code>shelf-bridge.js</code> — the site keeps its own cloud sync.
+  <strong>Add from link</strong> pulls a single HTML file into My files instead.
   <strong>Pick from GitHub</strong> after Connect → Sign in with GitHub.
-  <strong>Add from link</strong> pulls a hosted https HTML page into My files so it gets Store, Phone, and Net (single-file tools work best).
-  A tool can declare its source with <code>application/shelf-source</code> so <strong>Pull update</strong> works later.
+  A pulled tool can declare <code>application/shelf-source</code> for <strong>Pull update</strong>.
   <strong>Add to home screen</strong> asks Android to put a shortcut on your launcher.
-  Scheduled work: put <code>application/shelf-job</code> blocks in the HTML, or call <code>Jobs.arm</code> — Shelf runs them in the background.
   See <a href="manual.html">what tools can do</a>.
 </p>
 
@@ -72,7 +73,14 @@
 </div>
 <input type="file" id="file" accept=".html,text/html" hidden>
 
-<label>Add from link</label>
+<label>Open live site (Firebase / hosted app)</label>
+<input id="live-url" placeholder="https://your-app.web.app" autocapitalize="off" spellcheck="false">
+<input id="live-name" placeholder="Name (optional)" autocapitalize="off" spellcheck="false" style="margin-top:8px">
+<div class="strip" style="border:0; padding:0; margin-top:10px">
+  <button class="btn" id="live-add">Save live site</button>
+</div>
+
+<label>Add from link (pull HTML into My files)</label>
 <input id="web-url" placeholder="https://example.com/mytool.html" autocapitalize="off" spellcheck="false">
 <div class="strip" style="border:0; padding:0; margin-top:10px">
   <button class="btn" id="web-pull">Pull hosted page</button>
@@ -174,23 +182,31 @@ async function draw() {
   const all = await files();
   const list = document.getElementById('list');
   if (!all.length) {
-    list.innerHTML = '<p class="empty">No tools yet. Add a file, pull from GitHub, or paste HTML above.</p>';
+    list.innerHTML = '<p class="empty">No tools yet. Add a file, open a live site, or paste HTML above.</p>';
     return;
   }
-  list.innerHTML = all.map(f => `
+  list.innerHTML = all.map(f => {
+    const hosted = f.type === 'hosted';
+    const meta = hosted
+      ? ('Live · ' + esc(f.url || '') + ' · ' + fmtWhen(f.added))
+      : (fmtSize((f.html || '').length) + ' · updated ' + fmtWhen(f.added) +
+        (f.source ? '<br>' + esc(sourceLabel(f.source)) : ''));
+    const openHref = hosted
+      ? ('run-hosted.html?id=' + encodeURIComponent(f.id))
+      : ('run.html?id=' + encodeURIComponent(f.id));
+    return `
     <div class="file" data-id="${f.id}">
-      <b>${esc(f.name)}</b>
-      <div class="meta">${fmtSize(f.html.length)} · updated ${fmtWhen(f.added)}${
-        f.source ? '<br>' + esc(sourceLabel(f.source)) : ''
-      }</div>
+      <b>${esc(f.name)}${hosted ? ' · live' : ''}</b>
+      <div class="meta">${meta}</div>
       <div class="acts">
-        <a href="run.html?id=${encodeURIComponent(f.id)}">Open</a>
+        <a href="${openHref}">Open</a>
         ${Phone.isNative ? `<button type="button" data-pin="${f.id}">Add to home screen</button>` : ''}
-        ${f.source ? `<button type="button" data-gh="${f.id}">Pull update</button>` : ''}
-        <button type="button" data-up="${f.id}">Update</button>
+        ${!hosted && f.source ? `<button type="button" data-gh="${f.id}">Pull update</button>` : ''}
+        ${!hosted ? `<button type="button" data-up="${f.id}">Update</button>` : ''}
         <button type="button" data-rm="${f.id}">Remove</button>
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 
 function esc(s) {
@@ -217,6 +233,28 @@ document.getElementById('file').onchange = async (e) => {
     draw();
   } catch (err) {
     say(`Could not read that file: ${err.message}`);
+  }
+};
+
+document.getElementById('live-add').onclick = async () => {
+  const url = document.getElementById('live-url').value.trim();
+  const name = document.getElementById('live-name').value.trim();
+  if (!url) {
+    say('Paste the https URL of your hosted app (e.g. Firebase Hosting).');
+    return;
+  }
+  say('Saving…');
+  try {
+    const r = await Incoming.addHostedSite(url, { name: name || undefined });
+    document.getElementById('live-url').value = '';
+    document.getElementById('live-name').value = '';
+    say(
+      (r.updated ? 'Updated' : 'Saved') + ' live site ' + r.name +
+      '. Open it after the site includes vendor/shelf-bridge.js.'
+    );
+    draw();
+  } catch (err) {
+    say(err.message || String(err));
   }
 };
 
@@ -421,7 +459,8 @@ document.getElementById('list').onclick = async (e) => {
       await Phone.pinHome({
         id: 'tool-' + f.id,
         label: f.name.replace(/\.html$/i, '') || f.name,
-        path: 'apps/run.html?id=' + encodeURIComponent(f.id),
+        path: (f.type === 'hosted' ? 'apps/run-hosted.html?id=' : 'apps/run.html?id=') +
+          encodeURIComponent(f.id),
       });
       say('Confirm on the next prompt to put ' + f.name + ' on your Android home screen.');
     } catch (err) {

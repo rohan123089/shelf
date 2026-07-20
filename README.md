@@ -68,6 +68,17 @@ No sync wait for local edits. When you change the file on this computer, add it 
 **Sign in with GitHub**, then **My files** → **Pick from GitHub**. Public repos work without
 sign-in; private ones need the GitHub sign-in (or a baked update token).
 
+### Live websites (Firebase, etc.)
+
+For an app that already lives on the web and needs its own cloud (Firebase Auth/Firestore)
+**and** phone powers (notifications, camera, …): **My files** → **Open live site**. Shelf
+embeds the real URL. Copy `www/vendor/shelf-bridge.js` into that project and call
+`Shelf.notify(…)` when embedded. Same URL still works in a normal browser.
+
+**AI prompts:** on the phone, **What tools can do** → **For an AI** → **Copy live-website
+prompt** (HTML file tools use a different button). Details:
+[`examples/HOSTED-SITES.md`](examples/HOSTED-SITES.md).
+
 ### Updating the shell (Get update)
 
 On the home screen, **Get update** downloads the newest `Shelf.apk` from GitHub Releases

@@ -75,13 +75,15 @@ describe('Incoming', () => {
     assert.throws(() => w.Incoming.parseHttpUrl('http://example.com/x.html'));
   });
 
-  it('parseShelfSource reads hosted url sources', () => {
+  it('addHostedSite stores a live site entry', async () => {
     const w = win();
-    const html = `<html><script type="application/shelf-source">
-    { "url": "https://example.com/a.html" }
-    </script></html>`;
-    const src = w.Incoming.parseShelfSource(html);
-    assert.equal(src.kind, 'http');
-    assert.equal(src.url, 'https://example.com/a.html');
+    const r = await w.Incoming.addHostedSite('https://ask-a-question-56c20.web.app/', {
+      name: 'Monthly Question',
+    });
+    assert.equal(r.name, 'Monthly Question');
+    assert.equal(r.origin, 'https://ask-a-question-56c20.web.app');
+    const files = await w.Store.ns('_apps').get('files', []);
+    assert.equal(files[0].type, 'hosted');
+    assert.equal(files[0].url, 'https://ask-a-question-56c20.web.app/');
   });
 });

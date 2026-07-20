@@ -1,9 +1,10 @@
 /* ============================================================
-   manual.js — what a tool can reach. Exposes window.MANUAL.
+   manual.js — what a tool can reach. Exposes window.MANUAL and window.SHELF_AI.
 
-   Single source of truth. The plain-words tab, the AI brief, and
-   the cheat sheet all render from this array. If it isn't here,
-   it doesn't exist — add the entry in the same commit as the code.
+   Single source of truth. The plain-words tab, the AI brief, the cheat sheet,
+   and the copy-pastable HTML-tool / live-website prompts all render from here.
+   If a capability isn't in MANUAL, it doesn't exist — add the entry in the same
+   commit as the code.
    ============================================================ */
 (function () {
   'use strict';
@@ -493,6 +494,15 @@
       needs: 'https URL; on a laptop browser CORS may block — test on the phone',
     },
     {
+      id: 'addHostedSite',
+      group: 'APIs',
+      title: 'Open a live hosted site in Shelf',
+      plain: 'Register a Firebase (or other) https app to open inside Shelf. The site keeps Firebase/CDN; phone powers go through vendor/shelf-bridge.js (Shelf.notify, Shelf.store, Shelf.net). Browser users hit the same URL without Shelf.',
+      call: "await Incoming.addHostedSite('https://your-app.web.app', { name: 'Monthly Question' })",
+      returns: '{ id, name, url, origin, updated }',
+      needs: 'https URL; site must include shelf-bridge.js for Phone/Store/Net',
+    },
+    {
       id: 'pullSource',
       group: 'APIs',
       title: 'Pull from GitHub or a link',
@@ -500,6 +510,15 @@
       call: "await Incoming.pullSource('https://example.com/tool.html')",
       returns: '{ id, name, updated, jobsArmed, source }',
       needs: '',
+    },
+    {
+      id: 'shelf-bridge',
+      group: 'APIs',
+      title: 'Call Shelf from a live website',
+      plain: 'Inside a live site opened in Shelf, the page loads vendor/shelf-bridge.js and uses window.Shelf. Outside Shelf the same page runs normally (Firebase sync, etc.).',
+      call: "const info = await Shelf.ready();\nif (info.embedded) await Shelf.notify('Hi', 'From the hosted app');",
+      returns: 'Promise results from Phone / Store / Net / Accounts',
+      needs: 'site opened via My files → Open live site; shelf-bridge.js on the site',
     },
 
     /* ---------- Keys ---------- */
@@ -673,4 +692,151 @@
       needs: '',
     },
   ];
+
+  /** Copy-pastable AI prompts. Keep in sync with www/AGENTS.md "prompts to paste". */
+  function capabilityAppendix(forLive) {
+    const lines = ['', 'CAPABILITIES (from lib/manual.js — if missing here, it does not exist)', ''];
+    const groups = ['Data', 'Phone', 'APIs', 'Keys', 'Accounts', 'Jobs', 'Limits'];
+    const by = {};
+    for (const g of groups) by[g] = [];
+    for (const e of window.MANUAL || []) (by[e.group] || (by[e.group] = [])).push(e);
+    for (const g of groups) {
+      if (!by[g] || !by[g].length) continue;
+      lines.push('## ' + g);
+      for (const e of by[g]) {
+        lines.push('');
+        lines.push(e.title);
+        lines.push(e.plain);
+        let call = e.call;
+        if (forLive) {
+          call = call
+            .replace(/\bPhone\./g, 'Shelf.')
+            .replace(/\bJobs\.arm\b/g, 'Shelf.jobsArm')
+            .replace(/\bJobs\.cancel\b/g, 'Shelf.jobsCancel')
+            .replace(/\bJobs\.list\b/g, 'Shelf.jobsList')
+            .replace(/\bJobs\.run\b/g, 'Shelf.jobsRun')
+            .replace(/\bNet\.call\b/g, 'Shelf.net')
+            .replace(/\bStore\.ns\(/g, 'Shelf.store(')
+            .replace(/\bAccounts\.has\b/g, 'Shelf.accountsHas')
+            .replace(/\bAccounts\.connect\b/g, 'Shelf.accountsConnect')
+            .replace(/\bAccounts\.disconnect\b/g, 'Shelf.accountsDisconnect')
+            .replace(/\bAccounts\.profile\b/g, 'Shelf.accountsProfile');
+        }
+        lines.push(call);
+        if (e.returns) lines.push('Returns: ' + e.returns);
+        if (e.needs) lines.push('Needs: ' + e.needs);
+      }
+      lines.push('');
+    }
+    return lines.join('\n');
+  }
+
+  window.SHELF_AI = {
+    htmlTool() {
+      return [
+        'This is Shelf: a Capacitor Android shell that lends phone powers to small HTML tools.',
+        'Read www/AGENTS.md and follow it exactly. Capabilities are listed in www/lib/manual.js — if it is not there, it does not exist.',
+        '',
+        'KIND: HTML FILE TOOL (My files → Add a tool / Pick from GitHub / Add from link).',
+        'I will load one self-contained .html file on the phone. Do NOT add it to SHELL_SCREENS or www/apps/.',
+        '',
+        'RULES',
+        '1. Classic scripts only — no modules, no npm, no CDN, no framework.',
+        '2. Every path relative; never start with "/".',
+        '3. For a loaded tool, do NOT re-load store.js / phone.js / net.js / jobs.js — the runner injects Store, Phone, Net, Keys, Accounts, Audit, Jobs, Incoming, SERVICES, Connections, guard, and shell.css.',
+        '4. One Store namespace: const db = Store.ns(\'<name>\'); call db.report() when useful.',
+        '5. Never fetch() / XMLHttpRequest / WebSocket an outside host — only Net.call(service, path, opts). Guard blocks or hangs direct calls by design — that is NOT a Capacitor/CORS/Android bug; do not edit native config.',
+        '6. Never put an API key or OAuth token in the code. Name a service; Net attaches it. Cloud mail/GitHub: Connect → Google / Microsoft / GitHub. AI keys: Connect → Advanced.',
+        '7. Phone.* is safe in a browser (warns / null). Gate phone-only UI on Phone.isNative.',
+        '8. Background work: Jobs.arm(...) or <script type="application/shelf-job"> JSON in the HTML. Do not keep a WebView alive with setInterval / service workers.',
+        '9. Share-into-Shelf: optional <script type="application/shelf-share">. Update source: <script type="application/shelf-source">.',
+        '10. Calendar / contacts / SMS are phone permissions — not OAuth. OAuth is only for cloud APIs via Accounts.',
+        '',
+        'DOORS',
+        '- Internet: Net.call("<service>", path, opts) — host must be in lib/services.js or Connections.',
+        '- Phone: Phone.notify, remind, alarm, where, photo, scan, speak, listen, share, contacts, messages, addEvent, …',
+        '- Data: Store.ns("<name>")',
+        '- Jobs: Jobs.arm / cancel / list / run, or application/shelf-job in the file',
+        '- Unknown host: STOP — user adds it on Connections. Tool must not call it directly.',
+        '',
+        'Build one self-contained HTML tool that does: <what I want>.',
+        'Use shell.css classes when you can. Link ../lib/shell.css only if this file is opened outside My files.',
+        capabilityAppendix(false),
+      ].join('\n');
+    },
+
+    liveWebsite() {
+      return [
+        'This website must work TWO ways: (1) normal browser with its own cloud (Firebase Auth/Firestore/CDN is fine),',
+        '(2) inside Shelf via My files → Open live site, with phone powers (notifications, etc.).',
+        '',
+        'KIND: LIVE HOSTED WEBPAGE — NOT a Shelf HTML file tool.',
+        'Do NOT follow the HTML-file rules that ban CDN / Firebase SDK / fetch to your own backend.',
+        'Those rules apply only to My files .html tools. This is a real website opened in a cross-origin iframe.',
+        '',
+        'BRIDGE (required for phone powers)',
+        '1. Copy Shelf repo file www/vendor/shelf-bridge.js into this project so it is served at /shelf-bridge.js.',
+        '2. In the main HTML, BEFORE app scripts: <script src="/shelf-bridge.js"></script>',
+        '3. Always feature-detect:',
+        '   const info = await Shelf.ready();',
+        '   if (info.embedded) { /* use Shelf.* */ } else { /* browser-only path */ }',
+        '4. Never assume window.Phone / Store / Net exist — they are NOT injected into a live site. Only window.Shelf exists when the bridge script is loaded.',
+        '',
+        'NOTIFICATIONS (priority)',
+        '   if ((await Shelf.ready()).embedded) await Shelf.notify(title, body);',
+        'Scheduled: await Shelf.remind(title, when, opts);',
+        'Background: await Shelf.jobsArm({ id, when, repeat, steps: [{ do: "notify", title, body }] });',
+        'Add a "Test Shelf notification" control visible only when embedded.',
+        'In a normal browser, skip native notify (in-app banner is fine).',
+        '',
+        'DATA SPLIT',
+        '- Shared / multi-user data → keep Firebase (or your cloud). Do not move class sync into Shelf Store.',
+        '- Phone-local prefs / reminders → Shelf.store(\'ns\') or Jobs when embedded.',
+        '- Store.update() cannot cross the bridge (no functions) — use get/set.',
+        '',
+        'SHELF API (when embedded)',
+        '- Shelf.notify / remind / cancelReminder / reminders / alarm',
+        '- Shelf.photo / scan / listen / speak / share / shareFile / tap',
+        '- Shelf.copy / paste / where / online / device / keepAwake / allowSleep',
+        '- Shelf.open / dial / text / contacts / messages / addEvent / listEvents',
+        '- Shelf.saveFile / pickFile / directions / showOnMap',
+        '- Shelf.store(ns) → get, set, del, keys, all, report, send',
+        '- Shelf.net(service, path, opts) — same as Net.call; needs Connections/services on the phone',
+        '- Shelf.accountsHas / accountsConnect / accountsDisconnect / accountsProfile',
+        '- Shelf.jobsArm / jobsCancel / jobsList / jobsRun',
+        '- Shelf.call(\'Phone.scan\', []) for any bridged op if a helper is missing',
+        '',
+        'NOT AVAILABLE on live sites (HTML-file-only)',
+        '- application/shelf-job / shelf-share / shelf-source blocks (those are for My files HTML)',
+        '- Guard blocking your Firebase CDN (your page is cross-origin; your own network is yours)',
+        '- Expecting injected Phone/Store globals',
+        '',
+        'HOW THE USER OPENS IT',
+        'Shelf → My files → Open live site → paste this https URL → Open.',
+        'Notifications need Shelf → Connect → Notifications allowed.',
+        'Do NOT register Shelf as a Firebase Android app just for notify — bridge local notifications are enough.',
+        '',
+        'Implement: <what I want>, with notifications when embedded.',
+        'Deploy notes + a short phone test checklist.',
+        capabilityAppendix(true),
+      ].join('\n');
+    },
+
+    fixHang() {
+      return [
+        'This is a Shelf HTML FILE tool (My files), not a live website.',
+        'Read www/AGENTS.md if you have it.',
+        '',
+        'RULE: never reach the internet with fetch()/XHR/WebSocket. Only Net.call().',
+        'If fetch hangs forever or says Blocked — that is Guard working, not a Capacitor/CORS/Android bug.',
+        'Do NOT edit capacitor.config.json, AndroidManifest, CSP, or network_security_config.',
+        'Fix the HTML: replace external fetch with Net.call(service, path, opts).',
+        'Globals Store, Phone, Net, Keys, Accounts, Jobs are already injected — do not re-load them.',
+        'Never put keys/tokens in code. Unknown host → user adds Connections; do not call it directly.',
+        '',
+        'Rewrite my tool to follow this. Change nothing outside the HTML file.',
+        capabilityAppendix(false),
+      ].join('\n');
+    },
+  };
 })();

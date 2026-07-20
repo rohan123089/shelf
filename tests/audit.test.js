@@ -98,11 +98,29 @@ describe('actions audit', () => {
       'pickFile', 'speak', 'listen', 'updateShell', 'shareFile',
       'messages', 'status', 'openAppSettings', 'gmail',
       'account-has', 'account-connect',
-      'net',
+      'net', 'addHostedSite', 'shelf-bridge',
       'jobs-arm', 'jobs-when', 'jobs-html', 'jobs-steps', 'jobs-list', 'jobs-run', 'jobs-cancel', 'jobs-limits',
     ]) {
       assert.ok(ids.has(id), 'MANUAL missing id: ' + id);
     }
+  });
+
+  it('SHELF_AI exposes HTML-tool and live-website prompts', () => {
+    const win = baseWindow();
+    loadLibs(win, ['www/lib/manual.js']);
+    assert.equal(typeof win.SHELF_AI.htmlTool, 'function');
+    assert.equal(typeof win.SHELF_AI.liveWebsite, 'function');
+    assert.equal(typeof win.SHELF_AI.fixHang, 'function');
+    const html = win.SHELF_AI.htmlTool();
+    const live = win.SHELF_AI.liveWebsite();
+    assert.ok(html.includes('HTML FILE TOOL'));
+    assert.ok(html.includes('Net.call'));
+    assert.ok(html.includes('Phone.notify') || html.includes('notify'));
+    assert.ok(live.includes('LIVE HOSTED WEBPAGE'));
+    assert.ok(live.includes('shelf-bridge.js'));
+    assert.ok(live.includes('Shelf.notify'));
+    assert.ok(live.includes('Open live site'));
+    assert.ok(!live.includes('no CDN') || live.includes('Do NOT follow the HTML-file rules'));
   });
 
   it('every MANUAL Jobs step name is an allowed job step', () => {

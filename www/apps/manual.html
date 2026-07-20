@@ -64,7 +64,7 @@
 
 <p class="lead" style="margin-top:14px">
   <b>What Shelf will lend a tool — and what it will not.</b>
-  Loaded tools and built-in screens get the same doors.
+  HTML file tools and live websites use different doors. Copy the matching AI prompt under <b>For an AI</b>.
 </p>
 
 <div class="modes">
@@ -163,7 +163,7 @@ document.querySelectorAll('.mode').forEach(btn => {
   };
 })();
 
-/* ---------- AI brief (generated from MANUAL only) ---------- */
+/* ---------- AI brief (generated from MANUAL + SHELF_AI) ---------- */
 
 const HEADER = `<script src="../lib/guard.js"><\/script>
 <script src="../lib/store.js"><\/script>
@@ -179,12 +179,19 @@ const HEADER = `<script src="../lib/guard.js"><\/script>
 function buildBrief() {
   const lines = [];
   lines.push('Shelf is a Capacitor Android shell. Its job is to lend powers to small HTML tools:');
-  lines.push('notify, calendar, location, keys, accounts (Gmail), APIs, background jobs. Tools are the point. The shell is plumbing.');
+  lines.push('notify, calendar, location, keys, accounts (Gmail/Outlook/GitHub), APIs, background jobs.');
+  lines.push('Tools are the point. The shell is plumbing.');
   lines.push('');
-  lines.push('Read www/AGENTS.md and follow it. lib/manual.js is the machine-readable list of');
-  lines.push('capabilities — if it is not in MANUAL, it does not exist.');
+  lines.push('TWO KINDS OF APPS (pick the right prompt — they are different):');
+  lines.push('A) HTML FILE TOOL — My files → Add a tool / Pick from GitHub / Add from link.');
+  lines.push('   Same-origin iframe; Store/Phone/Net injected; no CDN; Net.call only; application/shelf-job OK.');
+  lines.push('B) LIVE HOSTED WEBSITE — My files → Open live site (Firebase, etc.).');
+  lines.push('   Cross-origin iframe; keep Firebase/CDN; phone powers via /shelf-bridge.js → window.Shelf.');
+  lines.push('   Copy the LIVE WEBSITE prompt, not the HTML-file prompt.');
   lines.push('');
-  lines.push('RULES');
+  lines.push('Read www/AGENTS.md. lib/manual.js is the capability list — if not in MANUAL, it does not exist.');
+  lines.push('');
+  lines.push('RULES (HTML FILE TOOLS)');
   lines.push('1. Every path is relative. Never start a path with "/".');
   lines.push('2. Nothing loads from the internet (no CDN).');
   lines.push('3. Classic scripts only — no modules, no npm, no framework.');
@@ -195,30 +202,35 @@ function buildBrief() {
   lines.push('8. Background work: declare Jobs.arm or <script type="application/shelf-job"> — do not keep a WebView alive.');
   lines.push('9. Do not add OAuth for calendar/contacts/SMS — those are phone permissions. OAuth is only for cloud-only APIs via Accounts.');
   lines.push('');
-  lines.push('BARRIERS (Shelf enforces these at runtime — design around them, do not fight them)');
+  lines.push('BARRIERS (HTML FILE TOOLS — Shelf enforces these at runtime)');
   lines.push('- guard.js replaces fetch / XMLHttpRequest / WebSocket / EventSource / sendBeacon. Any call to a host that is not a known service is refused.');
-  lines.push('- A refused call in a loaded tool can HANG forever with no error (the tool runs in an iframe with no native bridge), or throw a "Blocked" error. Either way it is Shelf working as designed.');
-  lines.push('- It is NOT a Capacitor plugin, CORS, AndroidManifest, or network_security_config problem. Do NOT edit capacitor.config.json, the manifest, a CSP, or native HTTP settings to work around it. The fix is always Net.call.');
-  lines.push('- Keys and OAuth tokens are never visible to a tool — not in Store, not in a variable, not in code.');
-  lines.push('- A tool cannot run JS after the user leaves. setInterval, service workers, and background fetch do not run in the background. Declare Jobs instead.');
+  lines.push('- A refused call in a loaded tool can HANG forever with no error, or throw "Blocked". Either way it is Shelf working as designed.');
+  lines.push('- It is NOT a Capacitor plugin, CORS, AndroidManifest, or network_security_config problem. The fix is always Net.call.');
+  lines.push('- Keys and OAuth tokens are never visible to a tool.');
+  lines.push('- A tool cannot run JS after the user leaves. Declare Jobs instead.');
   lines.push('');
-  lines.push('DOORS (the only way to reach each thing)');
-  lines.push('- Reach the internet: Net.call("<service>", path, opts). The host must be a known service (lib/services.js or added on Connections). The key is attached for you.');
-  lines.push('- Touch the phone: Phone.* (notify, remind, calendar, location, camera, contacts, SMS, clipboard, speak, …).');
-  lines.push('- Store data: Store.ns("<name>") — local to the phone.');
-  lines.push('- Background work: Jobs.arm(...) or a <script type="application/shelf-job"> block.');
-  lines.push('- Need a host that is not a known service: STOP. The user adds it on the Connections screen. A tool must never call an unknown host directly or add the connection itself.');
+  lines.push('LIVE WEBSITES (different barriers)');
+  lines.push('- No injected Phone/Store — only window.Shelf from shelf-bridge.js when opened in Shelf.');
+  lines.push('- Firebase SDK / CDN / your own APIs are fine on the live site.');
+  lines.push('- Always gate: const info = await Shelf.ready(); if (info.embedded) …');
+  lines.push('- Shared data stays in Firebase; Shelf.store is phone-local only.');
+  lines.push('- Notifications: await Shelf.notify(title, body) when embedded.');
   lines.push('');
-  lines.push('LOADED TOOLS = BUILT-IN TOOLS');
-  lines.push('An HTML file loaded after install through My files gets the same globals');
+  lines.push('DOORS');
+  lines.push('- HTML tools — internet: Net.call; phone: Phone.*; data: Store.ns; jobs: Jobs.arm / shelf-job.');
+  lines.push('- Live sites — phone/data/net/jobs: Shelf.* after shelf-bridge.js; cloud: your Firebase/backend.');
+  lines.push('- Need a host that is not a known service (for Net.call / Shelf.net): STOP. User adds Connections.');
+  lines.push('');
+  lines.push('LOADED HTML TOOLS = BUILT-IN TOOLS');
+  lines.push('An HTML file loaded through My files gets the same globals');
   lines.push('(Store, Phone, Net, Keys, Accounts, Jobs, Incoming, Audit, SERVICES, Connections), the same guard.js,');
   lines.push('and the same Activity log. There is no separate API for loaded tools.');
-  lines.push('Write one file; load it on the phone. Do not add shell screens for user jobs.');
-  lines.push('Hosted page: Incoming.pullHttp("https://…/tool.html") or My files → Add from link (pulls into My files; gets Shelf powers).');
-  lines.push('GitHub: Net.call("github", …) or Incoming.pullGithub(…). My files → Pick from GitHub after Connect → GitHub.');
+  lines.push('Hosted single-file pull: Incoming.pullHttp or My files → Add from link.');
+  lines.push('Live multi-page/Firebase app: Incoming.addHostedSite or My files → Open live site + shelf-bridge.js.');
+  lines.push('GitHub: Net.call("github", …) or Incoming.pullGithub(…). Pick from GitHub after Connect → GitHub.');
   lines.push('Declare a source with <script type="application/shelf-source">{ "repo":"owner/name","path":"tool.html","ref":"main" }</script>');
   lines.push('or { "url": "https://example.com/tool.html" }.');
-  lines.push('Outlook: Net.call("outlook", …) after Connect → Microsoft. AI keys (gemini/openai/anthropic) are Connect → Advanced paste — not website logins.');
+  lines.push('Outlook: Net.call("outlook", …) after Connect → Microsoft. AI keys: Connect → Advanced.');
   lines.push('');
   lines.push('SCRIPT HEADER (baked/local files under www/ — exact order; guard.js first):');
   lines.push(HEADER);
@@ -227,10 +239,7 @@ function buildBrief() {
   lines.push('and shell.css — do not re-load store.js / phone.js / net.js / jobs.js inside that file.');
   lines.push('');
   lines.push('AUTOMATIC / BACKGROUND WORK (HTML tools)');
-  lines.push('Loaded tools cannot keep running after the user leaves. Do NOT use setInterval,');
-  lines.push('service workers, or background fetch in the tool. Declare work instead:');
-  lines.push('');
-  lines.push('Preferred — schedule lives IN the HTML file (Shelf arms it when My files saves):');
+  lines.push('Preferred — schedule in the HTML (Shelf arms it when My files saves):');
   lines.push('<script type="application/shelf-job">');
   lines.push('{ "id": "morning", "when": "08:00", "repeat": "day",');
   lines.push('  "steps": [');
@@ -239,15 +248,10 @@ function buildBrief() {
   lines.push('  ] }');
   lines.push('<\/script>');
   lines.push('');
-  lines.push('Or from code while the tool is open:');
-  lines.push("await Jobs.arm({ id: 'soon', when: new Date(Date.now()+120000), steps: [{ do: 'notify', title: 'Hi', body: 'Later' }] });");
-  lines.push("await Jobs.cancel('soon');  await Jobs.list();  await Jobs.run('soon');");
-  lines.push('');
+  lines.push('Or from code: await Jobs.arm({ ... });  On live sites: await Shelf.jobsArm({ ... });');
   lines.push('when: "HH:MM" | ISO/Date | { everyMinutes: N }  (N floored ~15 on Android)');
   lines.push('repeat: day | week | hour | month | year | omit for one-shot');
   lines.push('steps.do: notify | remind | alarm | speak | store.set | store.update | net');
-  lines.push('Background tick (~15+ min) can fire notify. Opening Shelf runs due jobs fully');
-  lines.push('(store, net, …). Example: examples/jobs-ping.html');
   lines.push('');
   lines.push('CAPABILITIES');
 
@@ -267,17 +271,37 @@ function buildBrief() {
   }
 
   lines.push('');
-  lines.push('Build one self-contained HTML tool. Load it via My files on the phone.');
-  lines.push('Do not add it to the shell. Link ../lib/shell.css and use its classes when you can.');
+  lines.push('Prefer copying SHELF_AI.htmlTool() or SHELF_AI.liveWebsite() from this screen — they are tailored.');
   return lines.join('\n');
 }
 
 (function drawAi() {
   const root = document.getElementById('p-ai');
   const brief = buildBrief();
-  let html = `<div class="strip" style="border:0; padding:0; margin-bottom:14px">
-    <button class="btn" id="copy-all">Copy everything</button>
-  </div>`;
+  let html = `
+    <p class="lead" style="margin:0 0 12px">
+      Copy the prompt that matches what you are building. HTML file tools and live websites are different.
+    </p>
+    <div class="cap">
+      <h3>1. HTML file tool</h3>
+      <p>My files → Add a tool, Pick from GitHub, or Add from link. One .html file. Store / Phone / Net injected. No CDN.</p>
+      <div class="acts"><button type="button" class="btn" id="copy-html">Copy HTML-tool prompt</button></div>
+    </div>
+    <div class="cap">
+      <h3>2. Live website (Firebase, etc.)</h3>
+      <p>My files → Open live site. Keep Firebase/CDN. Phone powers via shelf-bridge.js → Shelf.notify, Shelf.store, …</p>
+      <div class="acts"><button type="button" class="btn" id="copy-live">Copy live-website prompt</button></div>
+    </div>
+    <div class="cap">
+      <h3>3. Fix a hanging API call</h3>
+      <p>For HTML file tools only — when fetch hangs or is blocked. Replace with Net.call.</p>
+      <div class="acts"><button type="button" class="btn" id="copy-fix">Copy fix-hang prompt</button></div>
+    </div>
+    <div class="strip" style="border:0; padding:0; margin:18px 0 14px">
+      <button class="btn" id="copy-all">Copy full capability brief</button>
+    </div>
+    <div class="group">Capabilities (also inside each prompt)</div>
+  `;
   const grouped = byGroup();
   for (const g of GROUPS) {
     if (!grouped[g] || !grouped[g].length) continue;
@@ -292,7 +316,13 @@ function buildBrief() {
     }
   }
   root.innerHTML = html;
-  document.getElementById('copy-all').onclick = () => copy(brief, 'Brief copied.');
+  document.getElementById('copy-html').onclick = () =>
+    copy(SHELF_AI.htmlTool(), 'HTML-tool prompt copied.');
+  document.getElementById('copy-live').onclick = () =>
+    copy(SHELF_AI.liveWebsite(), 'Live-website prompt copied.');
+  document.getElementById('copy-fix').onclick = () =>
+    copy(SHELF_AI.fixHang(), 'Fix-hang prompt copied.');
+  document.getElementById('copy-all').onclick = () => copy(brief, 'Full brief copied.');
   root.addEventListener('click', ev => {
     const btn = ev.target.closest('[data-copy-id]');
     if (!btn) return;

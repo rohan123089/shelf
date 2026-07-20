@@ -549,6 +549,40 @@
     pullSource,
     listGithubRepos,
     listGithubHtml,
+    ensureOriginConnection,
+    /** Register a live https site to open in Shelf with the bridge (Firebase, etc.). */
+    async addHostedSite(url, { name, id: preferId } = {}) {
+      const src = parseHttpUrl(url);
+      await ensureOriginConnection(src.url);
+      const u = new URL(src.url);
+      const all = await files();
+      const now = Date.now();
+      let display = name;
+      if (!display) display = u.host;
+
+      let i = -1;
+      if (preferId) i = all.findIndex(f => f.id === preferId);
+      if (i < 0) i = all.findIndex(f => f.type === 'hosted' && f.url === src.url);
+
+      let id;
+      const entry = {
+        type: 'hosted',
+        name: display,
+        url: u.href,
+        origin: u.origin,
+        html: '',
+        added: now,
+      };
+      if (i >= 0) {
+        id = all[i].id;
+        all[i] = { ...all[i], ...entry };
+      } else {
+        id = uid();
+        all.unshift({ id, ...entry });
+      }
+      await appsDb().set('files', all);
+      return { id, name: display, url: u.href, origin: u.origin, updated: i >= 0 };
+    },
     accepts,
     importHtml,
     findHandlers,
