@@ -28,8 +28,9 @@ entry in the **same commit**. If it isn't in `MANUAL`, it doesn't exist.
 
 The shell may contain only plumbing and the screens that operate it:
 
-`lib/` — store, phone, net, keys, accounts, guard, audit, connections, services, manual, jobs, shell.css  
-`apps/` — loader, run, manual, keys, accounts, setup, connect, activity
+`lib/` — store, phone, net, keys, accounts, guard, audit, connections, services, manual, jobs, bridge, shell.css  
+`apps/` — loader, run, run-hosted, manual, keys, accounts, setup, connect, activity
+`vendor/shelf-bridge.js` — guest script for **live websites** (copy into the hosted project)
 
 Do **not** put in the shell:
 
@@ -131,7 +132,7 @@ steps later. See **Jobs** below and `examples/jobs-ping.html`.
 (`apps/run.html`) opens one in a same-origin `iframe` with `srcdoc`.
 
 Before the tool's HTML, the runner injects, in order: a shim that aliases the parent's
-`Store`, `Phone`, `Net`, `Keys`, `Accounts`, `Audit`, `SERVICES`, and `Connections` onto the iframe
+`Store`, `Phone`, `Net`, `Keys`, `Accounts`, `Audit`, `Jobs`, `Incoming`, `SERVICES`, and `Connections` onto the iframe
 (and sets `window.__app` to `file:<name>` for the Activity log); then `guard.js` inside
 the iframe so its `fetch` / XHR / WebSocket / sendBeacon are patched; then `shell.css`
 plus a full-bleed override (no Shelf chrome — the tool owns the screen; use the phone
@@ -140,6 +141,28 @@ in the iframe — Capacitor's plugin bridge only exists on the parent.
 
 Adding a file with the **same name** replaces the existing tool in place (same id). Use
 **Update** on a row, or **Add or update**, so you do not collect duplicates.
+
+**Pick from GitHub** (My files) lists repos after Connect → Sign in with GitHub, then
+pulls one HTML file via the `github` service. Public repos need no sign-in; private ones
+need Sign in with GitHub (or a baked update token). Tools may call `Incoming.pullGithub(…)`
+— never `fetch()`. URL paste remains as a collapsed fallback.
+
+**Open live site** (My files) embeds a real https app (Firebase Hosting, etc.) in an
+iframe. The site keeps its own cloud (Firebase SDK works). Shelf powers reach it through
+a **postMessage bridge**: copy [`vendor/shelf-bridge.js`](vendor/shelf-bridge.js) into the
+hosted project, then `await Shelf.notify(…)`, `Shelf.store('ns')`, `Shelf.net(…)`, etc.
+Only that site’s origin may call the bridge. Browser visitors without Shelf still use the
+same URL; `Shelf.isEmbedded` is false and the site runs normally.
+
+**Add from link** (My files) pulls a hosted **https** HTML page into My files and runs it
+like any other tool (same-origin `srcdoc`). Prefer that for single-file Shelf tools; use
+**Open live site** when the app needs its own Firebase/CDN stack *and* phone powers.
+
+```html
+<script type="application/shelf-source">
+{ "url": "https://example.com/tools/foo.html" }
+</script>
+```
 
 **Add to home screen** (phone only) asks Android to put a launcher shortcut for that
 tool. Tap it later and Shelf opens that file. See `Phone.pinHome`.
@@ -266,10 +289,10 @@ key is genuinely needed, it has to live on a server, and that is not this projec
 
 ```js
 Phone.isNative                 // true in the app, false in a browser
-await Phone.ask()              // all permissions. Home screen Set up runs this.
+await Phone.ask()              // all permissions. Home screen Connect runs this.
 ```
 
-Permissions: the home screen **Set up** button asks for notifications, calendar,
+Permissions: the home screen **Connect** button asks for notifications, calendar,
 location, camera, contacts, microphone, and barcode scanning in one pass. First
 launch runs the same thing. Tools still re-ask when they use a capability, in case
 something was denied.
@@ -390,24 +413,31 @@ const msgs = await Phone.messages({ limit: 30 });
 Phone.text('6305151234', 'Running late');   // opens compose — does not send alone
 ```
 
-SMS is an Android permission (**Set up**), not Google sign-in. Activity logs the count, never the body.
+SMS is an Android permission (**Connect**), not Google sign-in. Activity logs the count, never the body.
 
-### Accounts — cloud sign-in (Gmail)
+### Accounts — cloud sign-in (Google, Microsoft, GitHub)
 
-Use **Accounts** for data that only exists in the cloud (Gmail today). Tokens live in the
+Use **Connect** (or Accounts) for data that only exists in the cloud. Tokens live in the
 same encrypted vault as Keys. Tools never see them.
 
 ```js
 await Accounts.has('google');                 // connected?
 await Net.call('gmail', '/users/me/messages', { params: { maxResults: 10 } });
+
+await Accounts.has('microsoft');
+await Net.call('outlook', '/me/messages', { params: { $top: 10 } });
+
+await Accounts.has('github');
+await Net.call('github', '/user/repos', { params: { per_page: 10 } });
 ```
 
-`Net` attaches the Bearer token when a service has `auth: { in: 'oauth', provider: 'google' }`.
-Connect Google once on the **Accounts** screen (needs an Android OAuth client id in
-`secrets.js` as `googleAndroidClientId`, or pasted on that screen).
+`Net` attaches the Bearer token when a service has `auth: { in: 'oauth', provider: '…' }`.
+Sign in once under **Connect** (needs OAuth client ids baked via secrets / Actions, or
+pasted in the builder section).
 
 **Do not** invent a second OAuth path inside a tool. **Do not** use Accounts for calendar,
-contacts, or SMS.
+contacts, or SMS. **Do not** expect Claude.ai / ChatGPT / Gemini website logins to unlock
+API keys — those stay under Connect → Advanced (paste).
 
 ### Where you are
 
@@ -437,7 +467,7 @@ const list = await Phone.contacts();               // every contact synced to th
 await Phone.saveFile('hours.csv', csv);            // lands in Documents
 ```
 
-Home screen **Set up** asks for these permissions upfront. Tools also re-ask at the
+Home screen **Connect** asks for these permissions upfront. Tools also re-ask at the
 moment of use if something was still denied.
 
 ### The rest
@@ -520,8 +550,8 @@ apologize. An empty screen invites an action.
 ## Deliberately not here
 
 - **A server.** Everything is on the phone. Don't add a backend.
-- **Shelf user accounts.** There is no Shelf login. Optional **Accounts** exist only to
-  reach cloud APIs (Gmail) with the user's own Google identity — tokens stay on device.
+- **Shelf user accounts.** There is no Shelf login. Optional **Connect** sign-ins exist only to
+  reach cloud APIs (Gmail, Outlook, GitHub) with the user's own identity — tokens stay on device.
   Calendar, contacts, and SMS still come from the phone, not from OAuth.
 - **A framework.** Adding React here is a regression.
 - **User jobs baked into `www/apps/`.** Those are tools. Load them.
@@ -529,68 +559,128 @@ apologize. An empty screen invites an action.
 
 ---
 
-## The prompt to paste
+## The prompts to paste
 
-Two prompts. The first is for building a new tool. The second is for handing an AI a
-tool that already exists — especially one whose API call **hangs forever or fails** —
-so it fixes the real cause instead of chasing Capacitor, Android, or CORS settings.
+**On the phone:** Shelf → **What tools can do** → **For an AI** → copy the matching
+button. Those prompts are built from `lib/manual.js` (`SHELF_AI`) and always include the
+full capability list.
 
-### Building a new tool
+**Three kinds.** Do not mix them up:
 
-> This is Shelf: a Capacitor Android **shell** that lends phone powers to small HTML
-> tools. Read `www/AGENTS.md` and follow it exactly. Capabilities are listed in
-> `www/lib/manual.js` — if it isn't there, it doesn't exist.
->
-> Build one self-contained HTML tool that does <what I want>. I will load it on the
-> phone through My files. Do **not** add it to `SHELL_SCREENS` or `www/apps/`.
->
-> Classic scripts only — no modules, no npm, no CDN, no framework. All paths relative,
-> never starting with `/`. For a loaded tool, do not re-load store/phone/net — the
-> runner injects Store, Phone, Net, Keys, Accounts, Audit, guard, and shell.css.
->
-> Store data with `Store.ns('<namespace>')` and call `db.report()`. Use `Net.call()` for
-> any API — never `fetch()`, never a key or token in the code. Use `Phone.remind()` /
-> `Phone.addEvent()` / `Phone.messages()` for phone data. Gmail is `Net.call('gmail', …)`
-> after Accounts → Google. Use shell.css classes when you can.
->
-> Loaded tools and shell screens get the same globals, the same guard, and the same log.
+| Building… | Prompt |
+|-----------|--------|
+| One `.html` file for My files | HTML file tool |
+| Firebase / real website + phone notify | Live website |
+| Existing HTML tool whose `fetch` hangs | Fix hang |
 
-### Fixing a tool whose API call hangs or fails
+### 1. HTML file tool
 
-> This is a Shelf tool: a self-contained HTML file that runs inside a Capacitor Android
-> shell, in a same-origin iframe. Read `www/AGENTS.md` if you have it.
+> This is Shelf: a Capacitor Android shell that lends phone powers to small HTML tools.
+> Read `www/AGENTS.md` and follow it exactly. Capabilities are listed in
+> `www/lib/manual.js` — if it is not there, it does not exist.
 >
-> **The rule that matters here:** a tool must **never** reach the internet on its own —
-> no `fetch()`, no `XMLHttpRequest`, no `WebSocket` to any external host. The only door
-> out is the global `Net.call()`. Shelf's `guard.js` enforces this at runtime.
+> KIND: HTML FILE TOOL (My files → Add a tool / Pick from GitHub / Add from link).
+> I will load one self-contained `.html` file on the phone. Do **not** add it to
+> `SHELL_SCREENS` or `www/apps/`.
 >
-> **So if a direct `fetch()` to an external API hangs forever with no error (or fails
-> with a "Blocked" message), that is Shelf working as designed — not a bug.** Do **not**
-> try to fix it by editing `capacitor.config.json`, `AndroidManifest.xml`, a
-> Content-Security-Policy, or `network_security_config.xml`, and do **not** enable or
-> reconfigure any native HTTP plugin. Those are already correct. The entire fix lives in
-> the HTML: replace every external `fetch()`/`XHR` with `Net.call()`.
+> RULES
+> 1. Classic scripts only — no modules, no npm, no CDN, no framework.
+> 2. Every path relative; never start with `/`.
+> 3. For a loaded tool, do **not** re-load store/phone/net/jobs — the runner injects
+>    Store, Phone, Net, Keys, Accounts, Audit, Jobs, Incoming, SERVICES, Connections,
+>    guard, and shell.css.
+> 4. One Store namespace: `const db = Store.ns('<name>')`; call `db.report()` when useful.
+> 5. Never `fetch()` / XHR / WebSocket an outside host — only `Net.call(service, path, opts)`.
+>    Guard blocks or hangs direct calls by design — that is **not** a Capacitor/CORS/Android
+>    bug; do not edit native config.
+> 6. Never put an API key or OAuth token in the code. Name a service; Net attaches it.
+>    Cloud mail/GitHub: Connect → Google / Microsoft / GitHub. AI keys: Connect → Advanced.
+> 7. `Phone.*` is safe in a browser. Gate phone-only UI on `Phone.isNative`.
+> 8. Background work: `Jobs.arm(...)` or `<script type="application/shelf-job">` in the HTML.
+> 9. Optional share: `application/shelf-share`. Update source: `application/shelf-source`.
+> 10. Calendar / contacts / SMS are phone permissions — not OAuth.
 >
-> `Net`, `Store`, `Phone`, `Keys`, `Accounts` are globals the runner already injects into
-> the tool. Do not add `<script>` tags for them and do not re-load store/phone/net.
-> Never put an API key or token in the code — name the service and Shelf attaches the key.
-> Keep every path relative, classic scripts only, no CDN.
+> DOORS: `Net.call` · `Phone.*` · `Store.ns` · `Jobs.*` / shelf-job.
+> Unknown host → STOP; user adds Connections.
 >
-> `Net.call(service, path, opts)`: `path` is appended to the service's base URL; `method`
-> defaults to POST when there's a `body`, GET otherwise; the response comes back already
-> parsed; errors throw with a readable `.message` and a numeric `.status`. Wrap each call
-> in try/catch and show `err.message` to the user. Shape of a call (Gemini shown):
+> Build one self-contained HTML tool that does: \<what I want\>.
+> Paste the full capability list from **What tools can do → For an AI → Copy HTML-tool
+> prompt** (or from `SHELF_AI.htmlTool()` in `lib/manual.js`) after this block.
+
+### 2. Live website (Firebase, hosted SPA, etc.)
+
+> This website must work TWO ways: (1) normal browser with its own cloud (Firebase
+> Auth/Firestore/CDN is fine), (2) inside Shelf via My files → **Open live site**, with
+> phone powers (notifications, etc.).
+>
+> KIND: LIVE HOSTED WEBPAGE — **not** a Shelf HTML file tool.
+> Do **not** follow the HTML-file rules that ban CDN / Firebase SDK / fetch to your own
+> backend. Those rules apply only to My files `.html` tools. This is a real website in a
+> cross-origin iframe.
+>
+> BRIDGE (required for phone powers)
+> 1. Copy Shelf `www/vendor/shelf-bridge.js` into this project so it is served at
+>    `/shelf-bridge.js`.
+> 2. In the main HTML, BEFORE app scripts: `<script src="/shelf-bridge.js"></script>`
+> 3. Always feature-detect:
+>    `const info = await Shelf.ready();`
+>    `if (info.embedded) { /* Shelf.* */ } else { /* browser-only */ }`
+> 4. Never assume `window.Phone` / `Store` / `Net` exist — they are **not** injected.
+>    Only `window.Shelf` exists when the bridge script is loaded.
+>
+> NOTIFICATIONS (priority)
+> `if ((await Shelf.ready()).embedded) await Shelf.notify(title, body);`
+> Scheduled: `Shelf.remind` · background: `Shelf.jobsArm({ steps: [{ do: 'notify', … }] })`.
+> Add a “Test Shelf notification” control visible only when embedded.
+> In a normal browser, skip native notify (in-app banner is fine).
+>
+> DATA SPLIT
+> Shared / multi-user → keep Firebase. Phone-local prefs → `Shelf.store('ns')` or Jobs.
+> `Store.update` cannot cross the bridge — use get/set.
+>
+> SHELF API when embedded: notify, remind, alarm, photo, scan, listen, speak, share,
+> shareFile, tap, copy, paste, where, online, device, keepAwake, allowSleep, open, dial,
+> text, contacts, messages, addEvent, listEvents, saveFile, pickFile, directions,
+> showOnMap, store(ns), net(service, path, opts), accounts*, jobsArm/Cancel/List/Run,
+> and `Shelf.call('Phone.scan', [])` for any bridged op.
+>
+> NOT for live sites: `application/shelf-job` / share / source blocks (those are My files
+> HTML). Guard does not apply to your Firebase CDN on the live page.
+>
+> Open: Shelf → My files → Open live site → this https URL.
+> Notifications need Connect → Notifications allowed.
+> Do **not** register Shelf as a Firebase Android app just for notify.
+>
+> Implement: \<what I want\>, with notifications when embedded.
+> Paste the full capability list from **Copy live-website prompt**
+> (`SHELF_AI.liveWebsite()` in `lib/manual.js`) after this block.
+
+### 3. Fixing a tool whose API call hangs or fails
+
+> This is a Shelf **HTML FILE** tool (My files), not a live website.
+> Read `www/AGENTS.md` if you have it.
+>
+> **The rule:** never reach the internet with `fetch()`/`XHR`/`WebSocket`. Only `Net.call()`.
+> If `fetch` hangs forever or says Blocked — that is Guard working, not a Capacitor/CORS/
+> Android bug. Do **not** edit `capacitor.config.json`, the manifest, CSP, or
+> `network_security_config`. Fix the HTML: replace external `fetch` with `Net.call`.
+>
+> Globals `Store`, `Phone`, `Net`, `Keys`, `Accounts`, `Jobs` are already injected — do not
+> re-load them. Never put keys/tokens in code. Unknown host → user adds Connections.
+>
+> `Net.call(service, path, opts)`: `path` is appended to the service base; `method` defaults
+> to POST when there is a `body`, GET otherwise; response is parsed; errors throw with
+> `.message` and `.status`. Example (Gemini):
 >
 > ```js
-> const r = await Net.call('gemini', '/models/gemini-2.0-flash:generateContent', {
+> const r = await Net.call('gemini', '/models/gemini-3.5-flash:generateContent', {
 >   method: 'POST',
 >   body: { contents: [{ parts: [{ text: prompt }] }] },
 > });
 > const text = r.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
 > ```
 >
-> Known services include `gemini`, `openai`, `anthropic`, `gmail`, and others listed in
-> `lib/services.js`. If the tool needs a host that isn't a known service, do **not** call
-> it directly — stop and tell me to add it on the Connections screen on the phone.
->
-> Rewrite my tool to follow all of this. Change nothing outside the HTML file.
+> Known services include `gemini`, `openai`, `anthropic`, `gmail`, `outlook`, `github`, and
+> others in `lib/services.js`. Rewrite my tool to follow all of this. Change nothing
+> outside the HTML file.
+> Prefer pasting **Copy fix-hang prompt** from the phone (includes full capabilities).

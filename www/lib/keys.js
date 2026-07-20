@@ -47,6 +47,18 @@
     console.warn('[Keys] No encrypted store here — this is a browser. Keys are kept in memory for this tab only and are NOT protected. Use the real app for real keys.');
   }
 
+  function authOf(svc) {
+    return (svc && svc.auth) || { in: 'none' };
+  }
+
+  /** Whether this service belongs on the quiet Keys list or only under Advanced. */
+  function isAdvancedService(id, svc) {
+    if (svc.advanced) return true;
+    const auth = authOf(svc);
+    if (auth.optional) return true;
+    return false;
+  }
+
   const Keys = {
     secure: !!secure,
 
@@ -93,24 +105,31 @@
         return key;
       }
       const svc = (window.SERVICES || {})[serviceId] || {};
-      const err = new Error(`${svc.label || serviceId} needs a key. Add one in Keys.`);
+      const err = new Error(`${svc.label || serviceId} needs a key. Add one under Connect → Advanced, or Keys.`);
       err.missingKey = serviceId;
       throw err;
     },
 
-    /** For the settings screen. [{id, label, ...svc, present, builtin}] */
-    async list() {
+    /**
+     * For the Keys / Connect screens.
+     * Default list: pasteable keys that are not oauth, not none, not builtin-only, not advanced/optional.
+     * Pass { advanced: true } to include optional + AI paste rows.
+     */
+    async list({ advanced = false } = {}) {
       const out = [];
       for (const [id, svc] of Object.entries(window.SERVICES || {})) {
-        const auth = svc.auth || { in: 'none' };
-        // OAuth → Accounts. shellOnly → Guard allow-list only.
+        const auth = authOf(svc);
         if (svc.shellOnly || auth.in === 'oauth') continue;
+        if (auth.in === 'none') continue;
+        if (Keys.isBuiltIn(id)) continue;
+        if (!advanced && isAdvancedService(id, svc)) continue;
         out.push({
           id,
           ...svc,
-          builtin: Keys.isBuiltIn(id),
-          present: !!(await vault.get(id)) || Keys.isBuiltIn(id),
+          builtin: false,
+          present: !!(await vault.get(id)),
           userSet: !!(await vault.get(id)),
+          advanced: isAdvancedService(id, svc),
         });
       }
       return out;

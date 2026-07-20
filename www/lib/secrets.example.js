@@ -11,8 +11,12 @@
    ============================================================ */
 window.SECRETS = {
   // maps: 'AIza...',    // restricted to this app's certificate
-  // github: 'github_pat_...',  // Contents: Read — for Get update on a private repo
-  // googleAndroidClientId: '….apps.googleusercontent.com',  // Sign in with Google / Gmail
-  // Or set GitHub Actions secret GOOGLE_ANDROID_CLIENT_ID so Releases bake it in —
-  // then people who install Shelf only tap Sign in with Google (no client id).
+  // github: 'github_pat_...',  // Contents: Read — fallback if not signed in to GitHub
+  // googleAndroidClientId: '….apps.googleusercontent.com',  // Sign in with Google
+  // microsoftAndroidClientId: '……',  // Sign in with Microsoft (Entra public client)
+  // githubOAuthClientId: '……',       // Sign in with GitHub (OAuth App)
+  // githubOAuthClientSecret: '……',   // GitHub OAuth App secret (needed for token exchange)
+  // Or set GitHub Actions secrets so Releases bake them in:
+  //   GOOGLE_ANDROID_CLIENT_ID, MICROSOFT_ANDROID_CLIENT_ID,
+  //   GITHUB_OAUTH_CLIENT_ID, GITHUB_OAUTH_CLIENT_SECRET, SHELF_UPDATE_TOKEN
 };

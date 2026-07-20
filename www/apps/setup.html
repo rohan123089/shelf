@@ -3,25 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Set up</title>
+<title>Connect</title>
 <link rel="stylesheet" href="../lib/shell.css">
 <style>
-  .perm {
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 13px 15px;
-    margin-bottom: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
+  .sec { margin-top: 28px; }
+  .sec h2 {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .09em;
+    text-transform: uppercase; color: var(--muted); margin: 0 0 10px; font-weight: 600;
   }
-  .perm b { font-size: 14px; display: block; }
-  .perm .meta {
-    font-family: var(--mono); font-size: 10.5px;
-    color: var(--muted); margin-top: 3px;
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px 15px; margin-bottom: 8px;
   }
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .card b { font-size: 15px; display: block; }
+  .card .meta { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
   .state {
     font-family: var(--mono); font-size: 10px; letter-spacing: .08em;
     text-transform: uppercase; padding: 3px 7px; border-radius: 2px; white-space: nowrap;
@@ -29,12 +25,40 @@
   .state.ok { background: #123A33; color: #DCE5E0; }
   .state.bad { background: transparent; color: var(--tab); border: 1px solid var(--line); }
   .state.mid { background: var(--drape-in); color: var(--deep); }
-  .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+  .row { display: flex; gap: 7px; margin-top: 10px; flex-wrap: wrap; }
+  .row .btn { flex: 1 1 auto; }
+  .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
   .acts button {
     font-family: var(--mono); font-size: 10px; letter-spacing: .07em; text-transform: uppercase;
     background: none; border: 1px solid var(--line); border-radius: 2px;
     color: var(--tab); padding: 6px 9px; cursor: pointer;
   }
+  input[type=password], input[type=text] {
+    flex: 1; min-width: 0;
+    font-family: var(--mono); font-size: 13px;
+    padding: 10px 11px;
+    background: var(--drape);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: var(--ink);
+  }
+  input:focus-visible { outline: 2px solid var(--deep); outline-offset: 1px; }
+  .msg { font-family: var(--mono); font-size: 11px; margin-top: 8px; min-height: 1.2em; }
+  .msg.ok { color: var(--deep); }
+  .msg.bad { color: var(--tab); }
+  details.adv {
+    margin-top: 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--card);
+    padding: 12px 14px;
+  }
+  details.adv summary {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--muted); cursor: pointer;
+  }
+  details.adv .inner { margin-top: 12px; }
+  .help { font-size: 13px; color: var(--muted); line-height: 1.5; margin: 0 0 10px; }
 </style>
 </head>
 <body>
@@ -42,41 +66,66 @@
 <a class="back" href="../index.html">Shelf</a>
 
 <header class="mast">
-  <h1>Set up</h1>
+  <h1>Connect</h1>
 </header>
 
 <p class="note" style="margin-top:12px">
-  Phone permissions only — calendar and contacts come from what Android already syncs
-  (including Google). No Google login here. For Gmail, use <a href="accounts.html">Accounts</a>
-  and tap <strong>Sign in with Google</strong>.
+  Sign in for what you want, or skip. Phone permissions are separate from cloud accounts.
+  Calendar, contacts, and texts come from Android — not from Google or Microsoft login.
 </p>
-<p class="note">
-  Tap <strong>Ask for all</strong> first. If something stays denied, use <strong>Fix in settings</strong>.
-</p>
-<p class="note">
-  <strong>SMS greyed out / “restricted”?</strong> Shelf is installed from an APK, not Play Store.
-  On the App info page (same place Fix in settings opens), tap the <strong>⋮</strong> menu at the top →
-  <strong>Allow restricted settings</strong> → then Permissions → SMS → Allow.
-  Then come back here and tap Refresh.
-</p>
-<p class="note">
-  <strong>Calendar or Contacts missing from the list?</strong> Update Shelf to a newer build
-  (Get update). Older builds did not declare those permissions, so Android had nothing to show.
-</p>
-
-<div class="strip" style="border:0; padding:0; margin-top:16px; gap:8px">
-  <button class="btn" id="ask">Ask for all</button>
-  <button class="btn" id="refresh">Refresh</button>
-</div>
 <p class="note" id="note"></p>
 
-<label style="display:block; font-family:var(--mono); font-size:10px; letter-spacing:.09em;
-  text-transform:uppercase; color:var(--muted); margin:22px 0 8px">Permissions</label>
-<div id="list"></div>
+<section class="sec">
+  <h2>Phone</h2>
+  <div class="strip" style="border:0; padding:0; gap:8px; margin-bottom:10px">
+    <button class="btn" id="ask">Ask for all</button>
+    <button class="btn" id="refresh-perms">Refresh</button>
+  </div>
+  <div id="perms"></div>
+</section>
+
+<section class="sec">
+  <h2>Accounts</h2>
+  <p class="help">Tap Sign in or Skip. You can come back anytime.</p>
+  <div id="accounts"></div>
+  <div class="strip" style="border:0; padding:0; margin-top:10px">
+    <button class="btn" id="skip-accounts">Skip accounts for now</button>
+  </div>
+</section>
+
+<section class="sec">
+  <h2>Advanced · AI keys</h2>
+  <p class="help">
+    Optional. Gemini, Claude, and OpenAI need each person’s own API key —
+    signing into those websites with Google does not unlock them here.
+  </p>
+  <details class="adv" id="ai-box">
+    <summary>Show AI keys</summary>
+    <div class="inner" id="ai-keys"></div>
+  </details>
+  <div class="strip" style="border:0; padding:0; margin-top:10px">
+    <button class="btn" id="skip-ai">Skip AI keys</button>
+  </div>
+</section>
+
+<details class="adv" id="builder" style="margin-top:28px">
+  <summary>For the person who builds Shelf (once)</summary>
+  <div class="inner">
+    <p class="help">
+      Everyone else only taps Sign in. You paste OAuth client ids once (or bake them in Releases).
+    </p>
+    <div id="cid-box"></div>
+  </div>
+</details>
+
+<div class="strip" style="border:0; padding:0; margin:28px 0 40px">
+  <a class="btn" href="../index.html" id="done">Done</a>
+</div>
 
 <script src="../lib/guard.js"></script>
 <script src="../lib/store.js"></script>
 <script src="../lib/audit.js"></script>
+<script src="../lib/secrets.js"></script>
 <script src="../lib/services.js"></script>
 <script src="../lib/connections.js"></script>
 <script src="../lib/keys.js"></script>
@@ -96,40 +145,44 @@ const LABELS = {
   scan: { title: 'Barcode scan', hint: 'Camera for codes' },
 };
 
-const list = document.getElementById('list');
 const note = document.getElementById('note');
 const say = t => { note.textContent = t; };
 
 function ok(v) {
   return v === 'granted' || v === 'prompt' || v === 'limited';
 }
-
 function stateClass(v) {
   if (v === 'granted' || v === 'limited') return 'ok';
-  if (v === 'unavailable') return 'mid';
-  if (v === 'prompt') return 'mid';
+  if (v === 'unavailable' || v === 'prompt') return 'mid';
   return 'bad';
 }
+function msg(el, text, good) {
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'msg ' + (good ? 'ok' : 'bad');
+}
 
-function draw(results) {
+function drawPerms(results) {
   const order = Phone.PERM_ORDER || Object.keys(results);
-  list.innerHTML = order.map(k => {
+  document.getElementById('perms').innerHTML = order.map(k => {
     const v = results[k] || 'unknown';
     const L = LABELS[k] || { title: k, hint: '' };
     const fix = (!ok(v) && v !== 'unavailable')
       ? `<div class="acts"><button type="button" data-fix>Fix in settings</button></div>`
       : '';
-    return `<div class="perm">
-      <div>
-        <b>${L.title}</b>
-        <div class="meta">${L.hint}</div>
-        ${fix}
+    return `<div class="card">
+      <div class="card-head">
+        <div>
+          <b>${L.title}</b>
+          <div class="meta">${L.hint}</div>
+          ${fix}
+        </div>
+        <span class="state ${stateClass(v)}">${v}</span>
       </div>
-      <span class="state ${stateClass(v)}">${v}</span>
     </div>`;
   }).join('');
 
-  list.querySelectorAll('[data-fix]').forEach(btn => {
+  document.getElementById('perms').querySelectorAll('[data-fix]').forEach(btn => {
     btn.onclick = async () => {
       try {
         await Phone.openAppSettings();
@@ -141,14 +194,10 @@ function draw(results) {
   });
 }
 
-async function refresh() {
-  if (!window.Phone) {
-    say('Phone layer did not load.');
-    return;
-  }
-  if (!Phone.isNative) {
+async function refreshPerms() {
+  if (!window.Phone || !Phone.isNative) {
     say('Open Shelf on your phone to manage permissions.');
-    draw({
+    drawPerms({
       notifications: 'unavailable', calendar: 'unavailable', location: 'unavailable',
       camera: 'unavailable', contacts: 'unavailable', messages: 'unavailable',
       microphone: 'unavailable', scan: 'unavailable',
@@ -156,15 +205,209 @@ async function refresh() {
     return;
   }
   const r = await Phone.status();
-  draw(r);
-  const bad = Object.entries(r).filter(([, v]) => v && !ok(v) && v !== 'unavailable');
-  say(bad.length
-    ? bad.length + ' need attention. Tap Fix in settings, allow, then Refresh.'
-    : 'All set for phone permissions.');
+  drawPerms(r);
 }
 
-document.getElementById('refresh').onclick = refresh;
+async function renderAccounts() {
+  const rows = await Accounts.list();
+  const box = document.getElementById('accounts');
+  box.innerHTML = rows.map(a => {
+    const state = a.connected ? 'ok' : 'bad';
+    const label = a.connected
+      ? (a.profile && (a.profile.email || a.profile.name)) || 'Connected'
+      : 'Not signed in';
+    const ready = a.hasClientId
+      ? ''
+      : `<div class="meta">This build is not set up for ${a.label} yet. Open the builder section below once.</div>`;
+    return `<div class="card" data-acct="${a.id}">
+      <div class="card-head">
+        <div>
+          <b>${a.label}</b>
+          <div class="meta">${a.blurb}</div>
+          ${ready}
+        </div>
+        <span class="state ${state}">${label}</span>
+      </div>
+      <div class="row">
+        <button class="btn" data-connect="${a.id}" ${a.hasClientId || a.connected ? '' : 'disabled'}>
+          ${a.connected ? 'Sign in again' : a.signInLabel}
+        </button>
+        ${a.connected ? `<button class="btn" data-disconnect="${a.id}">Sign out</button>` : ''}
+      </div>
+      <div class="msg" id="acct-msg-${a.id}"></div>
+    </div>`;
+  }).join('');
 
+  box.querySelectorAll('[data-connect]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute('data-connect');
+      const m = document.getElementById('acct-msg-' + id);
+      msg(m, 'Opening…', true);
+      try {
+        const p = await Accounts.connect(id);
+        msg(m, 'Signed in' + (p && p.email ? ' as ' + p.email : '.') , true);
+        renderAccounts();
+        renderBuilder();
+      } catch (e) {
+        msg(m, e.message || String(e), false);
+      }
+    };
+  });
+  box.querySelectorAll('[data-disconnect]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute('data-disconnect');
+      try {
+        await Accounts.disconnect(id);
+        renderAccounts();
+      } catch (e) {
+        msg(document.getElementById('acct-msg-' + id), e.message || String(e), false);
+      }
+    };
+  });
+
+  const needsSetup = rows.some(a => !a.hasClientId && !a.connected);
+  document.getElementById('builder').open = needsSetup;
+}
+
+async function renderBuilder() {
+  const rows = await Accounts.list();
+  const cidBox = document.getElementById('cid-box');
+  cidBox.innerHTML = rows.map(a => `
+    <div class="card">
+      <b>${a.label}</b>
+      <div class="meta">Status: ${a.hasClientId ? 'client id on this phone (or baked in).' : 'no client id yet.'}
+        Bake secret: <code>${a.builderHint || ''}</code></div>
+      <div class="row">
+        <input type="password" id="cid-${a.id}" placeholder="OAuth client id"
+               autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="btn" data-save-cid="${a.id}">Save</button>
+      </div>
+      ${a.needsSecret ? `
+      <div class="row">
+        <input type="password" id="sec-${a.id}" placeholder="OAuth client secret (GitHub)"
+               autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="btn" data-save-sec="${a.id}">Save secret</button>
+      </div>` : ''}
+      <div class="msg" id="cid-msg-${a.id}"></div>
+    </div>
+  `).join('');
+
+  cidBox.querySelectorAll('[data-save-cid]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute('data-save-cid');
+      const m = document.getElementById('cid-msg-' + id);
+      try {
+        await Accounts.setClientId(id, document.getElementById('cid-' + id).value);
+        document.getElementById('cid-' + id).value = '';
+        msg(m, 'Saved. You can Sign in above.', true);
+        renderAccounts();
+        renderBuilder();
+      } catch (e) {
+        msg(m, e.message || String(e), false);
+      }
+    };
+  });
+  cidBox.querySelectorAll('[data-save-sec]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute('data-save-sec');
+      const m = document.getElementById('cid-msg-' + id);
+      try {
+        await Accounts.setClientSecret(id, document.getElementById('sec-' + id).value);
+        document.getElementById('sec-' + id).value = '';
+        msg(m, 'Secret saved.', true);
+      } catch (e) {
+        msg(m, e.message || String(e), false);
+      }
+    };
+  });
+}
+
+async function renderAiKeys() {
+  const services = await Keys.list({ advanced: true });
+  const ai = services.filter(s => s.advanced && ['gemini', 'openai', 'anthropic'].includes(s.id));
+  const box = document.getElementById('ai-keys');
+  if (!ai.length) {
+    box.innerHTML = '<p class="help">No AI services.</p>';
+    return;
+  }
+  box.innerHTML = ai.map(s => {
+    const state = s.userSet ? 'ok' : 'bad';
+    const openBtn = s.keyUrl
+      ? `<button class="btn" data-open-key="${s.id}">Open ${s.label} keys</button>`
+      : '';
+    return `<div class="card">
+      <div class="card-head">
+        <div>
+          <b>${s.label}</b>
+          <div class="meta">${s.help || ''}</div>
+        </div>
+        <span class="state ${state}">${s.userSet ? 'Saved' : 'Not set'}</span>
+      </div>
+      <div class="row">${openBtn}</div>
+      <div class="row">
+        <input type="password" id="ai-in-${s.id}" placeholder="${s.hint || 'Paste your key'}"
+               autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="btn" data-ai-save="${s.id}">${s.userSet ? 'Replace' : 'Save'}</button>
+      </div>
+      <div class="row">
+        <button class="btn" data-ai-test="${s.id}" ${s.present ? '' : 'disabled'}>Test</button>
+        <button class="btn" data-ai-drop="${s.id}" ${s.userSet ? '' : 'disabled'}>Remove</button>
+      </div>
+      <div class="msg" id="ai-msg-${s.id}"></div>
+    </div>`;
+  }).join('');
+
+  box.querySelectorAll('[data-open-key]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute('data-open-key');
+      const svc = (window.SERVICES || {})[id];
+      if (!svc || !svc.keyUrl) return;
+      try {
+        if (window.Phone && Phone.open) await Phone.open(svc.keyUrl);
+        else window.open(svc.keyUrl, '_blank');
+      } catch (e) {
+        msg(document.getElementById('ai-msg-' + id), e.message || String(e), false);
+      }
+    };
+  });
+  box.querySelectorAll('[data-ai-save]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute('data-ai-save');
+      const m = document.getElementById('ai-msg-' + id);
+      try {
+        await Keys.set(id, document.getElementById('ai-in-' + id).value);
+        msg(m, 'Saved. Try Test.', true);
+        renderAiKeys();
+      } catch (e) {
+        msg(m, e.message || String(e), false);
+      }
+    };
+  });
+  box.querySelectorAll('[data-ai-test]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute('data-ai-test');
+      const m = document.getElementById('ai-msg-' + id);
+      msg(m, 'Checking…', true);
+      btn.disabled = true;
+      try {
+        await Net.test(id);
+        msg(m, 'Works.', true);
+      } catch (e) {
+        msg(m, e.message || String(e), false);
+      }
+      btn.disabled = false;
+    };
+  });
+  box.querySelectorAll('[data-ai-drop]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute('data-ai-drop');
+      await Keys.clear(id);
+      renderAiKeys();
+    };
+  });
+}
+
+document.getElementById('refresh-perms').onclick = refreshPerms;
 document.getElementById('ask').onclick = async () => {
   const btn = document.getElementById('ask');
   btn.disabled = true;
@@ -176,11 +419,8 @@ document.getElementById('ask').onclick = async () => {
     }
     const r = await Phone.ask();
     await Store.ns('_shell').set('asked', true);
-    draw(r);
-    const bad = Object.entries(r).filter(([, v]) => v && !ok(v) && v !== 'unavailable');
-    say(bad.length
-      ? 'Some were denied. Tap Fix in settings for those, then Refresh.'
-      : 'All set for phone permissions.');
+    drawPerms(r);
+    say('Phone permissions updated.');
   } catch (e) {
     say(e.message || String(e));
   } finally {
@@ -188,7 +428,25 @@ document.getElementById('ask').onclick = async () => {
   }
 };
 
-refresh();
+document.getElementById('skip-accounts').onclick = async () => {
+  await Store.ns('_shell').set('connectSkippedAccounts', true);
+  say('Skipped accounts. You can sign in later from Connect.');
+};
+document.getElementById('skip-ai').onclick = async () => {
+  await Store.ns('_shell').set('connectSkippedAi', true);
+  say('Skipped AI keys.');
+  document.getElementById('ai-box').open = false;
+};
+document.getElementById('done').onclick = async () => {
+  const shell = Store.ns('_shell');
+  await shell.set('connectDone', true);
+  await shell.set('asked', true);
+};
+
+refreshPerms();
+renderAccounts();
+renderBuilder();
+renderAiKeys();
 </script>
 </body>
 </html>

@@ -63,14 +63,29 @@ day-to-day tools.
 3. Open it. It has `Store`, `Phone`, `Net`, and the same guard as everything else.
    Optional: **Add to home screen** puts an Android launcher shortcut for that tool.
 
-No sync. No GitHub. No wait. When you change the file, add it again (same name replaces).
+No sync wait for local edits. When you change the file on this computer, add it again
+(same name replaces). To keep a tool in a repo and refresh it on the phone: **Connect** →
+**Sign in with GitHub**, then **My files** → **Pick from GitHub**. Public repos work without
+sign-in; private ones need the GitHub sign-in (or a baked update token).
+
+### Live websites (Firebase, etc.)
+
+For an app that already lives on the web and needs its own cloud (Firebase Auth/Firestore)
+**and** phone powers (notifications, camera, …): **My files** → **Open live site**. Shelf
+embeds the real URL. Copy `www/vendor/shelf-bridge.js` into that project and call
+`Shelf.notify(…)` when embedded. Same URL still works in a normal browser.
+
+**AI prompts:** on the phone, **What tools can do** → **For an AI** → **Copy live-website
+prompt** (HTML file tools use a different button). Details:
+[`examples/HOSTED-SITES.md`](examples/HOSTED-SITES.md).
 
 ### Updating the shell (Get update)
 
 On the home screen, **Get update** downloads the newest `Shelf.apk` from GitHub Releases
 and opens the Android installer — no browser, no hunting for files.
 
-Because the repo is private, the phone needs read access to Releases:
+Because the repo is private, the phone needs read access to Releases. Prefer
+**Connect → Sign in with GitHub**. Or bake a read-only token:
 
 1. GitHub → Settings → Developer settings → Fine-grained personal access token  
 2. Access: only the `shelf` repo · Permissions: **Contents: Read**  
@@ -79,8 +94,6 @@ Because the repo is private, the phone needs read access to Releases:
 
 The next build bakes it in. After you install **that** build once (last manual APK),
 **Get update** works on its own.
-
-Or paste the same token under **Keys → GitHub** on the phone.
 
 Rebuild / sync only when you change the **shell** (`www/lib/`, shell screens). Then
 push to `main`, wait for Actions, tap **Get update**.
@@ -100,31 +113,27 @@ Moving data from an old browser version of a tool: open that tool inside Shelf o
 
 ---
 
-## API keys
+## Connect, keys, and APIs
 
-There's a **Keys** screen. Paste a key, press **Test**, done. It goes into the phone's encrypted store and never leaves the device. Every tool can then call that API — they ask for the service by name and the key gets attached for them, so a key is never sitting in any tool's code.
+**Connect** is the main screen: phone permissions, then **Sign in or Skip** for Google
+(Gmail), Microsoft (Outlook / school mail), and GitHub. Advanced · AI keys is optional —
+Gemini, Claude, and OpenAI still need each person’s own API key (Open AI Studio / Console);
+signing into those websites with Google does not unlock them here.
 
-To add a new API you can either edit `www/lib/services.js` on the computer, or — better — use the **Connections** screen. Add it from your phone, no rebuild. It shows up on the Keys screen straight away, and it's the only way to let the shell reach somewhere new.
+**Keys** is the quiet paste list (mostly Advanced). Prefer Connect for sign-in.
 
-That screen also has a **Describe it** mode: say what you want to reach in plain words, Claude drafts the connection, and you read it and tap to add. Nothing is saved and no new website is opened until you do.
+To add a new API you can either edit `www/lib/services.js` on the computer, or — better — use the **Connections** screen. Add it from your phone, no rebuild. It shows up on Keys when it needs a pasteable key.
 
 **Already in there, working, with no key at all:** OpenAlex, Europe PMC, Unpaywall, Semantic Scholar, ClinicalTrials.gov, RxNorm, openFDA, the NPI registry, Crossref and PubMed.
 
 **About Google Maps.** `Phone.directions('DuPage PADS')` opens the map app — free, no key, no billing. Only use the paid Maps services when a tool needs the *data* (coordinates, travel times) rather than a map on screen. And if you do build a Maps key into the shell, restrict it first: Google Cloud Console → Credentials → your key → Android apps → add `com.rohan.shelf` and your signing certificate's SHA-1.
 
-**One rule, and it matters.** You can build a key *into* the shell so nobody has to paste anything — but the app is just a file, and anyone you send it to can unzip it and read that key in about a minute. So build in only the keys that are free or locked down. **Never build in a key that bills you per request** — OpenAI, Claude, Gemini. Those, each person adds their own. The warning is written at the bottom of `services.js` too.
+**One rule, and it matters.** You can build a key *into* the shell so nobody has to paste anything — but the app is just a file, and anyone you send it to can unzip it and read that key in about a minute. So build in only the keys that are free or locked down. **Never build in a key that bills you per request** — OpenAI, Claude, Gemini. Those, each person adds their own under Connect → Advanced. The warning is written at the bottom of `services.js` too.
 
----
-
-## Set up and Accounts
-
-**Set up** is phone permissions — notifications, calendar, contacts, SMS, location, camera, mic. Calendar and contacts are whatever Android already syncs (including Google). If you denied something once, use **Fix in settings** on that screen.
-
-**Accounts** is **Sign in with Google** for cloud mail (Gmail). Same idea as other apps: pick your account, approve access. Tools call `Net.call('gmail', …)` and never see the token.
-
-You (the person who builds Shelf) set up Google Cloud **once**, then either paste the Android OAuth client id on Accounts, or add a GitHub Actions secret `GOOGLE_ANDROID_CLIENT_ID` so every Release bakes it in. People who only use the app just tap **Sign in with Google**.
-
-Do **not** use Accounts for calendar, contacts, or SMS — those stay under Set up.
+Builder (once): bake OAuth client ids via Actions secrets `GOOGLE_ANDROID_CLIENT_ID`,
+`MICROSOFT_ANDROID_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_ID` (+ `GITHUB_OAUTH_CLIENT_SECRET`
+for GitHub), or paste them under Connect → builder section. Do **not** use Connect sign-in
+for calendar, contacts, or SMS — those stay under phone permissions.
 
 ---
 

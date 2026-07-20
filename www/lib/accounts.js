@@ -1,13 +1,13 @@
 /* ============================================================
-   accounts.js — OAuth accounts (Google first).
+   accounts.js — OAuth accounts (Google, Microsoft, GitHub).
    Classic script. Exposes window.Accounts. Load after keys.js.
 
-   Cloud-only data (Gmail, later Drive) needs a sign-in. Phone-synced
-   data (calendar, contacts, SMS) does NOT go through here.
+   Cloud-only data (Gmail, Outlook, GitHub) needs a sign-in.
+   Phone-synced data (calendar, contacts, SMS) does NOT go through here.
 
    Tokens live in the same encrypted vault as Keys. Tools never see
    them — Net.call attaches a Bearer token when a service uses
-   auth: { in: 'oauth', provider: 'google' }.
+   auth: { in: 'oauth', provider: '…' }.
 
    Activity logs that an account was connected / a token was used —
    never the token value.
@@ -19,7 +19,8 @@
     google: {
       id: 'google',
       label: 'Google',
-      blurb: 'Gmail (and later other Google APIs). Your account, on this phone.',
+      blurb: 'Gmail on this phone. Calendar and contacts stay under phone permissions.',
+      signInLabel: 'Sign in with Google',
       scope: [
         'email',
         'profile',
@@ -29,12 +30,58 @@
       authorizationBaseUrl: 'https://accounts.google.com/o/oauth2/auth',
       accessTokenEndpoint: 'https://oauth2.googleapis.com/token',
       resourceUrl: 'https://www.googleapis.com/userinfo/v2/me',
+      logoutUrl: 'https://accounts.google.com/logout',
       redirectUrl: 'com.rohan.shelf:/',
+      additionalParameters: { access_type: 'offline', prompt: 'consent' },
+      secrets: ['googleAndroidClientId', 'googleOAuthClientId', 'googleWebClientId'],
+      builderHint: 'GOOGLE_ANDROID_CLIENT_ID',
+    },
+
+    microsoft: {
+      id: 'microsoft',
+      label: 'Microsoft',
+      blurb: 'Outlook and school mail (Microsoft 365). Personal and work/school accounts.',
+      signInLabel: 'Sign in with Microsoft',
+      scope: [
+        'openid',
+        'profile',
+        'email',
+        'offline_access',
+        'User.Read',
+        'Mail.Read',
+        'Mail.Send',
+      ].join(' '),
+      authorizationBaseUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
+      accessTokenEndpoint: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
+      resourceUrl: 'https://graph.microsoft.com/v1.0/me',
+      logoutUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/logout',
+      redirectUrl: 'com.rohan.shelf:/',
+      additionalParameters: {},
+      secrets: ['microsoftAndroidClientId', 'microsoftOAuthClientId'],
+      builderHint: 'MICROSOFT_ANDROID_CLIENT_ID',
+    },
+
+    github: {
+      id: 'github',
+      label: 'GitHub',
+      blurb: 'Private repos, Get update, and pulling HTML tools. Public repos work without this.',
+      signInLabel: 'Sign in with GitHub',
+      scope: 'read:user repo',
+      authorizationBaseUrl: 'https://github.com/login/oauth/authorize',
+      accessTokenEndpoint: 'https://github.com/login/oauth/access_token',
+      resourceUrl: 'https://api.github.com/user',
+      logoutUrl: null,
+      redirectUrl: 'com.rohan.shelf:/',
+      additionalParameters: {},
+      secrets: ['githubOAuthClientId'],
+      secretKey: 'githubOAuthClientSecret',
+      builderHint: 'GITHUB_OAUTH_CLIENT_ID',
     },
   };
 
   const vaultKey = id => 'account:' + id;
   const clientKey = id => 'oauth_client:' + id;
+  const clientSecretKey = id => 'oauth_secret:' + id;
 
   const cap = () => window.Capacitor;
   const plugin = n => (cap() && cap().Plugins && cap().Plugins[n]) || null;
@@ -57,14 +104,26 @@
     await Keys.clear(vaultKey(providerId));
   }
 
-  /** Android (or web) OAuth client id — SECRETS, or pasted under Accounts. */
+  /** Android (or web) OAuth client id — SECRETS, or pasted under Connect / Accounts. */
   async function clientId(providerId) {
     const own = await Keys.get(clientKey(providerId));
     if (own) return own;
+    const meta = PROVIDERS[providerId];
     const S = window.SECRETS || {};
-    if (providerId === 'google') {
-      return S.googleAndroidClientId || S.googleOAuthClientId || S.googleWebClientId || null;
+    if (meta && meta.secrets) {
+      for (const k of meta.secrets) {
+        if (S[k]) return S[k];
+      }
     }
+    return null;
+  }
+
+  async function clientSecret(providerId) {
+    const own = await Keys.get(clientSecretKey(providerId));
+    if (own) return own;
+    const meta = PROVIDERS[providerId];
+    const S = window.SECRETS || {};
+    if (meta && meta.secretKey && S[meta.secretKey]) return S[meta.secretKey];
     return null;
   }
 
@@ -72,6 +131,13 @@
     const v = String(value || '').trim();
     if (!v) throw new Error('That client id is empty.');
     await Keys.set(clientKey(providerId), v);
+    return true;
+  }
+
+  async function setClientSecret(providerId, value) {
+    const v = String(value || '').trim();
+    if (!v) throw new Error('That client secret is empty.');
+    await Keys.set(clientSecretKey(providerId), v);
     return true;
   }
 
@@ -85,11 +151,77 @@
     return Date.now() > (bundle.expires_at - 60_000);
   }
 
+  function profileFromResult(meta, result) {
+    const res = result.resource || result;
+    let email = result.email || (res && (res.email || res.mail || res.userPrincipalName)) || null;
+    let name = result.name || (res && (res.name || res.displayName || res.login)) || null;
+    if (meta.id === 'github' && res && res.login && !name) name = res.login;
+    return { email, name };
+  }
+
+  function notConnectedError(providerId) {
+    const label = (PROVIDERS[providerId] || {}).label || providerId;
+    const err = new Error(label + ' is not connected. Sign in under Connect.');
+    err.missingAccount = providerId;
+    return err;
+  }
+
+  function sessionExpiredError(providerId) {
+    const label = (PROVIDERS[providerId] || {}).label || providerId;
+    return new Error(label + ' session expired. Sign in again under Connect.');
+  }
+
+  async function refreshViaHttp(meta, appId, refreshToken, appSecret) {
+    let body =
+      'client_id=' + encodeURIComponent(appId) +
+      '&grant_type=refresh_token' +
+      '&refresh_token=' + encodeURIComponent(refreshToken);
+    if (appSecret) body += '&client_secret=' + encodeURIComponent(appSecret);
+    if (meta.scope) body += '&scope=' + encodeURIComponent(meta.scope);
+
+    const H = cap() && cap().Plugins && cap().Plugins.CapacitorHttp;
+    if (H) {
+      const res = await H.request({
+        url: meta.accessTokenEndpoint,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Accept: 'application/json',
+        },
+        data: body,
+      });
+      if (res.status >= 400) return null;
+      return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+    }
+    const f = (window.Guard && Guard.rawFetch) || fetch;
+    const httpRes = await f(meta.accessTokenEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+      },
+      body,
+    });
+    if (!httpRes.ok) return null;
+    return httpRes.json();
+  }
+
   const Accounts = {
-    providers: () => Object.values(PROVIDERS).map(p => ({ id: p.id, label: p.label, blurb: p.blurb })),
+    providers: () => Object.values(PROVIDERS).map(p => ({
+      id: p.id,
+      label: p.label,
+      blurb: p.blurb,
+      signInLabel: p.signInLabel,
+      builderHint: p.builderHint,
+      needsSecret: !!p.secretKey,
+    })),
+
+    meta: id => PROVIDERS[id] || null,
 
     clientId,
+    clientSecret,
     setClientId,
+    setClientSecret,
     clearClientId,
 
     async has(providerId) {
@@ -104,7 +236,7 @@
     },
 
     /**
-     * Start Google (or other) sign-in. Needs a client id in SECRETS or pasted here.
+     * Start provider sign-in. Needs a client id in SECRETS or pasted on Connect.
      */
     async connect(providerId) {
       const meta = PROVIDERS[providerId];
@@ -113,9 +245,9 @@
       const appId = await clientId(providerId);
       if (!appId) {
         throw new Error(
-          'This copy of Shelf is not set up for Google yet. ' +
-          'The person who builds Shelf does that once under Accounts → ' +
-          '“For the person who builds Shelf”. After that, Sign in with Google works like other apps.'
+          'This copy of Shelf is not set up for ' + meta.label + ' yet. ' +
+          'The person who builds Shelf does that once under Connect → builder section. ' +
+          'After that, ' + meta.signInLabel + ' works like other apps.'
         );
       }
 
@@ -124,35 +256,38 @@
         throw new Error('OAuth plugin missing. Update Shelf, then try again.');
       }
 
-      const result = await OAuth.authenticate({
+      const appSecret = await clientSecret(providerId);
+      const android = {
+        appId,
+        responseType: 'code',
+        redirectUrl: meta.redirectUrl,
+      };
+      if (appSecret) android.appSecret = appSecret;
+
+      const authOpts = {
         authorizationBaseUrl: meta.authorizationBaseUrl,
         accessTokenEndpoint: meta.accessTokenEndpoint,
         scope: meta.scope,
-        resourceUrl: meta.resourceUrl,
         pkceEnabled: true,
         logsEnabled: false,
-        additionalParameters: {
-          access_type: 'offline',
-          prompt: 'consent',
-        },
-        android: {
-          appId,
-          responseType: 'code',
-          redirectUrl: meta.redirectUrl,
-        },
+        additionalParameters: meta.additionalParameters || {},
+        android,
         web: {
           appId,
           responseType: 'token',
           redirectUrl: location.origin + '/',
           windowOptions: 'height=600,width=480',
         },
-      });
+      };
+      if (meta.resourceUrl) authOpts.resourceUrl = meta.resourceUrl;
+      if (appSecret) authOpts.appSecret = appSecret;
+
+      const result = await OAuth.authenticate(authOpts);
 
       const access = result.access_token || result.accessToken;
       const refresh = result.refresh_token || result.refreshToken;
       const expiresIn = result.expires_in || result.expiresIn;
-      const email = (result.email) || (result.resource && result.resource.email) || null;
-      const name = (result.name) || (result.resource && result.resource.name) || null;
+      const who = profileFromResult(meta, result);
 
       if (!access) throw new Error('Sign-in did not return an access token.');
 
@@ -160,27 +295,28 @@
         access_token: access,
         refresh_token: refresh || null,
         expires_at: expiresIn ? Date.now() + (Number(expiresIn) * 1000) : null,
-        email,
-        name,
+        email: who.email,
+        name: who.name,
         connected_at: Date.now(),
       };
       await writeBundle(providerId, bundle);
       Audit.write({
         kind: 'account', action: 'connected', target: providerId, dir: 'local',
-        note: email || undefined,
+        note: who.email || who.name || undefined,
       });
       return Accounts.profile(providerId);
     },
 
     async disconnect(providerId) {
+      const meta = PROVIDERS[providerId];
       const OAuth = oauthPlugin();
       try {
-        if (OAuth && OAuth.logout) {
+        if (OAuth && OAuth.logout && meta && meta.logoutUrl) {
           const appId = await clientId(providerId);
           if (appId) {
             await OAuth.logout({
-              logoutUrl: 'https://accounts.google.com/logout',
-              android: { appId, responseType: 'code', redirectUrl: PROVIDERS[providerId].redirectUrl },
+              logoutUrl: meta.logoutUrl,
+              android: { appId, responseType: 'code', redirectUrl: meta.redirectUrl },
             });
           }
         }
@@ -194,71 +330,43 @@
      * Net does.
      */
     async accessToken(providerId) {
+      const meta = PROVIDERS[providerId];
       let bundle = await readBundle(providerId);
-      if (!bundle || !bundle.access_token) {
-        const err = new Error(
-          (PROVIDERS[providerId] || {}).label || providerId +
-          ' is not connected. Connect it under Accounts.'
-        );
-        err.missingAccount = providerId;
-        throw err;
-      }
+      if (!bundle || !bundle.access_token) throw notConnectedError(providerId);
 
       if (expired(bundle)) {
         const appId = await clientId(providerId);
-        if (!appId) throw new Error('Missing OAuth client id. Fix it under Accounts.');
+        if (!appId) throw new Error('Missing OAuth client id. Fix it under Connect.');
         if (!bundle.refresh_token) {
           await clearBundle(providerId);
-          throw new Error('Google session expired. Connect again under Accounts.');
+          throw sessionExpiredError(providerId);
         }
 
-        let tok;
+        let tok = null;
         const OAuth = oauthPlugin();
+        const appSecret = await clientSecret(providerId);
         if (OAuth && OAuth.refreshToken) {
           try {
-            tok = await OAuth.refreshToken({
+            const refreshOpts = {
               appId,
-              accessTokenEndpoint: PROVIDERS[providerId].accessTokenEndpoint,
+              accessTokenEndpoint: meta.accessTokenEndpoint,
               refreshToken: bundle.refresh_token,
-              scope: PROVIDERS[providerId].scope,
-            });
+              scope: meta.scope,
+            };
+            if (appSecret) refreshOpts.appSecret = appSecret;
+            tok = await OAuth.refreshToken(refreshOpts);
           } catch (_) {
             tok = null;
           }
         }
 
         if (!tok || !(tok.access_token || tok.accessToken)) {
-          const body =
-            'client_id=' + encodeURIComponent(appId) +
-            '&grant_type=refresh_token' +
-            '&refresh_token=' + encodeURIComponent(bundle.refresh_token);
+          tok = await refreshViaHttp(meta, appId, bundle.refresh_token, appSecret);
+        }
 
-          const H = cap() && cap().Plugins && cap().Plugins.CapacitorHttp;
-          if (H) {
-            const res = await H.request({
-              url: 'https://oauth2.googleapis.com/token',
-              method: 'POST',
-              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-              data: body,
-            });
-            if (res.status >= 400) {
-              await clearBundle(providerId);
-              throw new Error('Google session expired. Connect again under Accounts.');
-            }
-            tok = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
-          } else {
-            const f = (window.Guard && Guard.rawFetch) || fetch;
-            const httpRes = await f('https://oauth2.googleapis.com/token', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-              body,
-            });
-            tok = await httpRes.json();
-            if (!httpRes.ok) {
-              await clearBundle(providerId);
-              throw new Error('Google session expired. Connect again under Accounts.');
-            }
-          }
+        if (!tok || !(tok.access_token || tok.accessToken)) {
+          await clearBundle(providerId);
+          throw sessionExpiredError(providerId);
         }
 
         const access = tok.access_token || tok.accessToken;
@@ -293,6 +401,9 @@
           id: p.id,
           label: p.label,
           blurb: p.blurb,
+          signInLabel: p.signInLabel,
+          builderHint: p.builderHint,
+          needsSecret: !!p.secretKey,
           connected,
           profile,
           hasClientId: !!cid,

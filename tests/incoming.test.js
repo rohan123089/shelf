@@ -66,4 +66,24 @@ describe('Incoming', () => {
     const pending = await w.Store.ns('_shell').get('pendingIncoming', null);
     assert.equal(pending.text, 'pick me');
   });
+
+  it('parseHttpUrl accepts https only', () => {
+    const w = win();
+    const src = w.Incoming.parseHttpUrl('https://example.com/tools/foo.html');
+    assert.equal(src.kind, 'http');
+    assert.equal(src.host, 'example.com');
+    assert.throws(() => w.Incoming.parseHttpUrl('http://example.com/x.html'));
+  });
+
+  it('addHostedSite stores a live site entry', async () => {
+    const w = win();
+    const r = await w.Incoming.addHostedSite('https://ask-a-question-56c20.web.app/', {
+      name: 'Monthly Question',
+    });
+    assert.equal(r.name, 'Monthly Question');
+    assert.equal(r.origin, 'https://ask-a-question-56c20.web.app');
+    const files = await w.Store.ns('_apps').get('files', []);
+    assert.equal(files[0].type, 'hosted');
+    assert.equal(files[0].url, 'https://ask-a-question-56c20.web.app/');
+  });
 });

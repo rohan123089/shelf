@@ -30,7 +30,7 @@
 
   .help { font-family: var(--mono); font-size: 10.5px; color: var(--muted); margin: 7px 0 12px; letter-spacing: .03em; }
 
-  .row { display: flex; gap: 7px; }
+  .row { display: flex; gap: 7px; flex-wrap: wrap; }
   input[type=password], input[type=text] {
     flex: 1; min-width: 0;
     font-family: var(--mono); font-size: 13px;
@@ -67,7 +67,17 @@
   <span class="date" id="vault"></span>
 </header>
 
+<p class="note" style="margin-top:12px">
+  Prefer <a href="setup.html">Connect</a> for Sign in (Google, Microsoft, GitHub).
+  This screen is for pasteable API keys. Most research APIs need no key.
+</p>
+
+<div class="strip" style="border:0; padding:0; margin-top:12px">
+  <button class="btn" id="toggle-adv" type="button">Show advanced</button>
+</div>
+
 <div id="list" style="margin-top:22px"></div>
+<p class="note" id="empty" hidden></p>
 
 <p class="warn">
   <b>Keys stay on this phone.</b> They go into Android's encrypted store — not into the app's
@@ -78,22 +88,41 @@
 <script src="../lib/guard.js"></script>
 <script src="../lib/store.js"></script>
 <script src="../lib/audit.js"></script>
+<script src="../lib/secrets.js"></script>
 <script src="../lib/services.js"></script>
 <script src="../lib/connections.js"></script>
 <script src="../lib/keys.js"></script>
 <script src="../lib/accounts.js"></script>
 <script src="../lib/net.js"></script>
+<script src="../lib/phone.js"></script>
 <script>
 const list = document.getElementById('list');
+const empty = document.getElementById('empty');
+let advanced = false;
 
 document.getElementById('vault').textContent = Keys.secure ? 'Encrypted' : 'Browser — not secure';
 
 function render(services) {
+  if (!services.length) {
+    list.innerHTML = '';
+    empty.hidden = false;
+    empty.textContent = advanced
+      ? 'Nothing here. Sign-in services live under Connect.'
+      : 'No everyday keys to paste. Sign in under Connect, or tap Show advanced for AI keys.';
+    return;
+  }
+  empty.hidden = true;
   list.innerHTML = services.map(s => {
-    const state = s.builtin ? 'fixed' : (s.userSet ? 'on' : 'off');
-    const label = s.builtin ? 'Built in' : (s.userSet ? 'Saved' : 'Not set');
+    const state = s.userSet ? 'on' : 'off';
+    const label = s.userSet ? 'Saved' : 'Not set';
+    const openBtn = s.keyUrl
+      ? `<div class="row" style="margin-bottom:7px">
+           <button class="btn" data-open="${s.id}">Open key page</button>
+         </div>`
+      : '';
 
-    const controls = s.builtin ? '' : `
+    const controls = `
+      ${openBtn}
       <div class="row">
         <input type="password" id="in-${s.id}" placeholder="${s.hint || 'Paste your key'}"
                autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -116,7 +145,10 @@ function render(services) {
   }).join('');
 }
 
-async function draw() { render(await Keys.list()); }
+async function draw() {
+  render(await Keys.list({ advanced }));
+  document.getElementById('toggle-adv').textContent = advanced ? 'Hide advanced' : 'Show advanced';
+}
 draw();
 
 function say(id, text, ok = true) {
@@ -124,11 +156,30 @@ function say(id, text, ok = true) {
   if (el) { el.textContent = text; el.className = 'msg ' + (ok ? 'ok' : 'bad'); }
 }
 
+document.getElementById('toggle-adv').onclick = () => {
+  advanced = !advanced;
+  draw();
+};
+
 list.addEventListener('click', async (e) => {
   const btn = e.target.closest('button');
   if (!btn) return;
 
   const save = btn.dataset.save, test = btn.dataset.test, drop = btn.dataset.drop;
+  const open = btn.dataset.open;
+
+  if (open) {
+    const svc = (window.SERVICES || {})[open];
+    if (svc && svc.keyUrl) {
+      try {
+        if (window.Phone && Phone.open) await Phone.open(svc.keyUrl);
+        else window.open(svc.keyUrl, '_blank');
+      } catch (err) {
+        say(open, err.message || String(err), false);
+      }
+    }
+    return;
+  }
 
   if (save) {
     const input = document.getElementById('in-' + save);

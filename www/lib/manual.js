@@ -1,9 +1,10 @@
 /* ============================================================
-   manual.js — what a tool can reach. Exposes window.MANUAL.
+   manual.js — what a tool can reach. Exposes window.MANUAL and window.SHELF_AI.
 
-   Single source of truth. The plain-words tab, the AI brief, and
-   the cheat sheet all render from this array. If it isn't here,
-   it doesn't exist — add the entry in the same commit as the code.
+   Single source of truth. The plain-words tab, the AI brief, the cheat sheet,
+   and the copy-pastable HTML-tool / live-website prompts all render from here.
+   If a capability isn't in MANUAL, it doesn't exist — add the entry in the same
+   commit as the code.
    ============================================================ */
 (function () {
   'use strict';
@@ -428,7 +429,7 @@
       plain: 'Downloads the newest Shelf install file from GitHub and opens the phone installer. Used by Get update on the home screen — not something tools call.',
       call: 'await Phone.updateShell()',
       returns: '{ upToDate, version }',
-      needs: 'the installed app; for a private repo, a GitHub read token (baked in or in Keys)',
+      needs: 'the installed app; for a private repo, Sign in with GitHub under Connect (or a baked update token)',
     },
 
     /* ---------- APIs ---------- */
@@ -439,7 +440,7 @@
       plain: 'Ask for a service by name. Shelf attaches the key or OAuth token for you. Your tool never sees either.',
       call: "await Net.call('pubmed', '/esearch.fcgi', { params: { db: 'pubmed', term: 'ayahuasca', retmode: 'json' } })",
       returns: 'the parsed response',
-      needs: 'the service listed under Connections (or shipped in services.js); a key in Keys, or Google under Accounts for gmail',
+      needs: 'the service in services.js or Connections; a key under Connect → Advanced / Keys, or a signed-in account for gmail/outlook/github',
       try: async () => {
         const r = await Net.call('pubmed', '/esearch.fcgi', {
           params: { db: 'pubmed', term: 'ayahuasca', retmode: 'json' },
@@ -451,10 +452,73 @@
       id: 'gmail',
       group: 'APIs',
       title: 'Call Gmail',
-      plain: 'List or send mail through Gmail after connecting Google under Accounts. Same Net.call door — token attached for you.',
+      plain: 'List or send mail through Gmail after Connect → Sign in with Google. Same Net.call door — token attached for you.',
       call: "await Net.call('gmail', '/users/me/messages', { params: { maxResults: 10 } })",
       returns: 'the parsed Gmail API response',
-      needs: 'Google connected under Accounts',
+      needs: 'Google signed in under Connect',
+    },
+    {
+      id: 'outlook',
+      group: 'APIs',
+      title: 'Call Outlook',
+      plain: 'Mail through Microsoft Graph after Connect → Sign in with Microsoft (personal or school).',
+      call: "await Net.call('outlook', '/me/messages', { params: { $top: 10 } })",
+      returns: 'the parsed Graph API response',
+      needs: 'Microsoft signed in under Connect',
+    },
+    {
+      id: 'github',
+      group: 'APIs',
+      title: 'Call GitHub',
+      plain: 'Read repos and files. Public works with no sign-in; private needs Connect → Sign in with GitHub. My files → Pick from GitHub uses the same door.',
+      call: "await Net.call('github', '/repos/owner/name/contents/path/file.html', { params: { ref: 'main' } })",
+      returns: 'the parsed GitHub API response (file bodies are base64 in content)',
+      needs: 'optional: Sign in with GitHub under Connect for private repos',
+    },
+    {
+      id: 'pullGithub',
+      group: 'APIs',
+      title: 'Pull a tool from GitHub',
+      plain: 'Download one HTML file from a repo and save it under My files. Prefer My files → Pick from GitHub after signing in.',
+      call: "await Incoming.pullGithub({ repo: 'owner/name', path: 'tool.html', ref: 'main' })",
+      returns: '{ id, name, updated, jobsArmed, source }',
+      needs: 'github service; Sign in with GitHub for private repos',
+    },
+    {
+      id: 'pullHttp',
+      group: 'APIs',
+      title: 'Pull a hosted HTML page',
+      plain: 'Download an https HTML page into My files so it runs with Store, Phone, and Net. Prefer My files → Add from link. Single-file tools work best. Remembers the URL for Pull update.',
+      call: "await Incoming.pullHttp('https://example.com/tools/foo.html')",
+      returns: '{ id, name, updated, jobsArmed, source }',
+      needs: 'https URL; on a laptop browser CORS may block — test on the phone',
+    },
+    {
+      id: 'addHostedSite',
+      group: 'APIs',
+      title: 'Open a live hosted site in Shelf',
+      plain: 'Register a Firebase (or other) https app to open inside Shelf. The site keeps Firebase/CDN; phone powers go through vendor/shelf-bridge.js (Shelf.notify, Shelf.store, Shelf.net). Browser users hit the same URL without Shelf.',
+      call: "await Incoming.addHostedSite('https://your-app.web.app', { name: 'Monthly Question' })",
+      returns: '{ id, name, url, origin, updated }',
+      needs: 'https URL; site must include shelf-bridge.js for Phone/Store/Net',
+    },
+    {
+      id: 'pullSource',
+      group: 'APIs',
+      title: 'Pull from GitHub or a link',
+      plain: 'Same as pullGithub or pullHttp depending on the source. Used by My files → Pull update.',
+      call: "await Incoming.pullSource('https://example.com/tool.html')",
+      returns: '{ id, name, updated, jobsArmed, source }',
+      needs: '',
+    },
+    {
+      id: 'shelf-bridge',
+      group: 'APIs',
+      title: 'Call Shelf from a live website',
+      plain: 'Inside a live site opened in Shelf, the page loads vendor/shelf-bridge.js and uses window.Shelf. Outside Shelf the same page runs normally (Firebase sync, etc.).',
+      call: "const info = await Shelf.ready();\nif (info.embedded) await Shelf.notify('Hi', 'From the hosted app');",
+      returns: 'Promise results from Phone / Store / Net / Accounts',
+      needs: 'site opened via My files → Open live site; shelf-bridge.js on the site',
     },
 
     /* ---------- Keys ---------- */
@@ -462,13 +526,13 @@
       id: 'has',
       group: 'Keys',
       title: 'Check if a key is there',
-      plain: 'Ask whether a service already has a key. You can check — you cannot read the key itself.',
+      plain: 'Ask whether a service already has a key. You can check — you cannot read the key itself. AI keys live under Connect → Advanced.',
       call: "await Keys.has('openai')",
       returns: 'true or false',
       needs: '',
       try: async () => {
         const ok = await Keys.has('openai');
-        return ok ? 'OpenAI has a key.' : 'No OpenAI key yet. Add one in Keys.';
+        return ok ? 'OpenAI has a key.' : 'No OpenAI key yet. Add one under Connect → Advanced.';
       },
     },
 
@@ -476,25 +540,25 @@
     {
       id: 'account-has',
       group: 'Accounts',
-      title: 'Check if Google is connected',
-      plain: 'True when this phone has a Google account linked for cloud APIs like Gmail. Calendar and SMS do not use this.',
+      title: 'Check if an account is connected',
+      plain: 'True when this phone has signed in (google, microsoft, or github). Calendar and SMS do not use this.',
       call: "await Accounts.has('google')",
       returns: 'true or false',
       needs: '',
       try: async () => {
         if (!window.Accounts) return 'Accounts not loaded.';
         const ok = await Accounts.has('google');
-        return ok ? 'Google is connected.' : 'Google not connected. Open Accounts.';
+        return ok ? 'Google is connected.' : 'Google not connected. Open Connect.';
       },
     },
     {
       id: 'account-connect',
       group: 'Accounts',
-      title: 'Connect Google',
-      plain: 'Starts Google sign-in on the phone. Used by the Accounts screen — tools normally just Net.call gmail after the user connects.',
+      title: 'Sign in (Connect screen)',
+      plain: 'Starts Google, Microsoft, or GitHub sign-in on the phone. Used by Connect — tools normally just Net.call after the user signs in.',
       call: "await Accounts.connect('google')",
       returns: '{ email, name, connectedAt }',
-      needs: 'OAuth client id (secrets.js or pasted on Accounts); installed app',
+      needs: 'OAuth client id (secrets.js or Connect builder); installed app',
     },
 
     /* ---------- Limits ---------- */
@@ -628,4 +692,151 @@
       needs: '',
     },
   ];
+
+  /** Copy-pastable AI prompts. Keep in sync with www/AGENTS.md "prompts to paste". */
+  function capabilityAppendix(forLive) {
+    const lines = ['', 'CAPABILITIES (from lib/manual.js — if missing here, it does not exist)', ''];
+    const groups = ['Data', 'Phone', 'APIs', 'Keys', 'Accounts', 'Jobs', 'Limits'];
+    const by = {};
+    for (const g of groups) by[g] = [];
+    for (const e of window.MANUAL || []) (by[e.group] || (by[e.group] = [])).push(e);
+    for (const g of groups) {
+      if (!by[g] || !by[g].length) continue;
+      lines.push('## ' + g);
+      for (const e of by[g]) {
+        lines.push('');
+        lines.push(e.title);
+        lines.push(e.plain);
+        let call = e.call;
+        if (forLive) {
+          call = call
+            .replace(/\bPhone\./g, 'Shelf.')
+            .replace(/\bJobs\.arm\b/g, 'Shelf.jobsArm')
+            .replace(/\bJobs\.cancel\b/g, 'Shelf.jobsCancel')
+            .replace(/\bJobs\.list\b/g, 'Shelf.jobsList')
+            .replace(/\bJobs\.run\b/g, 'Shelf.jobsRun')
+            .replace(/\bNet\.call\b/g, 'Shelf.net')
+            .replace(/\bStore\.ns\(/g, 'Shelf.store(')
+            .replace(/\bAccounts\.has\b/g, 'Shelf.accountsHas')
+            .replace(/\bAccounts\.connect\b/g, 'Shelf.accountsConnect')
+            .replace(/\bAccounts\.disconnect\b/g, 'Shelf.accountsDisconnect')
+            .replace(/\bAccounts\.profile\b/g, 'Shelf.accountsProfile');
+        }
+        lines.push(call);
+        if (e.returns) lines.push('Returns: ' + e.returns);
+        if (e.needs) lines.push('Needs: ' + e.needs);
+      }
+      lines.push('');
+    }
+    return lines.join('\n');
+  }
+
+  window.SHELF_AI = {
+    htmlTool() {
+      return [
+        'This is Shelf: a Capacitor Android shell that lends phone powers to small HTML tools.',
+        'Read www/AGENTS.md and follow it exactly. Capabilities are listed in www/lib/manual.js — if it is not there, it does not exist.',
+        '',
+        'KIND: HTML FILE TOOL (My files → Add a tool / Pick from GitHub / Add from link).',
+        'I will load one self-contained .html file on the phone. Do NOT add it to SHELL_SCREENS or www/apps/.',
+        '',
+        'RULES',
+        '1. Classic scripts only — no modules, no npm, no CDN, no framework.',
+        '2. Every path relative; never start with "/".',
+        '3. For a loaded tool, do NOT re-load store.js / phone.js / net.js / jobs.js — the runner injects Store, Phone, Net, Keys, Accounts, Audit, Jobs, Incoming, SERVICES, Connections, guard, and shell.css.',
+        '4. One Store namespace: const db = Store.ns(\'<name>\'); call db.report() when useful.',
+        '5. Never fetch() / XMLHttpRequest / WebSocket an outside host — only Net.call(service, path, opts). Guard blocks or hangs direct calls by design — that is NOT a Capacitor/CORS/Android bug; do not edit native config.',
+        '6. Never put an API key or OAuth token in the code. Name a service; Net attaches it. Cloud mail/GitHub: Connect → Google / Microsoft / GitHub. AI keys: Connect → Advanced.',
+        '7. Phone.* is safe in a browser (warns / null). Gate phone-only UI on Phone.isNative.',
+        '8. Background work: Jobs.arm(...) or <script type="application/shelf-job"> JSON in the HTML. Do not keep a WebView alive with setInterval / service workers.',
+        '9. Share-into-Shelf: optional <script type="application/shelf-share">. Update source: <script type="application/shelf-source">.',
+        '10. Calendar / contacts / SMS are phone permissions — not OAuth. OAuth is only for cloud APIs via Accounts.',
+        '',
+        'DOORS',
+        '- Internet: Net.call("<service>", path, opts) — host must be in lib/services.js or Connections.',
+        '- Phone: Phone.notify, remind, alarm, where, photo, scan, speak, listen, share, contacts, messages, addEvent, …',
+        '- Data: Store.ns("<name>")',
+        '- Jobs: Jobs.arm / cancel / list / run, or application/shelf-job in the file',
+        '- Unknown host: STOP — user adds it on Connections. Tool must not call it directly.',
+        '',
+        'Build one self-contained HTML tool that does: <what I want>.',
+        'Use shell.css classes when you can. Link ../lib/shell.css only if this file is opened outside My files.',
+        capabilityAppendix(false),
+      ].join('\n');
+    },
+
+    liveWebsite() {
+      return [
+        'This website must work TWO ways: (1) normal browser with its own cloud (Firebase Auth/Firestore/CDN is fine),',
+        '(2) inside Shelf via My files → Open live site, with phone powers (notifications, etc.).',
+        '',
+        'KIND: LIVE HOSTED WEBPAGE — NOT a Shelf HTML file tool.',
+        'Do NOT follow the HTML-file rules that ban CDN / Firebase SDK / fetch to your own backend.',
+        'Those rules apply only to My files .html tools. This is a real website opened in a cross-origin iframe.',
+        '',
+        'BRIDGE (required for phone powers)',
+        '1. Copy Shelf repo file www/vendor/shelf-bridge.js into this project so it is served at /shelf-bridge.js.',
+        '2. In the main HTML, BEFORE app scripts: <script src="/shelf-bridge.js"></script>',
+        '3. Always feature-detect:',
+        '   const info = await Shelf.ready();',
+        '   if (info.embedded) { /* use Shelf.* */ } else { /* browser-only path */ }',
+        '4. Never assume window.Phone / Store / Net exist — they are NOT injected into a live site. Only window.Shelf exists when the bridge script is loaded.',
+        '',
+        'NOTIFICATIONS (priority)',
+        '   if ((await Shelf.ready()).embedded) await Shelf.notify(title, body);',
+        'Scheduled: await Shelf.remind(title, when, opts);',
+        'Background: await Shelf.jobsArm({ id, when, repeat, steps: [{ do: "notify", title, body }] });',
+        'Add a "Test Shelf notification" control visible only when embedded.',
+        'In a normal browser, skip native notify (in-app banner is fine).',
+        '',
+        'DATA SPLIT',
+        '- Shared / multi-user data → keep Firebase (or your cloud). Do not move class sync into Shelf Store.',
+        '- Phone-local prefs / reminders → Shelf.store(\'ns\') or Jobs when embedded.',
+        '- Store.update() cannot cross the bridge (no functions) — use get/set.',
+        '',
+        'SHELF API (when embedded)',
+        '- Shelf.notify / remind / cancelReminder / reminders / alarm',
+        '- Shelf.photo / scan / listen / speak / share / shareFile / tap',
+        '- Shelf.copy / paste / where / online / device / keepAwake / allowSleep',
+        '- Shelf.open / dial / text / contacts / messages / addEvent / listEvents',
+        '- Shelf.saveFile / pickFile / directions / showOnMap',
+        '- Shelf.store(ns) → get, set, del, keys, all, report, send',
+        '- Shelf.net(service, path, opts) — same as Net.call; needs Connections/services on the phone',
+        '- Shelf.accountsHas / accountsConnect / accountsDisconnect / accountsProfile',
+        '- Shelf.jobsArm / jobsCancel / jobsList / jobsRun',
+        '- Shelf.call(\'Phone.scan\', []) for any bridged op if a helper is missing',
+        '',
+        'NOT AVAILABLE on live sites (HTML-file-only)',
+        '- application/shelf-job / shelf-share / shelf-source blocks (those are for My files HTML)',
+        '- Guard blocking your Firebase CDN (your page is cross-origin; your own network is yours)',
+        '- Expecting injected Phone/Store globals',
+        '',
+        'HOW THE USER OPENS IT',
+        'Shelf → My files → Open live site → paste this https URL → Open.',
+        'Notifications need Shelf → Connect → Notifications allowed.',
+        'Do NOT register Shelf as a Firebase Android app just for notify — bridge local notifications are enough.',
+        '',
+        'Implement: <what I want>, with notifications when embedded.',
+        'Deploy notes + a short phone test checklist.',
+        capabilityAppendix(true),
+      ].join('\n');
+    },
+
+    fixHang() {
+      return [
+        'This is a Shelf HTML FILE tool (My files), not a live website.',
+        'Read www/AGENTS.md if you have it.',
+        '',
+        'RULE: never reach the internet with fetch()/XHR/WebSocket. Only Net.call().',
+        'If fetch hangs forever or says Blocked — that is Guard working, not a Capacitor/CORS/Android bug.',
+        'Do NOT edit capacitor.config.json, AndroidManifest, CSP, or network_security_config.',
+        'Fix the HTML: replace external fetch with Net.call(service, path, opts).',
+        'Globals Store, Phone, Net, Keys, Accounts, Jobs are already injected — do not re-load them.',
+        'Never put keys/tokens in code. Unknown host → user adds Connections; do not call it directly.',
+        '',
+        'Rewrite my tool to follow this. Change nothing outside the HTML file.',
+        capabilityAppendix(false),
+      ].join('\n');
+    },
+  };
 })();

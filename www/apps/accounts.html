@@ -21,15 +21,9 @@
   }
   .state.on { background: #123A33; color: #DCE5E0; }
   .state.off { background: transparent; color: var(--muted); border: 1px solid var(--line); }
-
   .help { font-size: 13px; color: var(--muted); margin: 8px 0 12px; line-height: 1.5; }
-  .steps {
-    font-size: 13px; line-height: 1.55; color: var(--ink);
-    margin: 14px 0 0; padding-left: 1.2em;
-  }
-  .steps li { margin: 6px 0; }
   .row { display: flex; gap: 7px; margin-top: 8px; flex-wrap: wrap; }
-  input[type=text], input[type=password] {
+  input[type=password] {
     flex: 1; min-width: 0;
     font-family: var(--mono); font-size: 13px;
     padding: 10px 11px;
@@ -38,20 +32,9 @@
     border-radius: var(--radius);
     color: var(--ink);
   }
-  input:focus-visible { outline: 2px solid var(--deep); outline-offset: 1px; }
-  .row .btn { flex: 1 1 auto; }
-  .msg { font-family: var(--mono); font-size: 11px; margin-top: 9px; letter-spacing: .03em; min-height: 1.2em; }
+  .msg { font-family: var(--mono); font-size: 11px; margin-top: 9px; min-height: 1.2em; }
   .msg.ok { color: var(--deep); }
   .msg.bad { color: var(--tab); }
-  .warn {
-    border-left: 3px solid var(--tab);
-    padding: 12px 14px;
-    margin: 22px 0 0;
-    font-size: 12.5px;
-    line-height: 1.55;
-    color: var(--muted);
-  }
-  .warn b { color: var(--ink); font-weight: 700; }
   details.adv {
     margin-top: 18px;
     border: 1px solid var(--line);
@@ -63,9 +46,7 @@
     font-family: var(--mono); font-size: 11px; letter-spacing: .06em;
     text-transform: uppercase; color: var(--muted); cursor: pointer;
   }
-  details.adv .inner { margin-top: 12px; font-size: 13px; line-height: 1.55; color: var(--ink); }
-  details.adv ol { padding-left: 1.2em; margin: 8px 0; }
-  details.adv li { margin: 6px 0; }
+  details.adv .inner { margin-top: 12px; font-size: 13px; line-height: 1.55; }
 </style>
 </head>
 <body>
@@ -77,10 +58,8 @@
 </header>
 
 <p class="note" style="margin-top:12px">
-  This is <strong>Sign in with Google</strong> — the same idea as other apps.
-  You pick your Google account; Shelf never sees your password.
-  Calendar, contacts, and texts are not here — those are phone permissions under
-  <a href="setup.html">Set up</a>.
+  Same sign-ins as <a href="setup.html">Connect</a>.
+  Calendar, contacts, and texts stay under phone permissions — not here.
 </p>
 
 <div id="list" style="margin-top:22px"></div>
@@ -88,36 +67,10 @@
 <details class="adv" id="builder">
   <summary>For the person who builds Shelf (once)</summary>
   <div class="inner">
-    <p>
-      Everyone else only taps <strong>Sign in with Google</strong>.
-      You set this up one time so the app can talk to Google.
-    </p>
-    <ol>
-      <li>On a computer, open <b>console.cloud.google.com</b> and create a project (or pick one).</li>
-      <li>Turn on the <b>Gmail API</b> (APIs &amp; Services → Library → Gmail API → Enable).</li>
-      <li>APIs &amp; Services → <b>OAuth consent screen</b> → External → fill the app name → save.
-         Add your Google account as a test user while it is in Testing.</li>
-      <li>APIs &amp; Services → <b>Credentials</b> → Create credentials → <b>OAuth client ID</b>
-         → Application type <b>Android</b>.
-         Package name: <code>com.rohan.shelf</code>.
-         SHA-1: from your signing key (or the debug key Android Studio uses).</li>
-      <li>Copy the client id (ends in <code>.apps.googleusercontent.com</code>).
-         Either paste it below on this phone, or add a GitHub secret
-         <code>GOOGLE_ANDROID_CLIENT_ID</code> so every Release bakes it in
-         (same idea as the update token).</li>
-    </ol>
-    <p class="help" style="margin:0">
-      Client ids are not passwords. Still: only you should need this screen; friends who
-      install Shelf should just sign in.
-    </p>
-    <div id="cid-box" style="margin-top:12px"></div>
+    <p class="help">Paste OAuth client ids once, or bake them in Releases (GOOGLE_ANDROID_CLIENT_ID, MICROSOFT_ANDROID_CLIENT_ID, GITHUB_OAUTH_CLIENT_ID).</p>
+    <div id="cid-box"></div>
   </div>
 </details>
-
-<p class="warn">
-  <b>Stays on this phone.</b> Activity records that you connected and that mail was
-  fetched — never your password, never the email bodies.
-</p>
 
 <script src="../lib/guard.js"></script>
 <script src="../lib/store.js"></script>
@@ -143,25 +96,21 @@ async function render() {
   list.innerHTML = rows.map(a => {
     const state = a.connected ? 'on' : 'off';
     const label = a.connected
-      ? (a.profile && a.profile.email) || 'Connected'
+      ? (a.profile && (a.profile.email || a.profile.name)) || 'Connected'
       : 'Not signed in';
-    const who = a.connected && a.profile && a.profile.name
-      ? `<div class="help">${a.profile.name}</div>` : '';
     const ready = a.hasClientId
-      ? `<div class="help">Ready. Tap the button — Google will ask which account to use, then what Shelf may read or send.</div>`
-      : `<div class="help">This build is not set up for Google yet. Open the section below
-         (“For the person who builds Shelf”) and finish that once. After that, Sign in works like any other app.</div>`;
-    return `<div class="svc" data-id="${a.id}">
+      ? `<div class="help">Ready. Tap Sign in.</div>`
+      : `<div class="help">Not set up yet — open the builder section below once.</div>`;
+    return `<div class="svc">
       <div class="svc-head">
         <h2>${a.label}</h2>
         <span class="state ${state}">${label}</span>
       </div>
       <div class="help">${a.blurb}</div>
-      ${who}
       ${ready}
       <div class="row">
         <button class="btn" data-connect="${a.id}" ${a.hasClientId || a.connected ? '' : 'disabled'}>
-          ${a.connected ? 'Sign in again' : 'Sign in with Google'}
+          ${a.connected ? 'Sign in again' : a.signInLabel}
         </button>
         ${a.connected ? `<button class="btn" data-disconnect="${a.id}">Sign out</button>` : ''}
       </div>
@@ -170,63 +119,70 @@ async function render() {
   }).join('');
 
   cidBox.innerHTML = rows.map(a => `
-    <div class="help" style="margin-top:0">Status for ${a.label}: ${a.hasClientId ? 'client id is on this phone (or baked into the build).' : 'no client id yet.'}</div>
+    <div class="help">${a.label}: ${a.hasClientId ? 'client id present.' : 'no client id.'} Bake: <code>${a.builderHint || ''}</code></div>
     <div class="row">
-      <input type="password" id="cid-${a.id}" placeholder="….apps.googleusercontent.com"
-             autocomplete="off" autocapitalize="off" spellcheck="false">
-      <button class="btn" data-save-cid="${a.id}">Save on this phone</button>
+      <input type="password" id="cid-${a.id}" placeholder="OAuth client id" autocomplete="off">
+      <button class="btn" data-save-cid="${a.id}">Save</button>
     </div>
+    ${a.needsSecret ? `<div class="row">
+      <input type="password" id="sec-${a.id}" placeholder="Client secret" autocomplete="off">
+      <button class="btn" data-save-sec="${a.id}">Save secret</button>
+    </div>` : ''}
     <div class="msg" id="cid-msg-${a.id}"></div>
   `).join('');
 
   list.querySelectorAll('[data-connect]').forEach(btn => {
     btn.onclick = async () => {
       const id = btn.getAttribute('data-connect');
-      const msg = document.getElementById('msg-' + id);
-      say(msg, 'Opening Google…', true);
+      const m = document.getElementById('msg-' + id);
+      say(m, 'Opening…', true);
       try {
         const p = await Accounts.connect(id);
-        say(msg, 'Signed in' + (p && p.email ? ' as ' + p.email : '.') , true);
+        say(m, 'Signed in' + (p && p.email ? ' as ' + p.email : '.'), true);
         render();
       } catch (e) {
-        say(msg, e.message || String(e), false);
+        say(m, e.message || String(e), false);
       }
     };
   });
-
   list.querySelectorAll('[data-disconnect]').forEach(btn => {
     btn.onclick = async () => {
       const id = btn.getAttribute('data-disconnect');
-      const msg = document.getElementById('msg-' + id);
       try {
         await Accounts.disconnect(id);
-        say(msg, 'Signed out.', true);
         render();
       } catch (e) {
-        say(msg, e.message || String(e), false);
+        say(document.getElementById('msg-' + id), e.message || String(e), false);
       }
     };
   });
-
   cidBox.querySelectorAll('[data-save-cid]').forEach(btn => {
     btn.onclick = async () => {
       const id = btn.getAttribute('data-save-cid');
-      const msg = document.getElementById('cid-msg-' + id);
+      const m = document.getElementById('cid-msg-' + id);
       try {
-        const v = document.getElementById('cid-' + id).value;
-        await Accounts.setClientId(id, v);
-        document.getElementById('cid-' + id).value = '';
-        say(msg, 'Saved. You can Sign in with Google above.', true);
+        await Accounts.setClientId(id, document.getElementById('cid-' + id).value);
+        say(m, 'Saved.', true);
         render();
       } catch (e) {
-        say(msg, e.message || String(e), false);
+        say(m, e.message || String(e), false);
+      }
+    };
+  });
+  cidBox.querySelectorAll('[data-save-sec]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute('data-save-sec');
+      const m = document.getElementById('cid-msg-' + id);
+      try {
+        await Accounts.setClientSecret(id, document.getElementById('sec-' + id).value);
+        say(m, 'Secret saved.', true);
+      } catch (e) {
+        say(m, e.message || String(e), false);
       }
     };
   });
 
-  // Open the builder section only when Google is not ready yet.
-  const needsSetup = rows.some(a => !a.hasClientId && !a.connected);
-  document.getElementById('builder').open = needsSetup;
+  document.getElementById('builder').open = rows.some(a => !a.hasClientId && !a.connected);
 }
 
 render();

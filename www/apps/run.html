@@ -78,6 +78,11 @@
   // log reads __app from here. The shim also sets it inside the iframe.
   window.__app = 'file:' + app.name;
 
+  if (app.type === 'hosted' && app.url) {
+    location.replace('run-hosted.html?id=' + encodeURIComponent(app.id));
+    return;
+  }
+
   let incomingShare = null;
   if (wantShare && window.Incoming) {
     incomingShare = await Incoming.consumeShare();
@@ -94,6 +99,7 @@
     'window.Accounts = parent.Accounts;' +
     'window.Audit = parent.Audit;' +
     'window.Jobs = parent.Jobs;' +
+    'window.Incoming = parent.Incoming;' +
     'window.SERVICES = parent.SERVICES;' +
     'window.Connections = parent.Connections;' +
     '<\/script>';

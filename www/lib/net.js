@@ -77,7 +77,7 @@
    * Call a service from services.js. The key is looked up and attached
    * according to that service's auth rule.
    *
-   *   Net.call('gemini', '/models/gemini-2.0-flash:generateContent', {
+   *   Net.call('gemini', '/models/gemini-3.5-flash:generateContent', {
    *     method: 'POST',
    *     body: { contents: [{ parts: [{ text: 'hello' }] }] },
    *   });
@@ -98,12 +98,30 @@
         throw new Error('Accounts did not load. Reinstall Shelf from the latest release.');
       }
       const provider = auth.provider || serviceId;
-      const token = await Accounts.accessToken(provider);
-      headers[auth.name || 'Authorization'] = (auth.prefix || 'Bearer ') + token;
+      const headerName = auth.name || 'Authorization';
+      const prefix = auth.prefix || 'Bearer ';
+
+      if (auth.optional) {
+        if (await Accounts.has(provider)) {
+          headers[headerName] = prefix + await Accounts.accessToken(provider);
+        } else {
+          // Fallback: baked PAT / Keys paste (e.g. GitHub update token).
+          const key = await Keys.get(serviceId);
+          if (key) headers[headerName] = prefix + key;
+        }
+      } else {
+        headers[headerName] = prefix + await Accounts.accessToken(provider);
+      }
     } else if (auth.in !== 'none') {
-      const key = auth.optional
+      let key = auth.optional
         ? await Keys.get(serviceId)          // fine if missing
         : await Keys.require(serviceId);     // throws a message you can show
+
+      // Unpaywall uses an email as the "key" — reuse Google profile when signed in.
+      if (!key && serviceId === 'unpaywall' && window.Accounts && await Accounts.has('google')) {
+        const p = await Accounts.profile('google');
+        if (p && p.email) key = p.email;
+      }
 
       if (key) {
         if (auth.in === 'header') headers[auth.name] = (auth.prefix || '') + key;

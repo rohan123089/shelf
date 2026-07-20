@@ -58,15 +58,53 @@
   Opened tools fill the screen; phone back returns here.
   On the phone, tap an <strong>.html</strong> file elsewhere and choose <strong>Shelf</strong> to open it here.
   <strong>Share to Shelf</strong> from other apps sends text or files to a tool.
+  <strong>Open live site</strong> embeds your Firebase (or other) https app in Shelf and
+  gives it Phone / Store / Net through <code>shelf-bridge.js</code> — the site keeps its own cloud sync.
+  <strong>Add from link</strong> pulls a single HTML file into My files instead.
+  <strong>Pick from GitHub</strong> after Connect → Sign in with GitHub.
+  A pulled tool can declare <code>application/shelf-source</code> for <strong>Pull update</strong>.
   <strong>Add to home screen</strong> asks Android to put a shortcut on your launcher.
-  Scheduled work: put <code>application/shelf-job</code> blocks in the HTML, or call <code>Jobs.arm</code> — Shelf runs them in the background.
   See <a href="manual.html">what tools can do</a>.
 </p>
 
 <div class="strip" style="flex-direction:column; border:0; padding:0; margin-top:16px; gap:8px">
   <button class="btn" id="pick">Add or update a tool</button>
+  <button class="btn" id="gh-browse">Pick from GitHub</button>
 </div>
 <input type="file" id="file" accept=".html,text/html" hidden>
+
+<label>Open live site (Firebase / hosted app)</label>
+<input id="live-url" placeholder="https://your-app.web.app" autocapitalize="off" spellcheck="false">
+<input id="live-name" placeholder="Name (optional)" autocapitalize="off" spellcheck="false" style="margin-top:8px">
+<div class="strip" style="border:0; padding:0; margin-top:10px">
+  <button class="btn" id="live-add">Save live site</button>
+</div>
+
+<label>Add from link (pull HTML into My files)</label>
+<input id="web-url" placeholder="https://example.com/mytool.html" autocapitalize="off" spellcheck="false">
+<div class="strip" style="border:0; padding:0; margin-top:10px">
+  <button class="btn" id="web-pull">Pull hosted page</button>
+</div>
+
+<div id="gh-panel" hidden style="margin-top:12px">
+  <label id="gh-panel-label">GitHub</label>
+  <div id="gh-browser"></div>
+  <div class="strip" style="border:0; padding:0; margin-top:8px">
+    <button class="btn" id="gh-back" type="button" hidden>Back</button>
+    <button class="btn" id="gh-close" type="button">Close</button>
+  </div>
+</div>
+
+<details style="margin-top:16px">
+  <summary style="font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);cursor:pointer">
+    Paste a GitHub URL instead
+  </summary>
+  <label style="margin-top:10px">From GitHub URL</label>
+  <input id="gh-url" placeholder="https://github.com/owner/repo/blob/main/tool.html" autocapitalize="off" spellcheck="false">
+  <div class="strip" style="border:0; padding:0; margin-top:10px">
+    <button class="btn" id="gh-pull">Pull from URL</button>
+  </div>
+</details>
 
 <label>Or paste HTML</label>
 <input id="paste-name" placeholder="mytool.html" autocapitalize="off" spellcheck="false">
@@ -83,6 +121,7 @@
 <script src="../lib/guard.js"></script>
 <script src="../lib/store.js"></script>
 <script src="../lib/audit.js"></script>
+<script src="../lib/secrets.js"></script>
 <script src="../lib/services.js"></script>
 <script src="../lib/connections.js"></script>
 <script src="../lib/keys.js"></script>
@@ -90,17 +129,13 @@
 <script src="../lib/net.js"></script>
 <script src="../lib/phone.js"></script>
 <script src="../lib/jobs.js"></script>
+<script src="../lib/incoming.js"></script>
 <script>
 const db = Store.ns('_apps');
-const MAX = 2 * 1024 * 1024;
 const note = document.getElementById('note');
 const say = t => { note.textContent = t; };
 
 let replaceId = null; // when set, next file pick updates that tool
-
-function uid() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-}
 
 function fmtSize(n) {
   if (n < 1024) return n + ' B';
@@ -114,64 +149,64 @@ function fmtWhen(ts) {
   });
 }
 
+function sourceLabel(src) {
+  if (!src) return '';
+  if (src.kind === 'http' || (src.url && !src.owner)) return src.url || '';
+  if (!src.owner) return '';
+  return src.owner + '/' + src.repo + '/' + src.path + (src.ref && src.ref !== 'main' ? '@' + src.ref : '');
+}
+
 async function files() {
   return await db.get('files', []);
 }
 
-/** Same name (or replaceId) overwrites in place and keeps the id. */
 async function save(name, html, { id } = {}) {
-  if (!html || !html.trim()) {
-    say('Nothing to save.');
-    return false;
-  }
-  if (html.length > MAX) {
-    say('Too large. Keep each tool under about 2 MB.');
-    return false;
-  }
-  name = name || 'untitled.html';
-  const all = await files();
-  const now = Date.now();
-  let i = -1;
-  if (id) i = all.findIndex(f => f.id === id);
-  if (i < 0) i = all.findIndex(f => f.name === name);
-
-  if (i >= 0) {
-    all[i] = { ...all[i], name, html, added: now };
-    await db.set('files', all);
-  } else {
-    all.unshift({ id: uid(), name, html, added: now });
-    await db.set('files', all);
-  }
-
-  let jobsArmed = 0;
   try {
-    if (window.Jobs) {
-      const jobs = await Jobs.fromHtml(html, { from: 'file:' + name });
-      jobsArmed = jobs.length;
-    }
-  } catch (_) {}
+    return await Incoming.importHtml(name, html, { id });
+  } catch (err) {
+    say(err.message || String(err));
+    return false;
+  }
+}
 
-  return { updated: i >= 0, name, jobsArmed };
+function saySaved(r) {
+  let msg = (r.updated ? 'Updated' : 'Saved') + ' ' + r.name + '.';
+  if (r.jobsArmed) {
+    msg += ' Armed ' + r.jobsArmed + ' job' + (r.jobsArmed === 1 ? '' : 's') + '.';
+  }
+  if (r.source) msg += ' Source remembered for Pull update.';
+  say(msg);
 }
 
 async function draw() {
   const all = await files();
   const list = document.getElementById('list');
   if (!all.length) {
-    list.innerHTML = '<p class="empty">No tools yet. Add a file or paste HTML above.</p>';
+    list.innerHTML = '<p class="empty">No tools yet. Add a file, open a live site, or paste HTML above.</p>';
     return;
   }
-  list.innerHTML = all.map(f => `
+  list.innerHTML = all.map(f => {
+    const hosted = f.type === 'hosted';
+    const meta = hosted
+      ? ('Live · ' + esc(f.url || '') + ' · ' + fmtWhen(f.added))
+      : (fmtSize((f.html || '').length) + ' · updated ' + fmtWhen(f.added) +
+        (f.source ? '<br>' + esc(sourceLabel(f.source)) : ''));
+    const openHref = hosted
+      ? ('run-hosted.html?id=' + encodeURIComponent(f.id))
+      : ('run.html?id=' + encodeURIComponent(f.id));
+    return `
     <div class="file" data-id="${f.id}">
-      <b>${esc(f.name)}</b>
-      <div class="meta">${fmtSize(f.html.length)} · updated ${fmtWhen(f.added)}</div>
+      <b>${esc(f.name)}${hosted ? ' · live' : ''}</b>
+      <div class="meta">${meta}</div>
       <div class="acts">
-        <a href="run.html?id=${encodeURIComponent(f.id)}">Open</a>
+        <a href="${openHref}">Open</a>
         ${Phone.isNative ? `<button type="button" data-pin="${f.id}">Add to home screen</button>` : ''}
-        <button type="button" data-up="${f.id}">Update</button>
+        ${!hosted && f.source ? `<button type="button" data-gh="${f.id}">Pull update</button>` : ''}
+        ${!hosted ? `<button type="button" data-up="${f.id}">Update</button>` : ''}
         <button type="button" data-rm="${f.id}">Remove</button>
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 
 function esc(s) {
@@ -194,11 +229,212 @@ document.getElementById('file').onchange = async (e) => {
     const html = await file.text();
     const r = await save(file.name, html, { id });
     if (!r) return;
-    say(r.updated ? `Updated ${r.name}.` : `Saved ${r.name}.`);
-    if (r.jobsArmed) say((r.updated ? `Updated` : `Saved`) + ` ${r.name}. Armed ${r.jobsArmed} job` + (r.jobsArmed === 1 ? '' : 's') + '.');
+    saySaved(r);
     draw();
   } catch (err) {
     say(`Could not read that file: ${err.message}`);
+  }
+};
+
+document.getElementById('live-add').onclick = async () => {
+  const url = document.getElementById('live-url').value.trim();
+  const name = document.getElementById('live-name').value.trim();
+  if (!url) {
+    say('Paste the https URL of your hosted app (e.g. Firebase Hosting).');
+    return;
+  }
+  say('Saving…');
+  try {
+    const r = await Incoming.addHostedSite(url, { name: name || undefined });
+    document.getElementById('live-url').value = '';
+    document.getElementById('live-name').value = '';
+    say(
+      (r.updated ? 'Updated' : 'Saved') + ' live site ' + r.name +
+      '. Open it after the site includes vendor/shelf-bridge.js.'
+    );
+    draw();
+  } catch (err) {
+    say(err.message || String(err));
+  }
+};
+
+document.getElementById('web-pull').onclick = async () => {
+  const url = document.getElementById('web-url').value.trim();
+  if (!url) {
+    say('Paste an https link to an HTML page first.');
+    return;
+  }
+  say('Pulling…');
+  try {
+    const r = await Incoming.pullSource(url);
+    document.getElementById('web-url').value = '';
+    saySaved(r);
+    draw();
+  } catch (err) {
+    say(err.message || String(err));
+  }
+};
+
+document.getElementById('gh-pull').onclick = async () => {
+  const url = document.getElementById('gh-url').value.trim();
+  if (!url) {
+    say('Paste a GitHub file URL first.');
+    return;
+  }
+  say('Pulling…');
+  try {
+    const r = await Incoming.pullGithub(url);
+    document.getElementById('gh-url').value = '';
+    saySaved(r);
+    draw();
+  } catch (err) {
+    say(err.message || String(err));
+  }
+};
+
+/* ---------- Pick from GitHub ---------- */
+const ghState = { view: 'repos', repos: [], owner: null, repo: null, ref: 'main', path: '', stack: [] };
+
+function showGhPanel(on) {
+  document.getElementById('gh-panel').hidden = !on;
+}
+
+async function openGhBrowser() {
+  if (!(await Accounts.has('github'))) {
+    say('Sign in with GitHub under Connect first.');
+    return;
+  }
+  showGhPanel(true);
+  say('Loading repos…');
+  try {
+    ghState.view = 'repos';
+    ghState.repos = await Incoming.listGithubRepos();
+    ghState.stack = [];
+    renderGhBrowser();
+    say(ghState.repos.length ? 'Pick a repo.' : 'No repos found on this account.');
+  } catch (err) {
+    say(err.message || String(err));
+    showGhPanel(false);
+  }
+}
+
+function renderGhBrowser() {
+  const box = document.getElementById('gh-browser');
+  const label = document.getElementById('gh-panel-label');
+  const back = document.getElementById('gh-back');
+  back.hidden = ghState.view === 'repos';
+
+  if (ghState.view === 'repos') {
+    label.textContent = 'Your repos';
+    box.innerHTML = ghState.repos.map(r => `
+      <div class="file">
+        <b>${esc(r.fullName)}</b>
+        <div class="meta">${r.private ? 'Private' : 'Public'} · ${esc(r.defaultBranch)}</div>
+        <div class="acts">
+          <button type="button" data-repo="${esc(r.fullName)}" data-branch="${esc(r.defaultBranch)}">Open</button>
+        </div>
+      </div>
+    `).join('') || '<p class="empty">No repos.</p>';
+    return;
+  }
+
+  label.textContent = ghState.owner + '/' + ghState.repo + (ghState.path ? '/' + ghState.path : '');
+  const dirs = (ghState.listing && ghState.listing.dirs) || [];
+  const files = (ghState.listing && ghState.listing.files) || [];
+  box.innerHTML = [
+    ...dirs.map(d => `
+      <div class="file">
+        <b>${esc(d.name)}/</b>
+        <div class="acts"><button type="button" data-dir="${esc(d.path)}">Open folder</button></div>
+      </div>`),
+    ...files.map(f => `
+      <div class="file">
+        <b>${esc(f.name)}</b>
+        <div class="acts"><button type="button" data-file="${esc(f.path)}">Pull</button></div>
+      </div>`),
+  ].join('') || '<p class="empty">No HTML files in this folder.</p>';
+}
+
+document.getElementById('gh-browse').onclick = openGhBrowser;
+document.getElementById('gh-close').onclick = () => {
+  showGhPanel(false);
+  say('');
+};
+document.getElementById('gh-back').onclick = async () => {
+  if (ghState.view === 'repos') return;
+  if (ghState.stack.length) {
+    const prev = ghState.stack.pop();
+    ghState.path = prev;
+    say('Loading…');
+    try {
+      ghState.listing = await Incoming.listGithubHtml(ghState.owner, ghState.repo, {
+        path: ghState.path, ref: ghState.ref,
+      });
+      renderGhBrowser();
+      say('Pick a file or folder.');
+    } catch (err) {
+      say(err.message || String(err));
+    }
+    return;
+  }
+  ghState.view = 'repos';
+  renderGhBrowser();
+  say('Pick a repo.');
+};
+
+document.getElementById('gh-browser').onclick = async (e) => {
+  const repoBtn = e.target.closest('[data-repo]');
+  if (repoBtn) {
+    const full = repoBtn.getAttribute('data-repo');
+    const [owner, repo] = full.split('/');
+    ghState.owner = owner;
+    ghState.repo = repo;
+    ghState.ref = repoBtn.getAttribute('data-branch') || 'main';
+    ghState.path = '';
+    ghState.stack = [];
+    ghState.view = 'files';
+    say('Loading files…');
+    try {
+      ghState.listing = await Incoming.listGithubHtml(owner, repo, { path: '', ref: ghState.ref });
+      renderGhBrowser();
+      say('Pick an HTML file.');
+    } catch (err) {
+      say(err.message || String(err));
+    }
+    return;
+  }
+  const dirBtn = e.target.closest('[data-dir]');
+  if (dirBtn) {
+    ghState.stack.push(ghState.path);
+    ghState.path = dirBtn.getAttribute('data-dir');
+    say('Loading…');
+    try {
+      ghState.listing = await Incoming.listGithubHtml(ghState.owner, ghState.repo, {
+        path: ghState.path, ref: ghState.ref,
+      });
+      renderGhBrowser();
+    } catch (err) {
+      say(err.message || String(err));
+    }
+    return;
+  }
+  const fileBtn = e.target.closest('[data-file]');
+  if (fileBtn) {
+    const path = fileBtn.getAttribute('data-file');
+    say('Pulling…');
+    try {
+      const r = await Incoming.pullGithub({
+        owner: ghState.owner,
+        repo: ghState.repo,
+        path,
+        ref: ghState.ref,
+      });
+      saySaved(r);
+      showGhPanel(false);
+      draw();
+    } catch (err) {
+      say(err.message || String(err));
+    }
   }
 };
 
@@ -208,8 +444,7 @@ document.getElementById('save-paste').onclick = async () => {
   const r = await save(name, html);
   if (!r) return;
   document.getElementById('paste').value = '';
-  say(r.updated ? `Updated ${r.name}.` : `Saved ${r.name}.`);
-  if (r.jobsArmed) say((r.updated ? `Updated` : `Saved`) + ` ${r.name}. Armed ${r.jobsArmed} job` + (r.jobsArmed === 1 ? '' : 's') + '.');
+  saySaved(r);
   draw();
 };
 
@@ -224,9 +459,26 @@ document.getElementById('list').onclick = async (e) => {
       await Phone.pinHome({
         id: 'tool-' + f.id,
         label: f.name.replace(/\.html$/i, '') || f.name,
-        path: 'apps/run.html?id=' + encodeURIComponent(f.id),
+        path: (f.type === 'hosted' ? 'apps/run-hosted.html?id=' : 'apps/run.html?id=') +
+          encodeURIComponent(f.id),
       });
       say('Confirm on the next prompt to put ' + f.name + ' on your Android home screen.');
+    } catch (err) {
+      say(err.message || String(err));
+    }
+    return;
+  }
+  const gh = e.target.closest('[data-gh]');
+  if (gh) {
+    const id = gh.getAttribute('data-gh');
+    const all = await files();
+    const f = all.find(x => x.id === id);
+    if (!f || !f.source) return;
+    say('Pulling update…');
+    try {
+      const r = await Incoming.pullSource(f.source, { id: f.id });
+      saySaved(r);
+      draw();
     } catch (err) {
       say(err.message || String(err));
     }

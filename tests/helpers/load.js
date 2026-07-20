@@ -24,6 +24,8 @@ function baseWindow() {
     Set,
     Map,
     RegExp,
+    URL,
+    URLSearchParams,
     parseInt,
     parseFloat,
     isNaN,
