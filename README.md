@@ -190,7 +190,9 @@ That's it. The next build is a proper signed release. Nothing in the workflow ch
 
 ## The icon
 
-`assets/icon.png` and `assets/splash.png` are already there. Replace them with your own (1024×1024 and 2732×2732) and the next build picks them up. Nothing else to do.
+`assets/icon.png` (and optional `icon-foreground.png` / `icon-background.png` for Android adaptive icons) plus `splash.png` live in `assets/`. CI generates launcher icons **after** it creates the Android project — the next push to `main` picks up changes. Nothing else to do.
+
+**Get update says “App not installed”:** the phone’s copy was signed with a different key (Android Studio debug vs GitHub release, or an old CI key). Back up, uninstall Shelf, install the latest `Shelf.apk` from Releases once. After that, Get update works again as long as every build uses the same keystore.
 
 ---
 

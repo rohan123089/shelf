@@ -67,14 +67,16 @@ jobs:
           }
           NODE
 
-      - name: Icon and splash screen
-        run: npx @capacitor/assets generate --android || echo "no assets/ — using the default icon"
-
       - name: Create the Android project
         run: |
           npx cap add android || true      # already exists on later runs
           npx cap sync android
           bash scripts/patch-android-apk-install.sh
+
+      # Must run AFTER android/ exists — otherwise @capacitor/assets skips and the
+      # APK keeps the default Capacitor icon.
+      - name: Icon and splash screen
+        run: npx @capacitor/assets generate --android --assetPath assets
 
       # Every build gets a higher number than the last, so a new one installs
       # over an old one instead of being refused.

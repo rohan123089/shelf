@@ -932,7 +932,18 @@
       note: tag || path,
     });
 
-    await Install.installApk({ filePath: filePath });
+    try {
+      await Install.installApk({ filePath: filePath });
+    } catch (e) {
+      const msg = (e && e.message) || String(e);
+      if (/not installed|INSTALL_FAILED|signature|UPDATE_INCOMPATIBLE|incompatible/i.test(msg)) {
+        throw new Error(
+          'Install blocked — this APK is signed with a different key than the Shelf already on the phone. ' +
+          'Back up on the home screen, uninstall Shelf, then install again from GitHub Releases (or Get update once the new copy is on the phone).'
+        );
+      }
+      throw e;
+    }
     return { upToDate: false, version: tag, installed: true };
   }
 
