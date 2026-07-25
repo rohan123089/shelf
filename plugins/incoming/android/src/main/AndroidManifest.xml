@@ -5,43 +5,65 @@
             android:name="com.getcapacitor.BridgeActivity"
             android:exported="true">
             <!-- Open .html from Files, Downloads, Drive, … -->
-            <intent-filter>
+            <intent-filter android:label="Shelf">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/html" />
             </intent-filter>
-            <intent-filter>
+            <intent-filter android:label="Shelf">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="content" android:mimeType="text/html" />
             </intent-filter>
-            <intent-filter>
+            <intent-filter android:label="Shelf">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="file" android:mimeType="text/html" />
             </intent-filter>
-            <!-- Share text or links into Shelf -->
-            <intent-filter>
+
+            <!-- Share sheet: text, HTML, CSV, JSON, catch-all files -->
+            <intent-filter android:label="Shelf">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-            <intent-filter>
+            <intent-filter android:label="Shelf">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/html" />
             </intent-filter>
-            <!-- Share a file (HTML tool, backup JSON, …) -->
-            <intent-filter>
+            <intent-filter android:label="Shelf">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/csv" />
+            </intent-filter>
+            <intent-filter android:label="Shelf">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/comma-separated-values" />
+            </intent-filter>
+            <intent-filter android:label="Shelf">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/json" />
             </intent-filter>
-            <intent-filter>
+            <intent-filter android:label="Shelf">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter android:label="Shelf">
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+
+            <!-- Select text in any app → overflow / "Shelf" (Keep, Claude, Messages, banks, …) -->
+            <intent-filter android:label="Shelf">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
     </application>

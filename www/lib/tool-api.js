@@ -1,0 +1,226 @@
+/* ============================================================
+   tool-api.js — what a loaded HTML tool is allowed to see.
+   Exposes window.ToolAPI. Load after Net / Keys / Accounts / Connections.
+
+   My files tools run in a same-origin iframe, so they can reach
+   parent.*. This module builds sealed facades and, while a tool is
+   open, replaces the parent globals with the same seals so
+   parent.Keys.get / parent.Net.raw / parent.Guard.rawFetch fail closed.
+   ============================================================ */
+(function () {
+  'use strict';
+
+  function deny(what) {
+    return function () {
+      throw new Error(
+        what + ' is not available to tools. ' +
+        'Use Net.call, Phone.*, Store.ns("yourtool"), or Jobs.'
+      );
+    };
+  }
+
+  function readOnlyServices(src) {
+    return new Proxy(src || {}, {
+      set() {
+        throw new Error('Tools cannot change SERVICES. Add a connection under Connect.');
+      },
+      deleteProperty() {
+        throw new Error('Tools cannot change SERVICES. Add a connection under Connect.');
+      },
+      defineProperty() { return false; },
+      setPrototypeOf() { return false; },
+    });
+  }
+
+  function storeForTool(Store) {
+    return {
+      ns(name) {
+        if (!name || String(name).charAt(0) === '_') {
+          throw new Error(
+            'Tools cannot use shell namespaces. Pick a name like "mytool".'
+          );
+        }
+        return Store.ns(name);
+      },
+      on: Store.on ? Store.on.bind(Store) : undefined,
+    };
+  }
+
+  function jobsForTool(Jobs) {
+    if (!Jobs) return undefined;
+    return {
+      arm: (...a) => Jobs.arm(...a),
+      cancel: (...a) => Jobs.cancel(...a),
+      list: (...a) => Jobs.list(...a),
+      run: (...a) => Jobs.run(...a),
+      // fromHtml is shell/loader — keep off tools
+    };
+  }
+
+  function incomingForTool(Incoming) {
+    if (!Incoming) return undefined;
+    // Pull helpers are fine (they go through Net.call / audited raw).
+    // ensureOriginConnection / addHostedSite stay on the shell UI.
+    return {
+      parseShelfShare: Incoming.parseShelfShare,
+      parseShelfSource: Incoming.parseShelfSource,
+      parseGithubUrl: Incoming.parseGithubUrl,
+      parseHttpUrl: Incoming.parseHttpUrl,
+      pullGithub: (...a) => Incoming.pullGithub(...a),
+      pullHttp: (...a) => Incoming.pullHttp(...a),
+      pullSource: (...a) => Incoming.pullSource(...a),
+      listGithubRepos: (...a) => Incoming.listGithubRepos(...a),
+      listGithubHtml: (...a) => Incoming.listGithubHtml(...a),
+      consumeShare: (...a) => Incoming.consumeShare(...a),
+    };
+  }
+
+  function guardForTool() {
+    return {
+      enforce: true,
+      hosts: () => (window.__ShelfGuardHosts ? window.__ShelfGuardHosts() : []),
+      allow: deny('Guard.allow'),
+      rawFetch: undefined,
+    };
+  }
+
+  function seal(from) {
+    from = from || window;
+    const Keys = from.Keys && from.Keys.forTool
+      ? from.Keys.forTool()
+      : { has: from.Keys && from.Keys.has && from.Keys.has.bind(from.Keys) };
+    const Accounts = from.Accounts && from.Accounts.forTool
+      ? from.Accounts.forTool()
+      : { has: from.Accounts && from.Accounts.has && from.Accounts.has.bind(from.Accounts) };
+    const Connections = from.Connections && from.Connections.forTool
+      ? from.Connections.forTool()
+      : undefined;
+    const Net = from.Net && from.Net.forTool
+      ? from.Net.forTool()
+      : { call: from.Net.call.bind(from.Net), test: from.Net.test && from.Net.test.bind(from.Net) };
+
+    return {
+      Store: storeForTool(from.Store),
+      Net,
+      Keys,
+      Accounts,
+      Connections,
+      Phone: from.Phone,
+      Jobs: jobsForTool(from.Jobs),
+      Incoming: incomingForTool(from.Incoming),
+      SERVICES: readOnlyServices(from.SERVICES),
+      Audit: {
+        // Tools do not write the log; Net/Phone on the parent do.
+        write: deny('Audit.write'),
+        around: deny('Audit.around'),
+        entries: deny('Audit.entries'),
+        clear: deny('Audit.clear'),
+      },
+      Guard: guardForTool(),
+    };
+  }
+
+  /** Build the iframe shim that assigns sealed APIs (and never parent.*). */
+  function shimScript(safeAppName) {
+    const nameLit = JSON.stringify(String(safeAppName || 'tool'));
+    return (
+      '<script>(function(){' +
+      'var api = parent.ToolAPI.seal(parent);' +
+      'window.__app = "file:" + ' + nameLit + ';' +
+      'window.Store = api.Store;' +
+      'window.Phone = api.Phone;' +
+      'window.Net = api.Net;' +
+      'window.Keys = api.Keys;' +
+      'window.Accounts = api.Accounts;' +
+      'window.Audit = api.Audit;' +
+      'window.Jobs = api.Jobs;' +
+      'window.Incoming = api.Incoming;' +
+      'window.SERVICES = api.SERVICES;' +
+      'window.Connections = api.Connections;' +
+      'window.Guard = api.Guard;' +
+      '})();<\/script>'
+    );
+  }
+
+  let locked = null;
+
+  /**
+   * Replace parent globals with seals so parent.Keys.get etc. fail.
+   * Net/Accounts keep working via __ShelfKeyVault / __ShelfNetRaw / __ShelfRawFetch.
+   */
+  function lockParent() {
+    if (locked) return;
+    if (window.Guard && Guard.hosts) {
+      window.__ShelfGuardHosts = Guard.hosts.bind(Guard);
+    }
+    const api = seal(window);
+    locked = {
+      Store: window.Store,
+      Net: window.Net,
+      Keys: window.Keys,
+      Accounts: window.Accounts,
+      Connections: window.Connections,
+      Audit: window.Audit,
+      Guard: window.Guard,
+      SERVICES: window.SERVICES,
+      Incoming: window.Incoming,
+      Jobs: window.Jobs,
+    };
+    if (window.Store && Store.setToolFence) Store.setToolFence(true);
+    window.Store = api.Store;
+    window.Net = api.Net;
+    window.Keys = api.Keys;
+    window.Accounts = api.Accounts;
+    window.Connections = api.Connections;
+    window.Audit = api.Audit;
+    window.Guard = api.Guard;
+    window.SERVICES = api.SERVICES;
+    window.Incoming = api.Incoming;
+    window.Jobs = api.Jobs;
+  }
+
+  function unlockParent() {
+    if (!locked) return;
+    window.Store = locked.Store;
+    window.Net = locked.Net;
+    window.Keys = locked.Keys;
+    window.Accounts = locked.Accounts;
+    window.Connections = locked.Connections;
+    window.Audit = locked.Audit;
+    window.Guard = locked.Guard;
+    window.SERVICES = locked.SERVICES;
+    window.Incoming = locked.Incoming;
+    window.Jobs = locked.Jobs;
+    if (window.Store && Store.setToolFence) Store.setToolFence(false);
+    locked = null;
+  }
+
+  /** CSP for srcdoc tools — blocks remote script/img/connect; allows data: photos. */
+  function cspMeta() {
+    return (
+      '<meta http-equiv="Content-Security-Policy" content="' +
+      "default-src 'none'; " +
+      "base-uri 'none'; " +
+      "form-action 'none'; " +
+      "frame-src 'none'; " +
+      "object-src 'none'; " +
+      "worker-src 'none'; " +
+      "connect-src 'none'; " +
+      "font-src 'none'; " +
+      "img-src data: blob:; " +
+      "media-src data: blob:; " +
+      "style-src 'unsafe-inline' 'self'; " +
+      "script-src 'unsafe-inline' 'self';" +
+      '">'
+    );
+  }
+
+  window.ToolAPI = {
+    seal,
+    shimScript,
+    lockParent,
+    unlockParent,
+    cspMeta,
+    readOnlyServices,
+  };
+})();

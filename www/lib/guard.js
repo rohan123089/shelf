@@ -7,16 +7,11 @@
 
    This file is what makes that true instead of merely written down.
    It replaces fetch, XMLHttpRequest, sendBeacon, WebSocket and
-   EventSource with versions that refuse to talk to any host the
-   shell doesn't know about. A pasted-in tracking script, a CDN link
-   someone forgot to strip, an app quietly phoning home — all of it
-   stops here, and gets a line in the log saying it tried.
+   EventSource with versions that refuse every non-local URL.
+   Outside hosts — even ones listed in SERVICES — must go through
+   Net.call (which uses CapacitorHttp / the unguarded raw fetch).
 
-   Loading anything locally still works exactly as before. Only
-   calls leaving the phone are checked.
-
-   To let a new host through, put its service in lib/services.js —
-   that's what makes a host known. Nothing else needs doing.
+   Loading anything locally still works exactly as before.
    ============================================================ */
 (function () {
   'use strict';
@@ -30,7 +25,7 @@
 
   const extra = new Set();
 
-  /** Hosts the shell is allowed to talk to. Comes from services.js. */
+  /** Hosts registered as services (for diagnostics / Activity). */
   function known() {
     const hosts = new Set(extra);
     for (const svc of Object.values(window.SERVICES || {})) {
@@ -40,6 +35,18 @@
     return hosts;
   }
 
+  /** Normalize fetch/XHR/WS inputs to a URL string. */
+  function urlOf(input) {
+    if (input == null) return '';
+    if (typeof input === 'string') return input;
+    if (typeof URL !== 'undefined' && input instanceof URL) return input.href;
+    if (typeof input === 'object') {
+      if (typeof input.url === 'string') return input.url;     // Request
+      if (typeof input.href === 'string') return input.href;   // URL-like
+    }
+    try { return String(input); } catch (_) { return ''; }
+  }
+
   function isLocal(url) {
     try {
       const u = new URL(url, location.href);
@@ -47,41 +54,46 @@
       return ['capacitor:', 'file:', 'blob:', 'data:'].includes(u.protocol) ||
              ['localhost', '127.0.0.1'].includes(u.hostname);
     } catch (_) {
-      return true;                        // relative path, can't be external
+      // Unparseable → refuse. Never treat parse failure as local.
+      return false;
     }
   }
 
   function refuse(url, how) {
-    const h = Audit.host(url);
-    Audit.write({
-      kind: 'blocked',
-      action: how,
-      target: h,
-      dir: 'out',
-      ok: false,
-      note: 'Direct call out of the app — refused.',
-    });
+    const h = (window.Audit && Audit.host) ? Audit.host(url) : String(url).slice(0, 60);
+    if (window.Audit && Audit.write) {
+      Audit.write({
+        kind: 'blocked',
+        action: how,
+        target: h,
+        dir: 'out',
+        ok: false,
+        note: 'Direct call out of the app — refused.',
+      });
+    }
     const e = new Error(
       `Blocked: this app tried to reach ${h} on its own.\n` +
       `Apps don't make outside calls directly — use Net.call('<service>', ...) instead. ` +
-      `If ${h} should be reachable, add it to lib/services.js.`
+      `If ${h} should be reachable, add it under Connect → Connections.`
     );
     e.blocked = h;
     return e;
   }
 
-  const allowed = url => isLocal(url) || known().has(Audit.host(url));
+  // True one-door: only same-origin / local schemes pass the patched APIs.
+  // Known service hosts still go out via Net.call → CapacitorHttp / rawFetch.
+  const allowed = url => isLocal(url);
 
   /* ---------- fetch ---------- */
   window.fetch = function (input, init) {
-    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    const url = urlOf(input);
     if (Guard.enforce && !allowed(url)) return Promise.reject(refuse(url, 'fetch'));
     return realFetch(input, init);
   };
 
   /* ---------- XMLHttpRequest ---------- */
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
-    this.__url = url;
+    this.__url = urlOf(url);
     return RealXHROpen.call(this, method, url, ...rest);
   };
   XMLHttpRequest.prototype.send = function (...args) {
@@ -92,7 +104,8 @@
   /* ---------- sockets and streams ---------- */
   if (RealWS) {
     window.WebSocket = function (url, protocols) {
-      if (Guard.enforce && !allowed(url)) throw refuse(url, 'websocket');
+      const u = urlOf(url);
+      if (Guard.enforce && !allowed(u)) throw refuse(u, 'websocket');
       return new RealWS(url, protocols);
     };
     window.WebSocket.prototype = RealWS.prototype;
@@ -100,7 +113,8 @@
 
   if (RealES) {
     window.EventSource = function (url, cfg) {
-      if (Guard.enforce && !allowed(url)) throw refuse(url, 'eventsource');
+      const u = urlOf(url);
+      if (Guard.enforce && !allowed(u)) throw refuse(u, 'eventsource');
       return new RealES(url, cfg);
     };
     window.EventSource.prototype = RealES.prototype;
@@ -108,7 +122,8 @@
 
   if (realBeacon) {
     navigator.sendBeacon = function (url, data) {
-      if (Guard.enforce && !allowed(url)) { refuse(url, 'beacon'); return false; }
+      const u = urlOf(url);
+      if (Guard.enforce && !allowed(u)) { refuse(u, 'beacon'); return false; }
       return realBeacon(url, data);
     };
   }
@@ -117,15 +132,27 @@
     /** Set false only while debugging. It should ship true. */
     enforce: true,
 
-    /** The unguarded fetch. net.js uses this — it's the one path that's allowed out. */
-    rawFetch: realFetch,
+    /** The unguarded fetch. net.js uses this — never exposed inside a loaded tool. */
+    rawFetch: null,
 
     /** Hosts allowed without a full service entry. Rare — prefer services.js. */
     allow(...hosts) { hosts.flat().forEach(h => extra.add(h)); },
 
-    /** Everywhere this app is currently permitted to reach. */
+    /** Everywhere this app currently lists as a service host (diagnostics). */
     hosts() { return [...known()].sort(); },
+
+    /** Test helpers / ToolAPI. */
+    urlOf,
+    isLocal,
+    allowed,
   };
 
+  // Loaded tools set __app = file:… before this script runs (run.html shim).
+  // They must not receive the unguarded fetch handle.
+  const inTool = String(window.__app || '').indexOf('file:') === 0;
+  if (!inTool) {
+    Guard.rawFetch = realFetch;
+    window.__ShelfRawFetch = realFetch;
+  }
   window.Guard = Guard;
 })();

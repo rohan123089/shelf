@@ -86,4 +86,42 @@ describe('Incoming', () => {
     assert.equal(files[0].type, 'hosted');
     assert.equal(files[0].url, 'https://ask-a-question-56c20.web.app/');
   });
+
+  it('parseShelfNeed reads connection declarations', () => {
+    const w = win();
+    const html = `<html><script type="application/shelf-need">
+    { "id": "canvas", "label": "Canvas", "base": "https://school.example/api/v1",
+      "auth": { "in": "header", "name": "Authorization", "prefix": "Bearer " } }
+    </script></html>`;
+    const needs = w.Incoming.parseShelfNeed(html);
+    assert.equal(needs.length, 1);
+    assert.equal(needs[0].id, 'canvas');
+    assert.equal(needs[0].base, 'https://school.example/api/v1');
+    assert.equal(needs[0].auth.in, 'header');
+  });
+
+  it('importHtml applies shelf-need via Connections.add', async () => {
+    const { loadNetHarness } = require('./helpers/net');
+    const { win, waitConnections } = loadNetHarness();
+    await waitConnections();
+    win.Incoming = undefined;
+    // Load incoming into the harness window
+    const { loadLibs } = require('./helpers/load');
+    loadLibs(win, ['www/lib/incoming.js']);
+
+    const html = `<!DOCTYPE html><script type="application/shelf-need">
+    { "id": "demoapi", "label": "Demo", "base": "https://demo.example/api",
+      "auth": { "in": "none" } }
+    </script><body>hi</body>`;
+
+    const r = await win.Incoming.importHtml('demo.html', html);
+    assert.ok(r.needsAdded && r.needsAdded.includes('demoapi'));
+    assert.ok(win.SERVICES.demoapi);
+    assert.equal(win.SERVICES.demoapi.base, 'https://demo.example/api');
+
+    // Second save skips (already present)
+    const r2 = await win.Incoming.importHtml('demo.html', html);
+    assert.equal(r2.needsAdded.length, 0);
+    assert.ok(r2.needsSkipped.includes('demoapi'));
+  });
 });

@@ -16,10 +16,12 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 
 /**
- * Receives ACTION_VIEW (open an HTML file) and ACTION_SEND (share into Shelf)
- * from other Android apps. JS reads the payload once via consume() or the
+ * Receives ACTION_VIEW (open an HTML file), ACTION_SEND / SEND_MULTIPLE
+ * (share into Shelf), and ACTION_PROCESS_TEXT (select text → Shelf) from
+ * other Android apps. JS reads the payload once via consume() or the
  * "incoming" listener, then routes it to a tool or the share picker.
  */
 @CapacitorPlugin(name = "Incoming")
@@ -79,7 +81,28 @@ public class IncomingPlugin extends Plugin {
         if (Intent.ACTION_SEND.equals(action)) {
             return parseSend(intent);
         }
+        if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            return parseSendMultiple(intent);
+        }
+        if (Intent.ACTION_PROCESS_TEXT.equals(action)) {
+            return parseProcessText(intent);
+        }
         return null;
+    }
+
+    /** Select text in another app → overflow menu → Shelf. */
+    private JSObject parseProcessText(Intent intent) {
+        CharSequence cs = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
+        if (cs == null) return null;
+        String text = cs.toString().trim();
+        if (text.isEmpty()) return null;
+
+        JSObject out = new JSObject();
+        out.put("kind", "share");
+        out.put("mime", "text/plain");
+        out.put("text", text);
+        out.put("source", "selection");
+        return out;
     }
 
     private JSObject parseView(Intent intent) {
@@ -105,39 +128,7 @@ public class IncomingPlugin extends Plugin {
         Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
 
         if (stream != null) {
-            String hintMime = intent.getType();
-            ReadResult rr = readUri(stream, hintMime);
-            if (rr == null) return null;
-
-            String mime = rr.mime != null ? rr.mime : (hintMime != null ? hintMime : "*/*");
-            String name = rr.name != null ? rr.name : "shared";
-
-            if (isHtml(mime, name, rr.text)) {
-                JSObject out = new JSObject();
-                out.put("kind", "html");
-                out.put("name", name.toLowerCase().endsWith(".html") ? name : name + ".html");
-                out.put("mime", "text/html");
-                out.put("text", rr.text);
-                return out;
-            }
-
-            if (isBackupJson(mime, name, rr.text)) {
-                JSObject out = new JSObject();
-                out.put("kind", "backup");
-                out.put("name", name);
-                out.put("mime", mime);
-                out.put("text", rr.text);
-                return out;
-            }
-
-            JSObject out = new JSObject();
-            out.put("kind", "share");
-            out.put("name", name);
-            out.put("mime", mime);
-            if (rr.text != null) out.put("text", rr.text);
-            if (subject != null && !subject.isEmpty()) out.put("title", subject);
-            if (text != null && !text.isEmpty()) out.put("url", text);
-            return out;
+            return shareFromStream(stream, intent.getType(), subject, text, "share");
         }
 
         if (text == null || text.trim().isEmpty()) return null;
@@ -146,7 +137,95 @@ public class IncomingPlugin extends Plugin {
         out.put("kind", "share");
         out.put("mime", "text/plain");
         out.put("text", text);
+        out.put("source", "share");
         if (subject != null && !subject.isEmpty()) out.put("title", subject);
+        return out;
+    }
+
+    private JSObject parseSendMultiple(Intent intent) {
+        ArrayList<Uri> streams = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+        if (streams == null || streams.isEmpty()) {
+            return parseSend(intent);
+        }
+
+        StringBuilder joined = new StringBuilder();
+        String firstName = null;
+        String firstMime = intent.getType();
+        int n = 0;
+        for (Uri stream : streams) {
+            if (stream == null) continue;
+            ReadResult rr = readUri(stream, intent.getType());
+            if (rr == null || rr.text == null || rr.text.isEmpty()) continue;
+            if (firstName == null) firstName = rr.name;
+            if (rr.mime != null) firstMime = rr.mime;
+            if (joined.length() > 0) joined.append("\n\n---\n\n");
+            if (rr.name != null && !rr.name.isEmpty()) {
+                joined.append("[").append(rr.name).append("]\n");
+            }
+            joined.append(rr.text);
+            n++;
+            if (joined.length() > MAX_BYTES) break;
+        }
+
+        if (n == 0) return parseSend(intent);
+
+        String mime = firstMime != null ? firstMime : "text/plain";
+        String name = firstName != null ? firstName : "shared";
+        String body = joined.toString();
+
+        if (n == 1 && isHtml(mime, name, body)) {
+            JSObject out = new JSObject();
+            out.put("kind", "html");
+            out.put("name", name.toLowerCase().endsWith(".html") ? name : name + ".html");
+            out.put("mime", "text/html");
+            out.put("text", body);
+            return out;
+        }
+
+        JSObject out = new JSObject();
+        out.put("kind", "share");
+        out.put("name", n > 1 ? (n + " files") : name);
+        out.put("mime", mime);
+        out.put("text", body);
+        out.put("source", "share");
+        String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+        if (subject != null && !subject.isEmpty()) out.put("title", subject);
+        return out;
+    }
+
+    private JSObject shareFromStream(Uri stream, String hintMime, String subject, String text, String source) {
+        ReadResult rr = readUri(stream, hintMime);
+        if (rr == null) return null;
+
+        String mime = rr.mime != null ? rr.mime : (hintMime != null ? hintMime : "*/*");
+        String name = rr.name != null ? rr.name : "shared";
+
+        if (isHtml(mime, name, rr.text)) {
+            JSObject out = new JSObject();
+            out.put("kind", "html");
+            out.put("name", name.toLowerCase().endsWith(".html") ? name : name + ".html");
+            out.put("mime", "text/html");
+            out.put("text", rr.text);
+            return out;
+        }
+
+        if (isBackupJson(mime, name, rr.text)) {
+            JSObject out = new JSObject();
+            out.put("kind", "backup");
+            out.put("name", name);
+            out.put("mime", mime);
+            out.put("text", rr.text);
+            return out;
+        }
+
+        JSObject out = new JSObject();
+        out.put("kind", "share");
+        out.put("name", name);
+        out.put("mime", mime);
+        out.put("source", source);
+        if (rr.text != null) out.put("text", rr.text);
+        if (subject != null && !subject.isEmpty()) out.put("title", subject);
+        if (text != null && !text.isEmpty()) out.put("url", text);
         return out;
     }
 
@@ -173,6 +252,23 @@ public class IncomingPlugin extends Plugin {
         String text;
         String name;
         String mime;
+    }
+
+    private boolean looksLikeText(String mime, String name) {
+        if (mime != null) {
+            String m = mime.toLowerCase();
+            if (m.startsWith("text/")) return true;
+            if (m.contains("json") || m.contains("html") || m.contains("xml") || m.contains("csv")) return true;
+            if (m.contains("javascript") || m.contains("ofx") || m.contains("x-ofx")) return true;
+        }
+        if (name != null) {
+            String n = name.toLowerCase();
+            return n.endsWith(".csv") || n.endsWith(".tsv") || n.endsWith(".txt")
+                || n.endsWith(".json") || n.endsWith(".html") || n.endsWith(".htm")
+                || n.endsWith(".xml") || n.endsWith(".ofx") || n.endsWith(".qfx")
+                || n.endsWith(".md") || n.endsWith(".log");
+        }
+        return false;
     }
 
     private ReadResult readUri(Uri uri, String hintMime) {
@@ -218,7 +314,9 @@ public class IncomingPlugin extends Plugin {
             rr.name = name;
             rr.mime = mime;
 
-            if (mime != null && (mime.startsWith("text/") || mime.contains("json") || mime.contains("html") || mime.contains("xml"))) {
+            // Prefer UTF-8 for text-like shares (notes, CSV, OFX, HTML). Binary
+            // still comes through as a UTF-8 attempt so tools can decide.
+            if (looksLikeText(mime, name) || mime == null) {
                 rr.text = buf.toString(StandardCharsets.UTF_8.name());
             } else {
                 rr.text = buf.toString(StandardCharsets.UTF_8.name());

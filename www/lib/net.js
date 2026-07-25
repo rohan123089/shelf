@@ -23,12 +23,20 @@
   const cap = () => window.Capacitor;
   const http = () => (cap() && cap().Plugins && cap().Plugins.CapacitorHttp) || null;
 
+  // Captured at load so ToolAPI can seal window.Guard / window.Keys.
+  const browserFetch = () =>
+    window.__ShelfRawFetch ||
+    (window.Guard && Guard.rawFetch) ||
+    (window.fetch && window.fetch.bind(window));
+
+  const keyVault = () => window.__ShelfKeyVault || window.Keys;
+
   function qs(params) {
     const p = new URLSearchParams(params || {}).toString();
     return p ? '?' + p : '';
   }
 
-  /** Raw request. No key, no service. Use Net.call unless you have a reason. */
+  /** Raw request. No key, no service. Shell only — tools never get this. */
   async function raw(url, { method = 'GET', headers = {}, body = null, params = null } = {}) {
     const H = http();
     const full = url + qs(params);
@@ -44,8 +52,7 @@
       return res.data;
     }
 
-    // browser fallback — Guard.rawFetch is the one path allowed out
-    const f = (window.Guard && Guard.rawFetch) || fetch;
+    const f = browserFetch();
     const res = await f(full, {
       method,
       headers: body ? { 'Content-Type': 'application/json', ...headers } : headers,
@@ -87,11 +94,22 @@
     if (window.Connections) await Connections.ready;
 
     const svc = (window.SERVICES || {})[serviceId];
-    if (!svc) throw new Error(`No service called "${serviceId}". Add it to lib/services.js.`);
+    if (!svc) {
+      throw new Error(
+        `No connection called "${serviceId}". ` +
+        `Either use a built-in name (pubmed, openai, gmail, …), or put an ` +
+        `<script type="application/shelf-need"> block in the HTML and save the file ` +
+        `under My files — or add it by hand under Connect → Connections.`
+      );
+    }
+    if (svc.shellOnly) {
+      throw new Error(`"${serviceId}" is only for Shelf itself — tools cannot call it.`);
+    }
 
     const auth = svc.auth || { in: 'none' };
     const headers = { ...(svc.headers || {}), ...(opts.headers || {}) };
     const params = { ...(svc.params || {}), ...(opts.params || {}) };
+    const vault = keyVault();
 
     if (auth.in === 'oauth') {
       if (!window.Accounts) {
@@ -106,7 +124,7 @@
           headers[headerName] = prefix + await Accounts.accessToken(provider);
         } else {
           // Fallback: baked PAT / Keys paste (e.g. GitHub update token).
-          const key = await Keys.get(serviceId);
+          const key = await vault.get(serviceId);
           if (key) headers[headerName] = prefix + key;
         }
       } else {
@@ -114,8 +132,8 @@
       }
     } else if (auth.in !== 'none') {
       let key = auth.optional
-        ? await Keys.get(serviceId)          // fine if missing
-        : await Keys.require(serviceId);     // throws a message you can show
+        ? await vault.get(serviceId)          // fine if missing
+        : await vault.require(serviceId);     // throws a message you can show
 
       // Unpaywall uses an email as the "key" — reuse Google profile when signed in.
       if (!key && serviceId === 'unpaywall' && window.Accounts && await Accounts.has('google')) {
@@ -134,12 +152,12 @@
 
     // Every outside call gets written down: who called, where it went,
     // how much went out, how much came back. Never the contents.
-    return Audit.around({
+    return (window.__ShelfAudit || Audit).around({
       kind: 'net',
       action: method.toLowerCase(),
       target: `${serviceId} ${path}`.trim(),
       dir: opts.body ? 'both' : 'in',
-      out: Audit.bytes(opts.body),
+      out: (window.__ShelfAudit || Audit).bytes(opts.body),
     }, () => raw(url, { method, headers, body: opts.body || null, params }));
   }
 
@@ -150,9 +168,22 @@
     await call(serviceId, svc.test.path, {
       method: svc.test.method || 'GET',
       params: svc.test.params,
+      body: svc.test.body,
+      headers: svc.test.headers,
     });
     return true;
   }
 
-  window.Net = { call, raw, test };
+  const Net = {
+    call,
+    test,
+    /** Shell / Incoming / Phone only. Not injected into tools. */
+    raw,
+    forTool() {
+      return { call, test };
+    },
+  };
+
+  window.__ShelfNetRaw = raw;
+  window.Net = Net;
 })();

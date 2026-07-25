@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Custom API</title>
+<!--
+  Example TOOL — load through My files.
+
+  Shows the simple API recipe:
+  1. Declare a connection with application/shelf-need (below).
+  2. Save this file under My files — Shelf opens that https host.
+  3. Paste a key under Connect → Advanced if the API needs one.
+  4. Call it with Net.call('httpbin', …). Never fetch(). Never put a key here.
+
+  httpbin.org needs no key (auth: none) — good for a first try.
+-->
+<script type="application/shelf-need">
+{
+  "id": "httpbin",
+  "label": "httpbin",
+  "base": "https://httpbin.org",
+  "auth": { "in": "none" },
+  "test": { "path": "/get", "method": "GET" },
+  "help": "Public test API — no key."
+}
+</script>
+</head>
+<body>
+
+<header class="mast">
+  <h1>Custom API</h1>
+</header>
+
+<p class="note">
+  This file declares a connection with <code>application/shelf-need</code>.
+  After you save it under My files, Shelf opens that door.
+  Then this button calls it with <code>Net.call</code> — never <code>fetch</code>.
+</p>
+
+<div class="strip" style="border:0; padding:0; margin-top:16px">
+  <button class="btn" id="go">Call httpbin</button>
+</div>
+<p class="note" id="note"></p>
+
+<script>
+const db = Store.ns('httpbin-demo');
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+document.getElementById('go').onclick = async () => {
+  say('Calling…');
+  try {
+    // Prefer checking SERVICES so the message stays clear.
+    if (!SERVICES.httpbin) {
+      say('No httpbin connection yet. Save this file again under My files (it declares shelf-need), or add it under Connect → Connections.');
+      return;
+    }
+    const r = await Net.call('httpbin', '/get', {
+      method: 'GET',
+      params: { from: 'shelf' },
+    });
+    await db.report({ value: 1, label: 'httpbin ok' });
+    say('Worked. Origin reported: ' + (r.origin || 'ok'));
+  } catch (err) {
+    say(err.message || String(err));
+  }
+};
+</script>
+</body>
+</html>

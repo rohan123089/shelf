@@ -20,9 +20,9 @@ const PHONE_ACTIONS = [
 
 const JOBS_ACTIONS = ['arm', 'cancel', 'list', 'run', 'runDue', 'fromHtml'];
 const STORE_NS_ACTIONS = ['get', 'set', 'del', 'update', 'keys', 'all', 'report'];
-const NET_ACTIONS = ['call', 'raw', 'test'];
-const KEYS_ACTIONS = ['get', 'set', 'clear', 'has', 'isBuiltIn'];
-const ACCOUNTS_ACTIONS = ['connect', 'disconnect', 'has', 'accessToken', 'require', 'list', 'clientId', 'setClientId'];
+const NET_ACTIONS = ['call', 'test', 'raw'];
+const KEYS_ACTIONS = ['get', 'set', 'clear', 'has', 'isBuiltIn', 'forTool', 'require', 'list'];
+const ACCOUNTS_ACTIONS = ['connect', 'ensure', 'disconnect', 'has', 'accessToken', 'require', 'list', 'clientId', 'setClientId', 'forTool'];
 
 const JOB_STEPS = [
   'notify', 'remind', 'alarm', 'speak', 'store.set', 'store.update', 'net',
@@ -68,9 +68,14 @@ describe('actions audit', () => {
     for (const name of NET_ACTIONS) {
       assert.equal(typeof win.Net[name], 'function', 'Net.' + name);
     }
+    assert.equal(typeof win.Net.forTool, 'function');
+    assert.equal(typeof win.Net.forTool().call, 'function');
+    assert.equal(typeof win.Net.forTool().raw, 'undefined');
     for (const name of KEYS_ACTIONS) {
       assert.equal(typeof win.Keys[name], 'function', 'Keys.' + name);
     }
+    assert.equal(typeof win.Keys.forTool().has, 'function');
+    assert.equal(typeof win.Keys.forTool().get, 'undefined');
     for (const name of ACCOUNTS_ACTIONS) {
       assert.equal(typeof win.Accounts[name], 'function', 'Accounts.' + name);
     }
@@ -84,6 +89,7 @@ describe('actions audit', () => {
     const ids = new Set(win.MANUAL.map(e => e.id));
     const groups = new Set(win.MANUAL.map(e => e.group));
 
+    assert.ok(groups.has('Bring data in'));
     assert.ok(groups.has('Phone'));
     assert.ok(groups.has('Jobs'));
     assert.ok(groups.has('Data'));
@@ -96,9 +102,10 @@ describe('actions audit', () => {
       'notify', 'remind', 'alarm', 'openAlarms',
       'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep',
       'pickFile', 'speak', 'listen', 'updateShell', 'shareFile',
-      'messages', 'status', 'openAppSettings', 'gmail',
-      'account-has', 'account-connect',
-      'net', 'addHostedSite', 'shelf-bridge',
+      'messages', 'status', 'openAppSettings', 'gmail', 'tasks',
+      'account-has', 'account-ensure', 'account-connect',
+      'net', 'addHostedSite', 'shelf-bridge', 'authCredential', 'shelf-need', 'api-recipe',
+      'shelf-share', 'incomingShare', 'bring-in', 'bring-in-map',
       'jobs-arm', 'jobs-when', 'jobs-html', 'jobs-steps', 'jobs-list', 'jobs-run', 'jobs-cancel', 'jobs-limits',
     ]) {
       assert.ok(ids.has(id), 'MANUAL missing id: ' + id);
@@ -115,11 +122,14 @@ describe('actions audit', () => {
     const live = win.SHELF_AI.liveWebsite();
     assert.ok(html.includes('HTML FILE TOOL'));
     assert.ok(html.includes('Net.call'));
+    assert.ok(html.includes('application/shelf-need'));
+    assert.ok(html.includes('APIs — THE RECIPE'));
     assert.ok(html.includes('Phone.notify') || html.includes('notify'));
     assert.ok(live.includes('LIVE HOSTED WEBPAGE'));
     assert.ok(live.includes('shelf-bridge.js'));
     assert.ok(live.includes('Shelf.notify'));
     assert.ok(live.includes('Open live site'));
+    assert.ok(live.includes('authCredential'));
     assert.ok(!live.includes('no CDN') || live.includes('Do NOT follow the HTML-file rules'));
   });
 

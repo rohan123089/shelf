@@ -155,11 +155,26 @@
     accountsConnect: function (provider) {
       return call('Accounts.connect', [provider || 'google']);
     },
+    accountsEnsure: function (provider) {
+      return call('Accounts.ensure', [provider || 'google']);
+    },
     accountsDisconnect: function (provider) {
       return call('Accounts.disconnect', [provider || 'google']);
     },
     accountsProfile: function (provider) {
       return call('Accounts.profile', [provider || 'google']);
+    },
+    /**
+     * Google credential from Shelf Connect (cached on the phone).
+     * Use for Firebase Auth inside the live-site iframe — popups/redirects
+     * do not work there.
+     *
+     *   const { idToken, accessToken } = await Shelf.authCredential('google');
+     *   await signInWithCredential(auth,
+     *     GoogleAuthProvider.credential(idToken || null, accessToken));
+     */
+    authCredential: function (provider) {
+      return call('Accounts.authCredential', [provider || 'google']);
     },
 
     net: function (service, path, opts) {

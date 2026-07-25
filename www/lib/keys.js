@@ -75,13 +75,13 @@
       if (!v) throw new Error('That key is empty.');
       await vault.set(serviceId, v);
       // The fact of it, never the value of it.
-      Audit.write({ kind: 'key', action: 'saved', target: serviceId, dir: 'local' });
+      (window.__ShelfAudit || Audit).write({ kind: 'key', action: 'saved', target: serviceId, dir: 'local' });
       return true;
     },
 
     async clear(serviceId) {
       await vault.del(serviceId);
-      Audit.write({ kind: 'key', action: 'removed', target: serviceId, dir: 'local' });
+      (window.__ShelfAudit || Audit).write({ kind: 'key', action: 'removed', target: serviceId, dir: 'local' });
     },
 
     async has(serviceId) {
@@ -101,11 +101,14 @@
     async require(serviceId) {
       const key = await Keys.get(serviceId);
       if (key) {
-        Audit.write({ kind: 'key', action: 'used', target: serviceId, dir: 'local' });
+        (window.__ShelfAudit || Audit).write({ kind: 'key', action: 'used', target: serviceId, dir: 'local' });
         return key;
       }
       const svc = (window.SERVICES || {})[serviceId] || {};
-      const err = new Error(`${svc.label || serviceId} needs a key. Add one under Connect → Advanced, or Keys.`);
+      const err = new Error(
+        `${svc.label || serviceId} needs a key. ` +
+        `Open Connect → Advanced (or Keys), paste it for "${serviceId}", then try again.`
+      );
       err.missingKey = serviceId;
       throw err;
     },
@@ -134,7 +137,22 @@
       }
       return out;
     },
+
+    /** What a loaded tool may see — never get/set/clear/require. */
+    forTool() {
+      return {
+        has: Keys.has,
+        isBuiltIn: Keys.isBuiltIn,
+      };
+    },
   };
 
+  // Net / Accounts keep working after ToolAPI seals window.Keys.
+  window.__ShelfKeyVault = {
+    get: (...a) => Keys.get(...a),
+    set: (...a) => Keys.set(...a),
+    clear: (...a) => Keys.clear(...a),
+    require: (...a) => Keys.require(...a),
+  };
   window.Keys = Keys;
 })();

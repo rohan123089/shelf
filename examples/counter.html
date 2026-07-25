@@ -6,12 +6,10 @@
 <title>Counter</title>
 <!--
   Tiny example TOOL — not part of the shell.
-  Load through My files. Shelf injects Store, Phone, Net, Keys, guard, and shell.css.
-  Paths that start with "/" blank the screen — keep everything relative if you add any.
+  Load through My files. Shelf injects Store, Phone, Net, Keys.has, guard, shell.css.
 
-  Store  — data on the phone, nothing leaves.
-  Phone  — notify, remind, calendar, location, …
-  Net    — call an API by service name; you never see the key.
+  Outside world: only Net.call('service', path, opts). Never fetch(). Never put a key here.
+  New API host? Put <script type="application/shelf-need"> in the file and save under My files.
 -->
 </head>
 <body>
@@ -38,15 +36,15 @@ const note = document.getElementById('note');
 const say = t => { note.textContent = t; };
 
 async function draw() {
-  const n = await db.get('count', 0);           // Store: read
+  const n = await db.get('count', 0);
   document.getElementById('count').textContent = n;
-  await db.report({ value: n, label: 'times tapped' });  // home screen line
+  await db.report({ value: n, label: 'times tapped' });
 }
 draw();
 
 document.getElementById('bump').onclick = async () => {
-  await db.update('count', 0, n => n + 1);      // Store: change
-  Phone.tap();                                  // Phone: haptic
+  await db.update('count', 0, n => n + 1);
+  Phone.tap();
   draw();
 };
 
@@ -55,7 +53,7 @@ document.getElementById('ping').onclick = async () => {
   say('Sent.');
 };
 
-/* Name the service; Net attaches the key. Never put a key in this file. */
+/* Built-in service — no shelf-need needed. Name it; Net attaches any key. */
 document.getElementById('api').onclick = async () => {
   say('Asking PubMed...');
   try {

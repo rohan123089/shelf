@@ -701,8 +701,8 @@
         return headers;
       }
     } catch (_) {}
-    if (window.Keys) {
-      const key = await Keys.get('github');
+    if (window.__ShelfKeyVault || window.Keys) {
+      const key = await (window.__ShelfKeyVault || Keys).get('github');
       if (key) headers.Authorization = 'Bearer ' + key;
     }
     return headers;
@@ -728,7 +728,7 @@
       }
       return res.data;
     }
-    const f = (window.Guard && Guard.rawFetch) || fetch;
+    const f = window.__ShelfRawFetch || (window.Guard && Guard.rawFetch) || fetch;
     const res = await f(url, { headers });
     if (!res.ok) {
       const err = new Error(

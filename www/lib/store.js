@@ -69,7 +69,12 @@
   }
 
   /* ---------- namespaced handle ---------- */
-  function ns(name) {
+  // When a loaded tool is open, ToolAPI turns this on so tools cannot
+  // read/write shell namespaces (_apps, _audit, _jobs, …). Shell code
+  // that must keep working uses Store.__ns instead.
+  let toolFence = false;
+
+  function makeNs(name) {
     if (!name || /:/.test(name)) throw new Error('Namespace must be a name with no colon, e.g. "volunteer"');
     const p = k => `${name}:${k}`;
 
@@ -131,9 +136,26 @@
     };
   }
 
+  function ns(name) {
+    if (toolFence && String(name).charAt(0) === '_') {
+      throw new Error(
+        'Tools cannot use shell namespaces ("' + name + '"). ' +
+        'Pick a name like "mytool" — no leading underscore.'
+      );
+    }
+    return makeNs(name);
+  }
+
   /* ---------- shell-level ---------- */
   const Store = {
     ns,
+
+    /** Unfenced namespace — Audit, Jobs, Connections, Incoming only. */
+    __ns: makeNs,
+
+    /** ToolAPI turns this on while a loaded tool iframe is open. */
+    setToolFence(on) { toolFence = !!on; },
+    toolFence() { return toolFence; },
 
     /** Listen to everything. cb({type, ns, key|payload}) */
     on(cb) {

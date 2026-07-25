@@ -47,7 +47,14 @@
   };
 
   const STORE_METHODS = new Set(['get', 'set', 'del', 'update', 'keys', 'all', 'report', 'send']);
-  const ACCOUNT_OPS = new Set(['Accounts.has', 'Accounts.connect', 'Accounts.disconnect', 'Accounts.profile']);
+  const ACCOUNT_OPS = new Set([
+    'Accounts.has',
+    'Accounts.connect',
+    'Accounts.ensure',
+    'Accounts.disconnect',
+    'Accounts.profile',
+    'Accounts.authCredential',
+  ]);
   const JOB_OPS = new Set(['Jobs.arm', 'Jobs.cancel', 'Jobs.list', 'Jobs.run']);
 
   function originOf(url) {
@@ -95,6 +102,9 @@
       if (parts[1] === 'ns' && parts[2] && STORE_METHODS.has(parts[2])) {
         const ns = args[0];
         if (!ns || typeof ns !== 'string') throw new Error('Store.ns needs a namespace string.');
+        if (String(ns).charAt(0) === '_') {
+          throw new Error('Bridge cannot open shell namespaces.');
+        }
         const db = Store.ns(ns);
         const method = parts[2];
         if (method === 'update') {
@@ -109,6 +119,12 @@
     if (ACCOUNT_OPS.has(op)) {
       if (!window.Accounts) throw new Error('Accounts is not available.');
       const name = op.split('.')[1];
+      const allowed = new Set(['has', 'connect', 'disconnect', 'profile', 'authCredential']);
+      if (!allowed.has(name)) {
+        throw new Error('Bridge refused Accounts.' + name);
+      }
+      // accessToken / require stay off the bridge. authCredential is the
+      // deliberate door for live sites that need Firebase Google sign-in.
       return await Accounts[name].apply(Accounts, args);
     }
 

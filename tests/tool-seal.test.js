@@ -1,0 +1,202 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { ROOT, baseWindow, loadLibs } = require('./helpers/load');
+
+function shelfWindow() {
+  const win = baseWindow();
+  win.location = { href: 'https://shelf.local/apps/run.html', origin: 'https://shelf.local' };
+  win.navigator = { sendBeacon: () => true };
+  win.XMLHttpRequest = function () {};
+  win.XMLHttpRequest.prototype.open = function () {};
+  win.XMLHttpRequest.prototype.send = function () {};
+  win.WebSocket = function () {};
+  win.WebSocket.prototype = {};
+  win.EventSource = function () {};
+  win.EventSource.prototype = {};
+  win.fetch = async () => ({ ok: true, text: async () => '{}', json: async () => ({}) });
+  win.performance = { now: () => 0 };
+  win.Audit = {
+    write() {},
+    around: async (_e, fn) => fn(),
+    bytes: () => 0,
+    host: (u) => { try { return new URL(u).host; } catch (_) { return u; } },
+  };
+  loadLibs(win, [
+    'www/lib/guard.js',
+    'www/lib/secrets.js',
+    'www/lib/services.js',
+    'www/lib/store.js', // may fail without indexedDB — use mock below if needed
+  ]);
+  // store.js needs indexedDB; keep mock Store from baseWindow if real load failed
+  if (!win.Store || !win.Store.__ns) {
+    // baseWindow already set Store; load store.js may have thrown
+  }
+  return win;
+}
+
+function loadShell(win) {
+  // Reinstall mock Store with __ns / fence (store.js needs IndexedDB)
+  const data = new Map();
+  let toolFence = false;
+  function makeNs(name) {
+    const prefix = name + ':';
+    return {
+      name,
+      async get(key, fallback = null) {
+        const k = prefix + key;
+        return data.has(k) ? data.get(k) : fallback;
+      },
+      async set(key, value) { data.set(prefix + key, value); return value; },
+      async del(key) { data.delete(prefix + key); },
+      async update(key, fallback, fn) {
+        const cur = data.has(prefix + key) ? data.get(prefix + key) : fallback;
+        const next = fn(cur);
+        data.set(prefix + key, next);
+        return next;
+      },
+    };
+  }
+  win.Store = {
+    _data: data,
+    ns(name) {
+      if (toolFence && String(name).charAt(0) === '_') {
+        throw new Error('Tools cannot use shell namespaces ("' + name + '").');
+      }
+      return makeNs(name);
+    },
+    __ns: makeNs,
+    setToolFence(on) { toolFence = !!on; },
+    toolFence() { return toolFence; },
+    on() {},
+  };
+
+  win.location = { href: 'https://shelf.local/apps/run.html', origin: 'https://shelf.local' };
+  win.navigator = { sendBeacon: () => true };
+  win.XMLHttpRequest = function () {};
+  win.XMLHttpRequest.prototype.open = function () {};
+  win.XMLHttpRequest.prototype.send = function () {};
+  win.WebSocket = function () {};
+  win.WebSocket.prototype = {};
+  win.EventSource = function () {};
+  win.EventSource.prototype = {};
+  win.fetch = async () => ({ ok: true, text: async () => '{}', json: async () => ({}) });
+  win.performance = { now: () => Date.now() };
+  win.Proxy = Proxy;
+  win.Capacitor = undefined;
+
+  loadLibs(win, [
+    'www/lib/guard.js',
+    'www/lib/audit.js',
+    'www/lib/secrets.js',
+    'www/lib/services.js',
+    'www/lib/connections.js',
+    'www/lib/keys.js',
+    'www/lib/accounts.js',
+    'www/lib/net.js',
+    'www/lib/tool-api.js',
+  ]);
+  return win;
+}
+
+describe('ToolAPI seal', () => {
+  it('omits Keys.get / Net.raw / Connections.add from the tool facade', async () => {
+    const win = baseWindow();
+    loadShell(win);
+    await win.Keys.set('openai', 'sk-test-secret');
+    const api = win.ToolAPI.seal(win);
+
+    assert.equal(typeof api.Keys.has, 'function');
+    assert.equal(typeof api.Keys.get, 'undefined');
+    assert.equal(typeof api.Keys.set, 'undefined');
+    assert.equal(typeof api.Keys.require, 'undefined');
+
+    assert.equal(typeof api.Net.call, 'function');
+    assert.equal(typeof api.Net.raw, 'undefined');
+
+    assert.equal(typeof api.Accounts.has, 'function');
+    assert.equal(typeof api.Accounts.ensure, 'function');
+    assert.equal(typeof api.Accounts.connect, 'function');
+    assert.equal(typeof api.Accounts.accessToken, 'undefined');
+
+    assert.equal(typeof api.Connections.add, 'undefined');
+    assert.equal(typeof api.Connections.remove, 'undefined');
+    assert.equal(typeof api.Guard.rawFetch, 'undefined');
+  });
+
+  it('Keys.forTool cannot read vaulted secrets', async () => {
+    const win = baseWindow();
+    loadShell(win);
+    await win.Keys.set('openai', 'sk-test-secret');
+    const toolKeys = win.Keys.forTool();
+    assert.equal(await toolKeys.has('openai'), true);
+    assert.equal(typeof toolKeys.get, 'undefined');
+  });
+
+  it('lockParent hides Keys.get on window but vault still serves Net', async () => {
+    const win = baseWindow();
+    loadShell(win);
+    await win.Keys.set('openai', 'sk-test-secret');
+    assert.equal(typeof win.Keys.get, 'function');
+
+    win.ToolAPI.lockParent();
+    assert.equal(typeof win.Keys.get, 'undefined');
+    assert.equal(typeof win.Net.raw, 'undefined');
+    assert.equal(await win.Keys.has('openai'), true);
+    assert.equal(await win.__ShelfKeyVault.get('openai'), 'sk-test-secret');
+
+    win.ToolAPI.unlockParent();
+    assert.equal(typeof win.Keys.get, 'function');
+    assert.equal(await win.Keys.get('openai'), 'sk-test-secret');
+  });
+
+  it('Store tool fence blocks _ namespaces', () => {
+    const win = baseWindow();
+    loadShell(win);
+    win.Store.setToolFence(true);
+    assert.throws(() => win.Store.ns('_audit'), /shell namespaces/);
+    assert.ok(win.Store.__ns('_audit'));
+    win.Store.setToolFence(false);
+    assert.ok(win.Store.ns('_audit'));
+  });
+
+  it('SERVICES proxy rejects mutation from tools', () => {
+    const win = baseWindow();
+    loadShell(win);
+    const api = win.ToolAPI.seal(win);
+    assert.throws(() => {
+      api.SERVICES.evil = { base: 'https://evil.example', auth: { in: 'none' } };
+    }, /cannot change SERVICES/);
+  });
+
+  it('Net.call refuses shellOnly services', async () => {
+    const win = baseWindow();
+    loadShell(win);
+    await assert.rejects(
+      () => win.Net.call('github_oauth', '/'),
+      /only for Shelf itself/
+    );
+  });
+
+  it('run.html injects ToolAPI and CSP, not bare parent.Keys', () => {
+    const html = fs.readFileSync(path.join(ROOT, 'www/apps/run.html'), 'utf8');
+    assert.ok(html.includes('tool-api.js'));
+    assert.ok(html.includes('ToolAPI.lockParent'));
+    assert.ok(html.includes('ToolAPI.shimScript'));
+    assert.ok(html.includes('ToolAPI.cspMeta'));
+    assert.ok(!html.includes("window.Keys = parent.Keys"));
+    assert.ok(!html.includes("window.Net = parent.Net"));
+  });
+
+  it('shimScript never assigns parent.Keys or parent.Net.raw', () => {
+    const win = baseWindow();
+    loadShell(win);
+    const shim = win.ToolAPI.shimScript('demo.html');
+    assert.ok(shim.includes('ToolAPI.seal'));
+    assert.ok(!shim.includes('parent.Keys'));
+    assert.ok(!shim.includes('parent.Net'));
+  });
+});

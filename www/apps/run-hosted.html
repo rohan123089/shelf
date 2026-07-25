@@ -22,17 +22,28 @@
   .miss a { color: #B23A32; }
   .banner {
     position: fixed; left: 0; right: 0; top: 0; z-index: 5;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
     padding: 6px 12px;
     padding-top: max(6px, env(safe-area-inset-top));
     font-family: ui-monospace, monospace; font-size: 10px;
     letter-spacing: .06em; text-transform: uppercase;
     background: #123A33; color: #DCE5E0; text-align: center;
   }
+  .banner-btn {
+    font: inherit; letter-spacing: inherit; text-transform: uppercase;
+    background: #DCE5E0; color: #123A33; border: 0; border-radius: 2px;
+    padding: 4px 8px; cursor: pointer;
+  }
+  .banner-btn:disabled { opacity: .6; cursor: default; }
 </style>
 </head>
 <body>
 
-<div class="banner" id="banner">Shelf · live site</div>
+<div class="banner" id="banner">
+  <span id="banner-label">Shelf · live site</span>
+  <button type="button" class="banner-btn" id="browser-btn">Open in browser</button>
+  <button type="button" class="banner-btn" id="google-btn" hidden>Shelf Google</button>
+</div>
 <iframe id="frame" title="Hosted site" allow="geolocation; microphone; camera"></iframe>
 <p class="miss" id="miss" hidden>
   That live site is not on this phone.
@@ -73,7 +84,51 @@
 
   document.title = app.name || 'Live site';
   window.__app = 'hosted:' + (app.name || app.url);
-  banner.textContent = 'Shelf · ' + (app.name || app.url);
+  const bannerLabel = document.getElementById('banner-label');
+  const googleBtn = document.getElementById('google-btn');
+  const browserBtn = document.getElementById('browser-btn');
+  if (bannerLabel) bannerLabel.textContent = 'Shelf · ' + (app.name || app.url);
+  else banner.textContent = 'Shelf · ' + (app.name || app.url);
+
+  if (browserBtn) {
+    browserBtn.onclick = async () => {
+      try {
+        await Phone.open(app.url);
+      } catch (err) {
+        alert((err && err.message) || String(err));
+      }
+    };
+  }
+
+  async function refreshGoogleBtn() {
+    if (!googleBtn || !window.Accounts) return;
+    try {
+      const ok = await Accounts.has('google');
+      // Only for sites YOU wired with Shelf.authCredential — useless on third-party apps.
+      googleBtn.hidden = !!ok;
+      googleBtn.disabled = false;
+      googleBtn.textContent = 'Shelf Google';
+      googleBtn.title = 'For sites that call Shelf.authCredential. Third-party Google login: Open in browser.';
+    } catch (_) {
+      googleBtn.hidden = true;
+    }
+  }
+
+  if (googleBtn) {
+    googleBtn.onclick = async () => {
+      googleBtn.disabled = true;
+      googleBtn.textContent = 'Signing in…';
+      try {
+        await Accounts.connect('google');
+        await refreshGoogleBtn();
+      } catch (err) {
+        googleBtn.disabled = false;
+        googleBtn.textContent = 'Shelf Google';
+        alert((err && err.message) || String(err));
+      }
+    };
+  }
+  await refreshGoogleBtn();
 
   const origin = app.origin || ShelfBridge.originOf(app.url);
   if (!origin) {

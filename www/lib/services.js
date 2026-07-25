@@ -134,7 +134,8 @@ window.SERVICES = {
     base: 'https://npiregistry.cms.hhs.gov/api',
     auth: { in: 'none' },
     params: { version: '2.1' },
-    test: { path: '/', method: 'GET', params: { state: 'IL', limit: 1 } },
+    // state alone is rejected — pair with city, or look up a known NPI number.
+    test: { path: '/', method: 'GET', params: { number: '1679578062' } },
     help: 'No key. Look up any US provider.',
   },
 
@@ -172,6 +173,12 @@ window.SERVICES = {
     base: 'https://places.googleapis.com/v1',
     auth: { in: 'header', name: 'X-Goog-Api-Key' },
     builtinKey: _S.maps,
+    headers: { 'X-Goog-FieldMask': 'places.displayName,places.id' },
+    test: {
+      path: '/places:searchText',
+      method: 'POST',
+      body: { textQuery: 'library Downers Grove' },
+    },
     help: 'Search and autocomplete. Restrict the key to this app first.',
     hint: 'AIza...',
   },
@@ -237,6 +244,16 @@ window.SERVICES = {
     auth: { in: 'oauth', provider: 'google' },
     test: { path: '/users/me/profile', method: 'GET' },
     help: 'Connect → Sign in with Google. Calendar/contacts stay under phone permissions.',
+    hint: 'Connect → Google',
+  },
+
+  /* Google Tasks — same Google sign-in as Gmail. */
+  tasks: {
+    label: 'Google Tasks',
+    base: 'https://tasks.googleapis.com/tasks/v1',
+    auth: { in: 'oauth', provider: 'google' },
+    test: { path: '/users/@me/lists', method: 'GET', params: { maxResults: 1 } },
+    help: 'Connect → Sign in with Google (enable Tasks API on the OAuth project). Re-sign-in once if Google was connected before Tasks was added.',
     hint: 'Connect → Google',
   },
 

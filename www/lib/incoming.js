@@ -21,6 +21,16 @@
      { "url": "https://example.com/tools/foo.html" }
      </script>
 
+   A tool that needs a custom API declares it (Shelf adds the connection when
+   you save the file under My files — you still paste any key under Connect):
+
+     <script type="application/shelf-need">
+     { "id": "canvas", "label": "Canvas",
+       "base": "https://school.instructure.com/api/v1",
+       "auth": { "in": "header", "name": "Authorization", "prefix": "Bearer " },
+       "help": "Canvas → Account → New Access Token" }
+     </script>
+
      await Incoming.pullGithub('https://github.com/owner/name/blob/main/tools/foo.html');
      await Incoming.pullHttp('https://example.com/tools/foo.html');
      await Incoming.pullSource(urlOrSource);
@@ -30,8 +40,8 @@
 
   const MAX = 2 * 1024 * 1024;
 
-  function appsDb() { return Store.ns('_apps'); }
-  function shellDb() { return Store.ns('_shell'); }
+  function appsDb() { return (Store.__ns || Store.ns)('_apps'); }
+  function shellDb() { return (Store.__ns || Store.ns)('_shell'); }
 
   function uid() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -62,6 +72,85 @@
     const blocks = parseScriptBlocks(html, 'application/shelf-source');
     if (!blocks.length) return null;
     return normalizeSource(blocks[0]);
+  }
+
+  /**
+   * Connections this HTML file asks Shelf to open.
+   * Accepts one object, an array, or several script blocks.
+   * Tools never call Connections.add — My files applies these on save.
+   */
+  function parseShelfNeed(html) {
+    const blocks = parseScriptBlocks(html, 'application/shelf-need');
+    const out = [];
+    for (const block of blocks) {
+      const list = Array.isArray(block) ? block : [block];
+      for (const raw of list) {
+        if (!raw || typeof raw !== 'object') continue;
+        const id = String(raw.id || '').trim();
+        const label = String(raw.label || id || '').trim();
+        const base = String(raw.base || '').trim();
+        if (!id || !base) continue;
+        const auth = raw.auth && typeof raw.auth === 'object'
+          ? raw.auth
+          : { in: 'none' };
+        const need = {
+          id,
+          label: label || id,
+          base,
+          auth,
+        };
+        if (raw.test) need.test = raw.test;
+        if (raw.help) need.help = String(raw.help);
+        if (raw.hint) need.hint = String(raw.hint);
+        if (raw.headers) need.headers = raw.headers;
+        out.push(need);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Add any shelf-need connections that are not already present.
+   * Never overwrites a built-in service. Skips ids the user already added.
+   */
+  async function applyShelfNeeds(html) {
+    const needs = parseShelfNeed(html);
+    if (!needs.length || !window.Connections) {
+      return { added: [], skipped: [], missingKey: [] };
+    }
+    await Connections.ready;
+    const added = [];
+    const skipped = [];
+    const missingKey = [];
+    for (const need of needs) {
+      const existing = (window.SERVICES || {})[need.id];
+      if (existing) {
+        skipped.push(need.id);
+        const auth = need.auth || { in: 'none' };
+        if (auth.in !== 'none' && window.Keys && !(await Keys.has(need.id))) {
+          missingKey.push(need.id);
+        }
+        continue;
+      }
+      try {
+        await Connections.add({
+          id: need.id,
+          label: need.label,
+          base: need.base,
+          auth: need.auth || { in: 'none' },
+          test: need.test,
+          help: need.help || '',
+          hint: need.hint || '',
+          headers: need.headers,
+        });
+        added.push(need.id);
+        const auth = need.auth || { in: 'none' };
+        if (auth.in !== 'none') missingKey.push(need.id);
+      } catch (err) {
+        skipped.push(need.id);
+      }
+    }
+    return { added, skipped, missingKey };
   }
 
   function normalizeSource(raw) {
@@ -269,7 +358,7 @@
     if (!src || src.kind !== 'http') throw new Error('Need an https link to an HTML page.');
     if (!window.Net) throw new Error('Net did not load.');
 
-    const run = () => Net.raw(src.url, { method: 'GET' });
+    const run = () => (window.__ShelfNetRaw || Net.raw)(src.url, { method: 'GET' });
     const data = window.Audit && Audit.around
       ? await Audit.around({
           kind: 'net', action: 'get', target: 'url ' + src.host, dir: 'in',
@@ -446,7 +535,21 @@
       }
     } catch (_) {}
 
-    return { id, name, updated: i >= 0, jobsArmed, source: nextSource };
+    let needs = { added: [], skipped: [], missingKey: [] };
+    try {
+      needs = await applyShelfNeeds(html);
+    } catch (_) {}
+
+    return {
+      id,
+      name,
+      updated: i >= 0,
+      jobsArmed,
+      source: nextSource,
+      needsAdded: needs.added,
+      needsSkipped: needs.skipped,
+      needsMissingKey: needs.missingKey,
+    };
   }
 
   async function findHandlers(payload) {
@@ -540,6 +643,8 @@
   const Incoming = {
     parseShelfShare,
     parseShelfSource,
+    parseShelfNeed,
+    applyShelfNeeds,
     parseGithubUrl,
     parseHttpUrl,
     fetchGithubFile,

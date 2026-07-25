@@ -27,3 +27,40 @@ if (info.embedded) {
 
 You do **not** need a Firestore Connection in Shelf for sync when the live site uses the
 Firebase SDK. Bridge notifications are local (Shelf → Android), not FCM.
+
+## Google / Firebase Auth inside Shelf
+
+**Sites you did not build:** Shelf cannot change their Google login. Use **Open in
+browser** (My files row, or the live-site banner). Sign-in works in Chrome; you do not
+get Shelf phone powers there. That is the limit — not a setting you can flip.
+
+**Sites you build:** Google’s own popup and redirect login **do not work** in the
+live-site iframe (Google blocks that). Sign in once under Connect or **Shelf Google** on
+the banner, then finish Firebase with a credential from the bridge:
+
+```js
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential } from 'firebase/auth';
+
+const auth = getAuth();
+
+async function signInWithGoogle() {
+  const info = await Shelf.ready();
+  if (info.embedded) {
+    if (!(await Shelf.accountsHas('google'))) {
+      await Shelf.accountsConnect('google'); // or use the banner button
+    }
+    const { idToken, accessToken } = await Shelf.authCredential('google');
+    return signInWithCredential(
+      auth,
+      GoogleAuthProvider.credential(idToken || null, accessToken)
+    );
+  }
+  return signInWithPopup(auth, new GoogleAuthProvider());
+}
+```
+
+Copy an updated `shelf-bridge.js` onto hosting after this Shelf change so
+`Shelf.authCredential` exists.
+
+If Firebase rejects the credential, paste **this Firebase project’s Google Web client
+id** under Shelf → Connect (builder section) and sign in again.

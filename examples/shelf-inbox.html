@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shelf inbox</title>
+<!--
+  Workaround hub for data that has no API.
+
+  Load under My files. Then from almost any app:
+  · Share → Shelf  (share sheet)
+  · Select text → Shelf  (overflow / process-text menu)
+  · Or Paste / Pick a file inside this tool
+
+  Use for Keep notes, Claude chats, RCS bubbles, bank CSV/OFX exports —
+  anything you can share, select, copy, or export as a file.
+-->
+<script type="application/shelf-share">
+{
+  "accept": ["text/plain", "text/*", "text/csv", "text/html", "application/json", "application/*", "*/*"],
+  "auto": true
+}
+</script>
+<style>
+  .box {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px 16px; margin-top: 10px; font-size: 14px; line-height: 1.45;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .item {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 12px 14px; margin-top: 8px;
+  }
+  .item .when {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--muted); margin-bottom: 6px;
+  }
+  .item .body {
+    font-size: 14px; line-height: 1.45; white-space: pre-wrap; word-break: break-word;
+    max-height: 9em; overflow: auto;
+  }
+  .item .meta { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+</style>
+</head>
+<body>
+
+<header class="mast">
+  <h1>Shelf inbox</h1>
+</header>
+
+<p class="note">
+  Catch-all for things Shelf cannot pull by API. Share or select text into Shelf from
+  Keep, Messages, Claude, a bank app, Chrome — or paste / pick a CSV here.
+</p>
+
+<div class="acts">
+  <button class="btn" type="button" id="paste">Paste clipboard</button>
+  <button class="btn" type="button" id="pick">Pick a file</button>
+  <button class="btn" type="button" id="clear">Clear inbox</button>
+</div>
+<p class="note" id="note"></p>
+
+<div id="list"></div>
+
+<script>
+const db = Store.ns('inbox');
+const listEl = document.getElementById('list');
+const note = document.getElementById('note');
+const say = t => { note.textContent = t || ''; };
+
+const MAX = 40;
+
+function preview(text) {
+  const t = String(text || '').trim();
+  if (!t) return '(empty)';
+  return t.length > 1200 ? t.slice(0, 1200) + '…' : t;
+}
+
+function labelFor(entry) {
+  const parts = [];
+  if (entry.source === 'selection') parts.push('selected text');
+  else if (entry.source === 'paste') parts.push('clipboard');
+  else if (entry.source === 'file') parts.push(entry.name || 'file');
+  else parts.push(entry.source || 'share');
+  if (entry.mime && entry.mime !== 'text/plain') parts.push(entry.mime);
+  return parts.join(' · ');
+}
+
+async function load() {
+  const items = await db.get('items', []);
+  await db.report({
+    value: items.length,
+    label: items.length === 1 ? 'inbox item' : 'inbox items',
+  });
+  if (!items.length) {
+    listEl.innerHTML = '<p class="note">Inbox is empty. Share something into Shelf, or paste / pick a file.</p>';
+    return;
+  }
+  listEl.innerHTML = items.map((it, i) => `
+    <div class="item" data-i="${i}">
+      <div class="when">${new Date(it.at).toLocaleString()} · ${labelFor(it)}</div>
+      <div class="body">${escapeHtml(preview(it.text))}</div>
+      <div class="meta">${it.title ? escapeHtml(it.title) + ' · ' : ''}${it.text ? it.text.length + ' chars' : ''}</div>
+      <div class="acts">
+        <button class="btn" type="button" data-copy="${i}">Copy</button>
+        <button class="btn" type="button" data-del="${i}">Remove</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function add(entry) {
+  const text = String(entry.text || '').trim();
+  if (!text) {
+    say('Nothing to save.');
+    return;
+  }
+  const items = await db.get('items', []);
+  items.unshift({
+    at: Date.now(),
+    text,
+    title: entry.title || '',
+    mime: entry.mime || 'text/plain',
+    name: entry.name || '',
+    source: entry.source || 'share',
+    url: entry.url || '',
+  });
+  while (items.length > MAX) items.pop();
+  await db.set('items', items);
+  say('Saved.');
+  await load();
+}
+
+function fromShare(share) {
+  if (!share) return;
+  add({
+    text: share.text || share.url || '',
+    title: share.title || '',
+    mime: share.mime || 'text/plain',
+    name: share.name || '',
+    source: share.source || 'share',
+    url: share.url || '',
+  });
+}
+
+if (window.__incomingShare) fromShare(window.__incomingShare);
+
+Store.on(msg => {
+  if (msg.type === 'message' && msg.ns === '_shell' && msg.payload?.kind === 'share-delivered') {
+    fromShare(msg.payload.payload || msg.payload);
+  }
+});
+
+document.getElementById('paste').onclick = async () => {
+  say('');
+  try {
+    const text = await Phone.paste();
+    if (!text) { say('Clipboard is empty.'); return; }
+    await add({ text, source: 'paste' });
+  } catch (err) {
+    say(err.message || String(err));
+  }
+};
+
+document.getElementById('pick').onclick = async () => {
+  say('');
+  try {
+    const f = await Phone.pickFile({
+      accept: '.csv,.tsv,.txt,.ofx,.qfx,.json,.html,text/*,application/json',
+    });
+    if (!f) { say('No file picked.'); return; }
+    const text = f.text || '';
+    if (!text) {
+      say('That file has no text Shelf can read. Export CSV/OFX/TXT from the bank app, then try again.');
+      return;
+    }
+    await add({
+      text,
+      name: f.name || 'file',
+      mime: f.type || 'text/plain',
+      source: 'file',
+    });
+  } catch (err) {
+    say(err.message || String(err));
+  }
+};
+
+document.getElementById('clear').onclick = async () => {
+  await db.set('items', []);
+  say('Cleared.');
+  await load();
+};
+
+listEl.addEventListener('click', async (ev) => {
+  const t = ev.target;
+  if (!(t instanceof HTMLElement)) return;
+  const items = await db.get('items', []);
+  if (t.dataset.copy != null) {
+    const it = items[Number(t.dataset.copy)];
+    if (it) {
+      await Phone.copy(it.text);
+      say('Copied.');
+    }
+  }
+  if (t.dataset.del != null) {
+    items.splice(Number(t.dataset.del), 1);
+    await db.set('items', items);
+    await load();
+  }
+});
+
+load();
+</script>
+</body>
+</html>

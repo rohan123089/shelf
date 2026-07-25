@@ -19,13 +19,15 @@
     google: {
       id: 'google',
       label: 'Google',
-      blurb: 'Gmail on this phone. Calendar and contacts stay under phone permissions.',
+      blurb: 'Gmail and Google Tasks. Calendar and contacts stay under phone permissions.',
       signInLabel: 'Sign in with Google',
       scope: [
+        'openid',
         'email',
         'profile',
         'https://www.googleapis.com/auth/gmail.readonly',
         'https://www.googleapis.com/auth/gmail.send',
+        'https://www.googleapis.com/auth/tasks',
       ].join(' '),
       authorizationBaseUrl: 'https://accounts.google.com/o/oauth2/auth',
       accessTokenEndpoint: 'https://oauth2.googleapis.com/token',
@@ -91,22 +93,22 @@
   }
 
   async function readBundle(providerId) {
-    const raw = await Keys.get(vaultKey(providerId));
+    const raw = await (window.__ShelfKeyVault || Keys).get(vaultKey(providerId));
     if (!raw) return null;
     try { return JSON.parse(raw); } catch (_) { return null; }
   }
 
   async function writeBundle(providerId, bundle) {
-    await Keys.set(vaultKey(providerId), JSON.stringify(bundle));
+    await (window.__ShelfKeyVault || Keys).set(vaultKey(providerId), JSON.stringify(bundle));
   }
 
   async function clearBundle(providerId) {
-    await Keys.clear(vaultKey(providerId));
+    await (window.__ShelfKeyVault || Keys).clear(vaultKey(providerId));
   }
 
   /** Android (or web) OAuth client id — SECRETS, or pasted under Connect / Accounts. */
   async function clientId(providerId) {
-    const own = await Keys.get(clientKey(providerId));
+    const own = await (window.__ShelfKeyVault || Keys).get(clientKey(providerId));
     if (own) return own;
     const meta = PROVIDERS[providerId];
     const S = window.SECRETS || {};
@@ -119,7 +121,7 @@
   }
 
   async function clientSecret(providerId) {
-    const own = await Keys.get(clientSecretKey(providerId));
+    const own = await (window.__ShelfKeyVault || Keys).get(clientSecretKey(providerId));
     if (own) return own;
     const meta = PROVIDERS[providerId];
     const S = window.SECRETS || {};
@@ -130,19 +132,19 @@
   async function setClientId(providerId, value) {
     const v = String(value || '').trim();
     if (!v) throw new Error('That client id is empty.');
-    await Keys.set(clientKey(providerId), v);
+    await (window.__ShelfKeyVault || Keys).set(clientKey(providerId), v);
     return true;
   }
 
   async function setClientSecret(providerId, value) {
     const v = String(value || '').trim();
     if (!v) throw new Error('That client secret is empty.');
-    await Keys.set(clientSecretKey(providerId), v);
+    await (window.__ShelfKeyVault || Keys).set(clientSecretKey(providerId), v);
     return true;
   }
 
   async function clearClientId(providerId) {
-    await Keys.clear(clientKey(providerId));
+    await (window.__ShelfKeyVault || Keys).clear(clientKey(providerId));
   }
 
   function expired(bundle) {
@@ -193,7 +195,7 @@
       if (res.status >= 400) return null;
       return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
     }
-    const f = (window.Guard && Guard.rawFetch) || fetch;
+    const f = window.__ShelfRawFetch || (window.Guard && Guard.rawFetch) || fetch;
     const httpRes = await f(meta.accessTokenEndpoint, {
       method: 'POST',
       headers: {
@@ -233,6 +235,17 @@
       const b = await readBundle(providerId);
       if (!b) return null;
       return { email: b.email || null, name: b.name || null, connectedAt: b.connected_at || null };
+    },
+
+    /**
+     * Connect if needed. Tools can call this for a one-tap "Sign in" button.
+     * Returns the profile either way.
+     */
+    async ensure(providerId) {
+      if (await Accounts.has(providerId)) {
+        return Accounts.profile(providerId);
+      }
+      return Accounts.connect(providerId);
     },
 
     /**
@@ -286,6 +299,7 @@
 
       const access = result.access_token || result.accessToken;
       const refresh = result.refresh_token || result.refreshToken;
+      const idToken = result.id_token || result.idToken || null;
       const expiresIn = result.expires_in || result.expiresIn;
       const who = profileFromResult(meta, result);
 
@@ -294,6 +308,7 @@
       const bundle = {
         access_token: access,
         refresh_token: refresh || null,
+        id_token: idToken,
         expires_at: expiresIn ? Date.now() + (Number(expiresIn) * 1000) : null,
         email: who.email,
         name: who.name,
@@ -323,6 +338,27 @@
       } catch (_) {}
       await clearBundle(providerId);
       Audit.write({ kind: 'account', action: 'disconnected', target: providerId, dir: 'local' });
+    },
+
+    /**
+     * Hand a Google (or other) credential to a live hosted site so it can finish
+     * Firebase Auth without a popup inside the iframe.
+     * Only for the bridge — loaded HTML tools never see this.
+     * Returns { provider, accessToken, idToken } — never log those values.
+     */
+    async authCredential(providerId) {
+      const id = providerId || 'google';
+      if (id !== 'google') {
+        throw new Error('Hosted sign-in only supports Google for now.');
+      }
+      const accessToken = await Accounts.accessToken(id);
+      const bundle = await readBundle(id);
+      const idToken = (bundle && bundle.id_token) || null;
+      Audit.write({
+        kind: 'account', action: 'credential', target: id, dir: 'out',
+        note: 'Handed to live site for Firebase Auth',
+      });
+      return { provider: id, accessToken, idToken };
     },
 
     /**
@@ -378,6 +414,7 @@
           access_token: access,
           expires_at: expiresIn ? Date.now() + (Number(expiresIn) * 1000) : null,
           refresh_token: refresh,
+          id_token: tok.id_token || tok.idToken || bundle.id_token || null,
         };
         await writeBundle(providerId, bundle);
         Audit.write({ kind: 'account', action: 'refreshed', target: providerId, dir: 'local' });
@@ -410,6 +447,20 @@
         });
       }
       return out;
+    },
+
+    /**
+     * What a loaded tool may see — never tokens.
+     * connect / ensure are allowed so a tool can open the sign-in flow itself.
+     */
+    forTool() {
+      return {
+        has: (...a) => Accounts.has(...a),
+        profile: (...a) => Accounts.profile(...a),
+        connect: (...a) => Accounts.connect(...a),
+        ensure: (...a) => Accounts.ensure(...a),
+        providers: () => Accounts.providers(),
+      };
     },
   };
 

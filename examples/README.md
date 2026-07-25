@@ -17,13 +17,21 @@ list. That list is the shell's controls and it stays closed.
 
 | File | What it shows |
 |------|----------------|
-| `counter.html` | Smallest useful tool — Store, a notification, one API call |
+| `counter.html` | Smallest useful tool — Store, a notification, one built-in API call |
+| `need-api.html` | Custom API via `application/shelf-need` + `Net.call` (no fetch, no key in file) |
 | `checkin.html` | A real tool — location, reminders, hours on site |
 | `jobs-ping.html` | Background job declared in the HTML (`application/shelf-job`) |
 | `messages.html` | Read SMS via `Phone.messages` (Set up → Messages) |
-| `gmail-inbox.html` | List Gmail via `Net.call('gmail', …)` (Accounts → Google) |
-| `share-receiver.html` | Receive shares from other apps (`application/shelf-share`) |
+| `gmail-inbox.html` | List Gmail via `Net.call('gmail', …)` (Connect → Google) |
+| `share-receiver.html` | Minimal share demo (`application/shelf-share`) |
+| `shelf-inbox.html` | Catch-all inbox — Share / select text / paste / pick CSV (Keep, Claude, banks, RCS text) |
 
-When loaded through My files, Shelf injects `Store`, `Phone`, `Net`, `Keys`, `Accounts`, and
+### APIs in one minute
+
+1. Built-in: `await Net.call('pubmed', '/path', { params })` — never `fetch()`.
+2. New host: put `<script type="application/shelf-need">{ … }</script>` in the HTML, save under My files, then `Net.call('that-id', …)`.
+3. Keys: Connect → Advanced. Cloud mail/GitHub: Connect → Sign in. Never put secrets in the file.
+
+When loaded through My files, Shelf injects `Store`, `Phone`, `Net`, `Keys.has`, `Accounts.has`, and
 `guard.js`. Do not put `<script src="../lib/...">` tags in a loaded tool — the
 Capacitor bridge only exists on the parent page.

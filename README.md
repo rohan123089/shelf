@@ -68,12 +68,28 @@ No sync wait for local edits. When you change the file on this computer, add it 
 **Sign in with GitHub**, then **My files** → **Pick from GitHub**. Public repos work without
 sign-in; private ones need the GitHub sign-in (or a baked update token).
 
+### Share into Shelf (from other apps)
+
+Shelf already appears in Android’s **Share** sheet and in the **select text** menu
+(Keep, Messages, Claude, Chrome, bank apps, …).
+
+1. Rebuild/install after Incoming plugin changes (`npx cap sync android`, then ▶).
+2. Load `examples/shelf-inbox.html` under **My files** (auto-opens on share).
+3. From another app: **Share → Shelf**, or select text → **Shelf**.
+
+Use that path for anything with no API (Keep notes, Claude chats, RCS bubbles, bank CSV).
+Gmail / Tasks / SMS / calendar still use `Net.call` / `Phone.*` when available.
+
 ### Live websites (Firebase, etc.)
 
 For an app that already lives on the web and needs its own cloud (Firebase Auth/Firestore)
 **and** phone powers (notifications, camera, …): **My files** → **Open live site**. Shelf
 embeds the real URL. Copy `www/vendor/shelf-bridge.js` into that project and call
 `Shelf.notify(…)` when embedded. Same URL still works in a normal browser.
+
+Google popup login does not work inside that embed — sign in once under Connect (or the
+live-site banner), then the site uses `Shelf.authCredential('google')` for Firebase. See
+[`examples/HOSTED-SITES.md`](examples/HOSTED-SITES.md).
 
 **AI prompts:** on the phone, **What tools can do** → **For an AI** → **Copy live-website
 prompt** (HTML file tools use a different button). Details:

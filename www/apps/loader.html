@@ -58,11 +58,15 @@
   Opened tools fill the screen; phone back returns here.
   On the phone, tap an <strong>.html</strong> file elsewhere and choose <strong>Shelf</strong> to open it here.
   <strong>Share to Shelf</strong> from other apps sends text or files to a tool.
-  <strong>Open live site</strong> embeds your Firebase (or other) https app in Shelf and
-  gives it Phone / Store / Net through <code>shelf-bridge.js</code> — the site keeps its own cloud sync.
+  <strong>Open live site</strong> embeds a https app in Shelf. Sites you build can use
+  <code>shelf-bridge.js</code> for Phone / Store / Net. Sites you did not build (Google
+  login, etc.) use <strong>Open in browser</strong> — Shelf cannot change how their
+  sign-in works inside an embed.
   <strong>Add from link</strong> pulls a single HTML file into My files instead.
   <strong>Pick from GitHub</strong> after Connect → Sign in with GitHub.
   A pulled tool can declare <code>application/shelf-source</code> for <strong>Pull update</strong>.
+  A tool that needs a custom API can declare <code>application/shelf-need</code> —
+  saving the file opens that connection for you; paste any key under Connect.
   <strong>Add to home screen</strong> asks Android to put a shortcut on your launcher.
   See <a href="manual.html">what tools can do</a>.
 </p>
@@ -88,6 +92,7 @@
 
 <div id="gh-panel" hidden style="margin-top:12px">
   <label id="gh-panel-label">GitHub</label>
+  <p class="note" id="gh-status" style="margin:8px 0"></p>
   <div id="gh-browser"></div>
   <div class="strip" style="border:0; padding:0; margin-top:8px">
     <button class="btn" id="gh-back" type="button" hidden>Back</button>
@@ -174,6 +179,14 @@ function saySaved(r) {
   if (r.jobsArmed) {
     msg += ' Armed ' + r.jobsArmed + ' job' + (r.jobsArmed === 1 ? '' : 's') + '.';
   }
+  if (r.needsAdded && r.needsAdded.length) {
+    msg += ' Opened connection' + (r.needsAdded.length === 1 ? '' : 's') +
+      ' ' + r.needsAdded.join(', ') + '.';
+  }
+  if (r.needsMissingKey && r.needsMissingKey.length) {
+    msg += ' Paste a key under Connect → Advanced for ' +
+      r.needsMissingKey.join(', ') + '.';
+  }
   if (r.source) msg += ' Source remembered for Pull update.';
   say(msg);
 }
@@ -200,6 +213,7 @@ async function draw() {
       <div class="meta">${meta}</div>
       <div class="acts">
         <a href="${openHref}">Open</a>
+        ${hosted ? `<button type="button" data-browser="${f.id}">Open in browser</button>` : ''}
         ${Phone.isNative ? `<button type="button" data-pin="${f.id}">Add to home screen</button>` : ''}
         ${!hosted && f.source ? `<button type="button" data-gh="${f.id}">Pull update</button>` : ''}
         ${!hosted ? `<button type="button" data-up="${f.id}">Update</button>` : ''}
@@ -250,7 +264,7 @@ document.getElementById('live-add').onclick = async () => {
     document.getElementById('live-name').value = '';
     say(
       (r.updated ? 'Updated' : 'Saved') + ' live site ' + r.name +
-      '. Open it after the site includes vendor/shelf-bridge.js.'
+      '. Use Open for sites with shelf-bridge.js; Open in browser if Google login fails in the embed.'
     );
     draw();
   } catch (err) {
@@ -297,24 +311,54 @@ const ghState = { view: 'repos', repos: [], owner: null, repo: null, ref: 'main'
 
 function showGhPanel(on) {
   document.getElementById('gh-panel').hidden = !on;
+  if (on) document.getElementById('gh-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function ghSay(t) {
+  document.getElementById('gh-status').textContent = t || '';
+  say(t || '');
+}
+
+function renderGhSignIn(msg) {
+  const box = document.getElementById('gh-browser');
+  const label = document.getElementById('gh-panel-label');
+  const back = document.getElementById('gh-back');
+  label.textContent = 'GitHub';
+  back.hidden = true;
+  ghState.view = 'signin';
+  ghSay(msg || 'Sign in with GitHub to list your repos.');
+  box.innerHTML = `
+    <div class="file">
+      <b>Sign in required</b>
+      <div class="meta">Private repos need Connect → GitHub. Public files can also use Paste a GitHub URL below.</div>
+      <div class="acts">
+        <button type="button" data-gh-signin>Sign in with GitHub</button>
+        <a href="setup.html">Open Connect</a>
+      </div>
+    </div>`;
+}
+
+async function loadGhRepos() {
+  ghSay('Loading repos…');
+  ghState.view = 'repos';
+  ghState.repos = await Incoming.listGithubRepos();
+  ghState.stack = [];
+  renderGhBrowser();
+  ghSay(ghState.repos.length ? 'Pick a repo.' : 'No repos found on this account.');
 }
 
 async function openGhBrowser() {
-  if (!(await Accounts.has('github'))) {
-    say('Sign in with GitHub under Connect first.');
-    return;
-  }
   showGhPanel(true);
-  say('Loading repos…');
+  document.getElementById('gh-browser').innerHTML = '';
+  ghSay('Checking GitHub…');
   try {
-    ghState.view = 'repos';
-    ghState.repos = await Incoming.listGithubRepos();
-    ghState.stack = [];
-    renderGhBrowser();
-    say(ghState.repos.length ? 'Pick a repo.' : 'No repos found on this account.');
+    if (!(await Accounts.has('github'))) {
+      renderGhSignIn();
+      return;
+    }
+    await loadGhRepos();
   } catch (err) {
-    say(err.message || String(err));
-    showGhPanel(false);
+    renderGhSignIn(err.message || String(err));
   }
 }
 
@@ -358,31 +402,42 @@ function renderGhBrowser() {
 document.getElementById('gh-browse').onclick = openGhBrowser;
 document.getElementById('gh-close').onclick = () => {
   showGhPanel(false);
-  say('');
+  ghSay('');
 };
 document.getElementById('gh-back').onclick = async () => {
-  if (ghState.view === 'repos') return;
+  if (ghState.view === 'repos' || ghState.view === 'signin') return;
   if (ghState.stack.length) {
     const prev = ghState.stack.pop();
     ghState.path = prev;
-    say('Loading…');
+    ghSay('Loading…');
     try {
       ghState.listing = await Incoming.listGithubHtml(ghState.owner, ghState.repo, {
         path: ghState.path, ref: ghState.ref,
       });
       renderGhBrowser();
-      say('Pick a file or folder.');
+      ghSay('Pick a file or folder.');
     } catch (err) {
-      say(err.message || String(err));
+      ghSay(err.message || String(err));
     }
     return;
   }
   ghState.view = 'repos';
   renderGhBrowser();
-  say('Pick a repo.');
+  ghSay('Pick a repo.');
 };
 
 document.getElementById('gh-browser').onclick = async (e) => {
+  const signInBtn = e.target.closest('[data-gh-signin]');
+  if (signInBtn) {
+    ghSay('Opening GitHub…');
+    try {
+      await Accounts.connect('github');
+      await loadGhRepos();
+    } catch (err) {
+      renderGhSignIn(err.message || String(err));
+    }
+    return;
+  }
   const repoBtn = e.target.closest('[data-repo]');
   if (repoBtn) {
     const full = repoBtn.getAttribute('data-repo');
@@ -393,13 +448,13 @@ document.getElementById('gh-browser').onclick = async (e) => {
     ghState.path = '';
     ghState.stack = [];
     ghState.view = 'files';
-    say('Loading files…');
+    ghSay('Loading files…');
     try {
       ghState.listing = await Incoming.listGithubHtml(owner, repo, { path: '', ref: ghState.ref });
       renderGhBrowser();
-      say('Pick an HTML file.');
+      ghSay('Pick an HTML file.');
     } catch (err) {
-      say(err.message || String(err));
+      ghSay(err.message || String(err));
     }
     return;
   }
@@ -407,21 +462,21 @@ document.getElementById('gh-browser').onclick = async (e) => {
   if (dirBtn) {
     ghState.stack.push(ghState.path);
     ghState.path = dirBtn.getAttribute('data-dir');
-    say('Loading…');
+    ghSay('Loading…');
     try {
       ghState.listing = await Incoming.listGithubHtml(ghState.owner, ghState.repo, {
         path: ghState.path, ref: ghState.ref,
       });
       renderGhBrowser();
     } catch (err) {
-      say(err.message || String(err));
+      ghSay(err.message || String(err));
     }
     return;
   }
   const fileBtn = e.target.closest('[data-file]');
   if (fileBtn) {
     const path = fileBtn.getAttribute('data-file');
-    say('Pulling…');
+    ghSay('Pulling…');
     try {
       const r = await Incoming.pullGithub({
         owner: ghState.owner,
@@ -430,10 +485,11 @@ document.getElementById('gh-browser').onclick = async (e) => {
         ref: ghState.ref,
       });
       saySaved(r);
+      document.getElementById('gh-status').textContent = '';
       showGhPanel(false);
       draw();
     } catch (err) {
-      say(err.message || String(err));
+      ghSay(err.message || String(err));
     }
   }
 };
@@ -449,6 +505,20 @@ document.getElementById('save-paste').onclick = async () => {
 };
 
 document.getElementById('list').onclick = async (e) => {
+  const browser = e.target.closest('[data-browser]');
+  if (browser) {
+    const id = browser.getAttribute('data-browser');
+    const all = await files();
+    const f = all.find(x => x.id === id);
+    if (!f || !f.url) return;
+    try {
+      await Phone.open(f.url);
+      say('Opened in the phone browser. Google sign-in works there; Shelf powers do not.');
+    } catch (err) {
+      say(err.message || String(err));
+    }
+    return;
+  }
   const pin = e.target.closest('[data-pin]');
   if (pin) {
     const id = pin.getAttribute('data-pin');

@@ -26,7 +26,7 @@
   let resolveReady;
   const ready = new Promise(r => { resolveReady = r; });
 
-  function db() { return window.Store.ns(NS); }
+  function db() { return (window.Store.__ns || window.Store.ns)(NS); }
 
   function host(base) {
     try { return new URL(base).host; } catch (_) { return null; }
@@ -89,7 +89,7 @@
       window.SERVICES[conn.id] = { ...saved[conn.id], userAdded: true };
 
       // Opening a new door is itself an event worth recording.
-      Audit.write({
+      (window.__ShelfAudit || Audit).write({
         kind: 'conn', action: 'added', target: h, dir: 'local',
         note: `${conn.label} — this app may now reach ${h}`,
       });
@@ -106,9 +106,10 @@
       await db().set('list', saved);
       delete window.SERVICES[id];
 
-      if (window.Keys) await Keys.clear(id);   // the key goes with it
+      if (window.__ShelfKeyVault) await __ShelfKeyVault.clear(id);
+      else if (window.Keys) await Keys.clear(id);   // the key goes with it
 
-      Audit.write({
+      (window.__ShelfAudit || Audit).write({
         kind: 'conn', action: 'removed', target: host(gone.base) || id, dir: 'local',
         note: `${gone.label} — no longer reachable`,
       });
@@ -125,6 +126,15 @@
       return Object.entries(window.SERVICES).map(([id, c]) => ({
         id, ...c, host: host(c.base), builtIn: !c.userAdded,
       }));
+    },
+
+    /** Read-only view for loaded tools — never add/remove. */
+    forTool() {
+      return {
+        ready: Connections.ready,
+        list: (...a) => Connections.list(...a),
+        all: () => Connections.all(),
+      };
     },
   };
 

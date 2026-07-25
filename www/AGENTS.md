@@ -131,13 +131,15 @@ steps later. See **Jobs** below and `examples/jobs-ping.html`.
 **My files** (`apps/loader.html`) saves HTML in `Store.ns('_apps')`. **Run**
 (`apps/run.html`) opens one in a same-origin `iframe` with `srcdoc`.
 
-Before the tool's HTML, the runner injects, in order: a shim that aliases the parent's
-`Store`, `Phone`, `Net`, `Keys`, `Accounts`, `Audit`, `Jobs`, `Incoming`, `SERVICES`, and `Connections` onto the iframe
-(and sets `window.__app` to `file:<name>` for the Activity log); then `guard.js` inside
-the iframe so its `fetch` / XHR / WebSocket / sendBeacon are patched; then `shell.css`
-plus a full-bleed override (no Shelf chrome — the tool owns the screen; use the phone
-back button to leave); then the file. Do not re-load `store.js` / `phone.js` / `net.js`
-in the iframe — Capacitor's plugin bridge only exists on the parent.
+Before the tool's HTML, the runner injects, in order: a **sealed** shim from
+`ToolAPI` (Store without `_` namespaces, `Net.call`/`test` only — no `raw`,
+`Keys.has` only — no `get`, Accounts.has only, read-only Connections, no
+`Guard.rawFetch`); then `guard.js` inside the iframe (which does **not** expose
+`rawFetch` when `__app` is `file:…`); then a strict CSP; then `shell.css` plus a
+full-bleed override; then the file. While the tool is open the parent window is
+also sealed (`ToolAPI.lockParent`) so `parent.Keys.get` cannot steal vaulted
+secrets. Do not re-load `store.js` / `phone.js` / `net.js` in the iframe —
+Capacitor's plugin bridge only exists on the parent.
 
 Adding a file with the **same name** replaces the existing tool in place (same id). Use
 **Update** on a row, or **Add or update**, so you do not collect duplicates.
@@ -154,6 +156,12 @@ hosted project, then `await Shelf.notify(…)`, `Shelf.store('ns')`, `Shelf.net(
 Only that site’s origin may call the bridge. Browser visitors without Shelf still use the
 same URL; `Shelf.isEmbedded` is false and the site runs normally.
 
+**Google sign-in on a live site:** popup/redirect Google login does **not** work in the
+iframe (Google blocks it). For a site **you did not build**, use **Open in browser** —
+Shelf cannot rewrite someone else’s login. For a site **you build**, sign in once under
+Connect / the banner, then call `Shelf.authCredential('google')` and finish Firebase with
+`signInWithCredential`. See [`examples/HOSTED-SITES.md`](../examples/HOSTED-SITES.md).
+
 **Add from link** (My files) pulls a hosted **https** HTML page into My files and runs it
 like any other tool (same-origin `srcdoc`). Prefer that for single-file Shelf tools; use
 **Open live site** when the app needs its own Firebase/CDN stack *and* phone powers.
@@ -164,8 +172,45 @@ like any other tool (same-origin `srcdoc`). Prefer that for single-file Shelf to
 </script>
 ```
 
+### Calling an API from an HTML tool (keep this simple)
+
+1. Prefer a **built-in** service name (`pubmed`, `openai`, `gmail`, …) and call:
+
+```js
+const r = await Net.call('pubmed', '/esearch.fcgi', {
+  params: { db: 'pubmed', term: 'test', retmode: 'json' },
+});
+```
+
+2. If the host is **new**, declare it in the HTML. Do **not** call `Connections.add()`
+   from the tool. Saving the file under My files opens the door:
+
+```html
+<script type="application/shelf-need">
+{
+  "id": "canvas",
+  "label": "Canvas",
+  "base": "https://school.instructure.com/api/v1",
+  "auth": { "in": "header", "name": "Authorization", "prefix": "Bearer " },
+  "help": "Canvas → Account → New Access Token"
+}
+</script>
+```
+
+```js
+await Net.call('canvas', '/users/self');
+```
+
+3. If the connection needs a key, tell the person: **Connect → Advanced** (paste).
+4. Catch errors and show `err.message`. Optionally gate with `Keys.has` / `Accounts.has`.
+
 **Add to home screen** (phone only) asks Android to put a launcher shortcut for that
 tool. Tap it later and Shelf opens that file. See `Phone.pinHome`.
+
+**Share / select text into Shelf:** Android’s Share sheet and the select-text menu both
+list Shelf (after a synced install). Tools declare `<script type="application/shelf-share">`;
+`examples/shelf-inbox.html` is the catch-all. Use this for sources with no API (Keep,
+Claude chats, RCS text, bank CSV). Payload lands as `window.__incomingShare`.
 
 A loaded tool is exactly as constrained and logged as anything else. There is no
 separate API for loaded tools. An example written for the loader is the same HTML you
@@ -422,7 +467,9 @@ same encrypted vault as Keys. Tools never see them.
 
 ```js
 await Accounts.has('google');                 // connected?
+await Accounts.ensure('google');              // sign in from the tool if needed
 await Net.call('gmail', '/users/me/messages', { params: { maxResults: 10 } });
+await Net.call('tasks', '/users/@me/lists');  // Google Tasks — same Google sign-in
 
 await Accounts.has('microsoft');
 await Net.call('outlook', '/me/messages', { params: { $top: 10 } });
@@ -433,11 +480,16 @@ await Net.call('github', '/user/repos', { params: { per_page: 10 } });
 
 `Net` attaches the Bearer token when a service has `auth: { in: 'oauth', provider: '…' }`.
 Sign in once under **Connect** (needs OAuth client ids baked via secrets / Actions, or
-pasted in the builder section).
+pasted in the builder section). A tool can also call `Accounts.ensure('google')` so the
+person never has to leave the tool to sign in.
 
 **Do not** invent a second OAuth path inside a tool. **Do not** use Accounts for calendar,
 contacts, or SMS. **Do not** expect Claude.ai / ChatGPT / Gemini website logins to unlock
 API keys — those stay under Connect → Advanced (paste).
+
+If Google was already connected before Tasks shipped, disconnect and sign in again once so
+the new Tasks scope is granted. Enable **Google Tasks API** on the same Cloud project as
+the OAuth client.
 
 ### Where you are
 
@@ -493,9 +545,11 @@ await Phone.pinHome({                  // Android home-screen shortcut
 This is the part that makes the rest of the contract real rather than aspirational.
 
 **`guard.js` replaces `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` and
-`sendBeacon`** with versions that refuse any host the shell doesn't know. A pasted-in
-tracking script, a forgotten CDN link, a tool quietly phoning home — all of it fails, and
-gets logged as an attempt. Local loading is untouched.
+`sendBeacon`** with versions that refuse **every non-local URL** — including hosts
+that already have a service entry. A pasted-in tracking script, a forgotten CDN
+link, a tool quietly phoning home — all of it fails, and gets logged as an
+attempt. Local loading is untouched. The only egress is `Net.call` → CapacitorHttp
+/ the shell's private raw fetch.
 
 A host becomes known **only** by being a service — either shipped in `lib/services.js` or
 added by the user on the Connections screen. There is no third place, and no other door.
@@ -594,14 +648,18 @@ full capability list.
 >    Guard blocks or hangs direct calls by design — that is **not** a Capacitor/CORS/Android
 >    bug; do not edit native config.
 > 6. Never put an API key or OAuth token in the code. Name a service; Net attaches it.
->    Cloud mail/GitHub: Connect → Google / Microsoft / GitHub. AI keys: Connect → Advanced.
+>    Cloud mail/Tasks/GitHub: Connect → Google / Microsoft / GitHub (or Accounts.ensure from the tool). AI keys: Connect → Advanced.
 > 7. `Phone.*` is safe in a browser. Gate phone-only UI on `Phone.isNative`.
 > 8. Background work: `Jobs.arm(...)` or `<script type="application/shelf-job">` in the HTML.
-> 9. Optional share: `application/shelf-share`. Update source: `application/shelf-source`.
+> 9. Optional: `application/shelf-share`, `application/shelf-source`, `application/shelf-need`.
 > 10. Calendar / contacts / SMS are phone permissions — not OAuth.
 >
+> APIs: prefer built-in `Net.call('pubmed', …)`. New host → declare
+> `application/shelf-need` in the HTML (My files save opens it). Never
+> `Connections.add()` from the tool. Keys → Connect → Advanced.
+>
 > DOORS: `Net.call` · `Phone.*` · `Store.ns` · `Jobs.*` / shelf-job.
-> Unknown host → STOP; user adds Connections.
+> Unknown host without shelf-need → STOP; add the block or Connect → Connections.
 >
 > Build one self-contained HTML tool that does: \<what I want\>.
 > Paste the full capability list from **What tools can do → For an AI → Copy HTML-tool
@@ -641,8 +699,12 @@ full capability list.
 > SHELF API when embedded: notify, remind, alarm, photo, scan, listen, speak, share,
 > shareFile, tap, copy, paste, where, online, device, keepAwake, allowSleep, open, dial,
 > text, contacts, messages, addEvent, listEvents, saveFile, pickFile, directions,
-> showOnMap, store(ns), net(service, path, opts), accounts*, jobsArm/Cancel/List/Run,
-> and `Shelf.call('Phone.scan', [])` for any bridged op.
+> showOnMap, store(ns), net(service, path, opts), accounts*, authCredential('google'),
+> jobsArm/Cancel/List/Run, and `Shelf.call('Phone.scan', [])` for any bridged op.
+>
+> GOOGLE AUTH: do not use signInWithPopup/Redirect when embedded. Use Shelf Connect /
+> the live-site banner, then `Shelf.authCredential('google')` → Firebase
+> `signInWithCredential(GoogleAuthProvider.credential(idToken||null, accessToken))`.
 >
 > NOT for live sites: `application/shelf-job` / share / source blocks (those are My files
 > HTML). Guard does not apply to your Firebase CDN on the live page.
@@ -680,7 +742,7 @@ full capability list.
 > const text = r.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
 > ```
 >
-> Known services include `gemini`, `openai`, `anthropic`, `gmail`, `outlook`, `github`, and
+> Known services include `gemini`, `openai`, `anthropic`, `gmail`, `tasks`, `outlook`, `github`, and
 > others in `lib/services.js`. Rewrite my tool to follow all of this. Change nothing
 > outside the HTML file.
 > Prefer pasting **Copy fix-hang prompt** from the phone (includes full capabilities).

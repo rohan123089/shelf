@@ -26,7 +26,7 @@
 
   const page = () =>
     window.__app ||
-    (location.pathname.split('/').pop() || 'index.html').replace(/\.html$/, '');
+    ((location.pathname || location.href || 'index.html').split('/').pop() || 'index.html').replace(/\.html$/, '');
 
   let queue = Promise.resolve();          // writes stay in order
 
@@ -68,7 +68,7 @@
 
       queue = queue.then(async () => {
         try {
-          const db = window.Store && Store.ns('_audit');
+          const db = window.Store && (Store.__ns || Store.ns)('_audit');
           if (!db) return;
           const all = await db.get('entries', []);
           all.unshift(line);
@@ -94,12 +94,12 @@
     },
 
     async entries() {
-      const db = window.Store && Store.ns('_audit');
+      const db = window.Store && (Store.__ns || Store.ns)('_audit');
       return db ? db.get('entries', []) : [];
     },
 
     async clear() {
-      const db = window.Store && Store.ns('_audit');
+      const db = window.Store && (Store.__ns || Store.ns)('_audit');
       if (db) await db.set('entries', []);
     },
 
@@ -107,5 +107,6 @@
     host,
   };
 
+  window.__ShelfAudit = Audit;
   window.Audit = Audit;
 })();

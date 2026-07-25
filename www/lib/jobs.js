@@ -30,7 +30,7 @@
 (function () {
   'use strict';
 
-  const db = () => Store.ns('_jobs');
+  const db = () => (Store.__ns || Store.ns)('_jobs');
   const KEY = 'list';
 
   const STEPS = new Set([
@@ -166,11 +166,17 @@
       return;
     }
     if (do_ === 'store.set') {
+      if (!step.ns || String(step.ns).charAt(0) === '_') {
+        throw new Error('Jobs store.set cannot use a shell namespace.');
+      }
       const n = Store.ns(step.ns);
       await n.set(step.key, step.value);
       return;
     }
     if (do_ === 'store.update') {
+      if (!step.ns || String(step.ns).charAt(0) === '_') {
+        throw new Error('Jobs store.update cannot use a shell namespace.');
+      }
       const n = Store.ns(step.ns);
       const op = step.op || 'inc';
       await n.update(step.key, step.fallback != null ? step.fallback : 0, v => {
@@ -188,6 +194,9 @@
         body: step.body,
       });
       if (step.save && step.save.ns && step.save.key) {
+        if (String(step.save.ns).charAt(0) === '_') {
+          throw new Error('Jobs net save cannot use a shell namespace.');
+        }
         await Store.ns(step.save.ns).set(step.save.key, r);
       }
       return r;
@@ -198,8 +207,8 @@
     const list = await all();
     const job = list.find(j => j.id === id);
     if (!job) throw new Error('No job "' + id + '".');
-    if (window.Audit) {
-      Audit.write({
+    if (window.__ShelfAudit || window.Audit) {
+      (window.__ShelfAudit || Audit).write({
         kind: 'phone', action: 'job-run', target: id, dir: 'local',
         note: (reason || 'manual') + ' · ' + (job.from || ''),
       });
