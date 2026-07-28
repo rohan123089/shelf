@@ -246,3 +246,16 @@ Put a schedule in the file itself:
 
 My files arms those blocks on add/update. Or call `Jobs.arm({ ... })` from the tool.
 Try `examples/jobs-ping.html`. Details: `www/AGENTS.md` → Jobs.
+
+### Inbound (Pi / Cloud Functions)
+
+Shelf has no always-on listener for the outside world. The shell can hold **one** Firebase
+Cloud Messaging connection so a Pi (or any Cloud Function) can wake the phone while Shelf
+is closed. Activity logs each receive.
+
+1. Deploy `functions/` (see `functions/README.md`).
+2. Bake `SHELF_GOOGLE_SERVICES_JSON` + optional `SHELF_FN_BASE` in Actions secrets.
+3. On the phone: **Connect → Inbound** — enable push, paste the invoke key, subscribe a channel (e.g. `pi`).
+4. Load `examples/inbox-pi.html` under My files, or call `Inbox.subscribe` / `Net.call('shelf_fn', …)` from a tool.
+
+Details: `www/AGENTS.md` → Inbox.

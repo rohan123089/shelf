@@ -47,6 +47,7 @@ jobs:
           MICROSOFT: ${{ secrets.MICROSOFT_ANDROID_CLIENT_ID }}
           GITHUB_OAUTH: ${{ secrets.GITHUB_OAUTH_CLIENT_ID }}
           GITHUB_OAUTH_SECRET: ${{ secrets.GITHUB_OAUTH_CLIENT_SECRET }}
+          SHELF_FN_BASE: ${{ secrets.SHELF_FN_BASE }}
         run: |
           node <<'NODE'
           const fs = require('fs');
@@ -56,6 +57,7 @@ jobs:
           if (process.env.MICROSOFT) out.microsoftAndroidClientId = process.env.MICROSOFT;
           if (process.env.GITHUB_OAUTH) out.githubOAuthClientId = process.env.GITHUB_OAUTH;
           if (process.env.GITHUB_OAUTH_SECRET) out.githubOAuthClientSecret = process.env.GITHUB_OAUTH_SECRET;
+          if (process.env.SHELF_FN_BASE) out.shelfFnBase = process.env.SHELF_FN_BASE;
           if (Object.keys(out).length) {
             fs.writeFileSync(
               'www/lib/secrets.js',
@@ -68,10 +70,24 @@ jobs:
           NODE
 
       - name: Create the Android project
+        env:
+          GOOGLE_SERVICES: ${{ secrets.SHELF_GOOGLE_SERVICES_JSON }}
         run: |
           npx cap add android || true      # already exists on later runs
           npx cap sync android
           bash scripts/patch-android-apk-install.sh
+          # Optional FCM: raw JSON or base64 of google-services.json
+          if [ -n "$GOOGLE_SERVICES" ]; then
+            mkdir -p android/app
+            if printf '%s' "$GOOGLE_SERVICES" | grep -q '"project_info"'; then
+              printf '%s' "$GOOGLE_SERVICES" > android/app/google-services.json
+            else
+              printf '%s' "$GOOGLE_SERVICES" | base64 -d > android/app/google-services.json
+            fi
+            bash scripts/patch-android-fcm.sh
+          else
+            echo "No SHELF_GOOGLE_SERVICES_JSON — inbound FCM disabled for this build"
+          fi
 
       # Must run AFTER android/ exists — otherwise @capacitor/assets skips and the
       # APK keeps the default Capacitor icon.

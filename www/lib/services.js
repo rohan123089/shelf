@@ -267,6 +267,25 @@ window.SERVICES = {
     hint: 'Connect → Microsoft',
   },
 
+  /*
+     Shelf Cloud Functions — shared FCM wake + HTTPS.
+     Base URL: bake SHELF_FN_BASE in Releases, or paste under Connect → Advanced
+     after adding a Connections override. Key is never in HTML tools.
+  */
+  shelf_fn: {
+    label: 'Shelf functions',
+    base: _S.shelfFnBase || 'https://us-central1-shelf-app.cloudfunctions.net',
+    auth: { in: 'header', name: 'X-Shelf-Fn-Key' },
+    advanced: true,
+    test: {
+      path: '/topic',
+      method: 'POST',
+      body: { channel: '_shelf_test', token: 'test', op: 'subscribe' },
+    },
+    help: 'Shared Firebase functions for inbound wake. Paste the invoke key from functions/README. Connect → Inbound to subscribe channels. Base URL can be baked as SHELF_FN_BASE.',
+    hint: 'X-Shelf-Fn-Key value',
+  },
+
 };
 
 /* ============================================================

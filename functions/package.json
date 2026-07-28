@@ -1,0 +1,17 @@
+{
+  "name": "shelf-functions",
+  "description": "Shelf shared Cloud Functions — FCM push + HTTPS for Net.call",
+  "engines": {
+    "node": "22"
+  },
+  "main": "index.js",
+  "private": true,
+  "scripts": {
+    "serve": "firebase emulators:start --only functions",
+    "deploy": "firebase deploy --only functions"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0"
+  }
+}

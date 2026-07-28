@@ -31,6 +31,7 @@ describe('SERVICES audit', () => {
       'pubmed',
       'rxnorm',
       'semanticscholar',
+      'shelf_fn',
       'tasks',
       'trials',
       'unpaywall',

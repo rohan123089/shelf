@@ -5,7 +5,8 @@ The contract for building **tools** in this project lives at
 
 Shelf is a shell. Tools are HTML files you load on the phone. Read the contract in full
 before writing or changing anything in `www/`. It covers the shared data layer, the API
-layer, the phone layer, background Jobs, and the two rules enforced at runtime:
+layer, the phone layer, background Jobs, inbound Inbox (FCM), and the two rules enforced
+at runtime:
 
 - **Tools never reach outside on their own.** `guard.js` blocks any `fetch` to a host
   that isn't declared in `lib/services.js` / Connections. The only door out is `Net.call()`.

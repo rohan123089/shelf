@@ -99,6 +99,58 @@
 </section>
 
 <section class="sec">
+  <h2>Inbound</h2>
+  <p class="help">
+    Shared Firebase wake path. A Pi or any Cloud Function POSTs to Shelf functions;
+    this phone gets a notification while Shelf is closed. Channel names are secrets
+    (like ntfy topics). Paste the invoke key below, enable push, then add a channel.
+  </p>
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <b>Push</b>
+        <div class="meta" id="inbox-status">Checking…</div>
+      </div>
+      <span class="state mid" id="inbox-state">—</span>
+    </div>
+    <div class="row">
+      <button class="btn" id="inbox-enable">Enable push</button>
+      <button class="btn" id="inbox-resync">Resync channels</button>
+    </div>
+    <div class="msg" id="inbox-msg"></div>
+  </div>
+  <div class="card">
+    <b>Shelf functions key</b>
+    <div class="meta">Same <code>SHELF_FN_KEY</code> as on the Cloud Functions. Never put it in an HTML tool.</div>
+    <div class="row">
+      <input type="password" id="inbox-key" placeholder="X-Shelf-Fn-Key"
+             autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="btn" id="inbox-save-key">Save key</button>
+    </div>
+    <div class="msg" id="inbox-key-msg"></div>
+  </div>
+  <div class="card">
+    <b>Channels</b>
+    <div class="meta" id="inbox-channels">None yet.</div>
+    <div class="row">
+      <input type="text" id="inbox-channel" placeholder="pi"
+             autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="btn" id="inbox-add">Subscribe</button>
+    </div>
+    <div id="inbox-channel-list"></div>
+    <div class="msg" id="inbox-ch-msg"></div>
+  </div>
+  <div class="card">
+    <b>Pi / curl</b>
+    <div class="meta">Copy into the Pi boot script. Other functions use the same <code>/push</code> URL.</div>
+    <pre class="draft" id="inbox-curl" style="margin-top:10px; font-size:11px; white-space:pre-wrap; word-break:break-all;"></pre>
+    <div class="row">
+      <button class="btn" id="inbox-copy-curl">Copy curl</button>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
   <h2>Advanced · AI keys</h2>
   <p class="help">
     Optional. Gemini, Claude, and OpenAI need each person’s own API key —
@@ -138,6 +190,7 @@
 <script src="../lib/net.js"></script>
 <script src="../lib/phone.js"></script>
 <script src="../lib/jobs.js"></script>
+<script src="../lib/inbox.js"></script>
 <script>
 const LABELS = {
   notifications: { title: 'Notifications', hint: 'Reminders and alerts from tools' },
@@ -412,6 +465,123 @@ async function renderAiKeys() {
   });
 }
 
+async function renderInbound() {
+  if (!window.Inbox) {
+    document.getElementById('inbox-status').textContent = 'Inbox not loaded.';
+    return;
+  }
+  const st = await Inbox.status();
+  const stateEl = document.getElementById('inbox-state');
+  const statusEl = document.getElementById('inbox-status');
+  if (!st.available) {
+    stateEl.className = 'state mid';
+    stateEl.textContent = 'browser';
+    statusEl.textContent = 'Push needs the installed Android app with google-services.json baked in.';
+  } else if (st.hasToken) {
+    stateEl.className = 'state ok';
+    stateEl.textContent = 'ready';
+    statusEl.textContent = 'Token ' + st.token + ' · permission ' + st.permission;
+  } else {
+    stateEl.className = 'state mid';
+    stateEl.textContent = st.permission || 'off';
+    statusEl.textContent = 'Tap Enable push. Base: ' + (st.base || '—');
+  }
+
+  const channels = st.channels || [];
+  document.getElementById('inbox-channels').textContent = channels.length
+    ? channels.length + ' subscribed'
+    : 'None yet.';
+  document.getElementById('inbox-channel-list').innerHTML = channels.map(ch => `
+    <div class="row" style="margin-top:8px">
+      <span class="meta" style="flex:1">${ch}</span>
+      <button class="btn" type="button" data-unsub="${ch}">Remove</button>
+    </div>
+  `).join('');
+  document.getElementById('inbox-channel-list').querySelectorAll('[data-unsub]').forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        await Inbox.unsubscribe(btn.getAttribute('data-unsub'));
+        msg(document.getElementById('inbox-ch-msg'), 'Removed.', true);
+        renderInbound();
+      } catch (e) {
+        msg(document.getElementById('inbox-ch-msg'), e.message || String(e), false);
+      }
+    };
+  });
+
+  const ch = document.getElementById('inbox-channel').value.trim() || 'pi';
+  document.getElementById('inbox-curl').textContent = Inbox.curlExample(ch, { ping: true });
+}
+
+document.getElementById('inbox-enable').onclick = async () => {
+  const m = document.getElementById('inbox-msg');
+  msg(m, 'Registering…', true);
+  try {
+    const r = await Inbox.init();
+    if (!r.ok) throw new Error(r.reason || 'Push not available');
+    msg(m, r.token ? 'Push enabled.' : 'Registered — waiting for token.', true);
+    renderInbound();
+  } catch (e) {
+    msg(m, e.message || String(e), false);
+  }
+};
+
+document.getElementById('inbox-resync').onclick = async () => {
+  const m = document.getElementById('inbox-msg');
+  msg(m, 'Syncing…', true);
+  try {
+    await Inbox.init();
+    const r = await Inbox.resyncAll();
+    msg(m, 'Synced ' + r.synced + (r.errors.length ? ' · ' + r.errors[0].reason : ''), !r.errors.length);
+    renderInbound();
+  } catch (e) {
+    msg(m, e.message || String(e), false);
+  }
+};
+
+document.getElementById('inbox-save-key').onclick = async () => {
+  const m = document.getElementById('inbox-key-msg');
+  try {
+    await Keys.set('shelf_fn', document.getElementById('inbox-key').value);
+    document.getElementById('inbox-key').value = '';
+    msg(m, 'Saved. Resync channels if you already subscribed.', true);
+  } catch (e) {
+    msg(m, e.message || String(e), false);
+  }
+};
+
+document.getElementById('inbox-add').onclick = async () => {
+  const m = document.getElementById('inbox-ch-msg');
+  const ch = document.getElementById('inbox-channel').value;
+  msg(m, 'Subscribing…', true);
+  try {
+    await Inbox.subscribe(ch);
+    msg(m, 'Subscribed to ' + ch.trim().toLowerCase() + '.', true);
+    document.getElementById('inbox-channel').value = '';
+    renderInbound();
+  } catch (e) {
+    msg(m, e.message || String(e), false);
+    renderInbound();
+  }
+};
+
+document.getElementById('inbox-channel').addEventListener('input', () => {
+  if (!window.Inbox) return;
+  const ch = document.getElementById('inbox-channel').value.trim() || 'pi';
+  document.getElementById('inbox-curl').textContent = Inbox.curlExample(ch, { ping: true });
+});
+
+document.getElementById('inbox-copy-curl').onclick = async () => {
+  const text = document.getElementById('inbox-curl').textContent;
+  try {
+    if (window.Phone && Phone.copy) await Phone.copy(text);
+    else await navigator.clipboard.writeText(text);
+    msg(document.getElementById('inbox-ch-msg'), 'Copied.', true);
+  } catch (e) {
+    msg(document.getElementById('inbox-ch-msg'), e.message || String(e), false);
+  }
+};
+
 document.getElementById('refresh-perms').onclick = refreshPerms;
 document.getElementById('ask').onclick = async () => {
   const btn = document.getElementById('ask');
@@ -452,6 +622,8 @@ refreshPerms();
 renderAccounts();
 renderBuilder();
 renderAiKeys();
+renderInbound();
+if (window.Inbox) Inbox.init().catch(() => {});
 </script>
 </body>
 </html>

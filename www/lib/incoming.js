@@ -535,6 +535,14 @@
       }
     } catch (_) {}
 
+    let inboxChannels = 0;
+    try {
+      if (window.Inbox && Inbox.fromHtml) {
+        const ch = await Inbox.fromHtml(html, { from: 'file:' + name });
+        inboxChannels = ch.filter(c => !c.error).length;
+      }
+    } catch (_) {}
+
     let needs = { added: [], skipped: [], missingKey: [] };
     try {
       needs = await applyShelfNeeds(html);
@@ -545,6 +553,7 @@
       name,
       updated: i >= 0,
       jobsArmed,
+      inboxChannels,
       source: nextSource,
       needsAdded: needs.added,
       needsSkipped: needs.skipped,

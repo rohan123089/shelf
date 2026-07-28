@@ -1,9 +1,15 @@
-node_modules/
+﻿node_modules/
 /android/
 .DS_Store
 **/.gradle/
 **/build/
+functions/node_modules/
+firebase-debug.log
+firebase-debug.*.log
 
 # never commit the signing key
 *.jks
 *.keystore
+
+# never commit google-services (bake via CI secret)
+**/google-services.json

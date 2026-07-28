@@ -92,6 +92,7 @@ describe('actions audit', () => {
     assert.ok(groups.has('Bring data in'));
     assert.ok(groups.has('Phone'));
     assert.ok(groups.has('Jobs'));
+    assert.ok(groups.has('Inbox'));
     assert.ok(groups.has('Data'));
     assert.ok(groups.has('APIs'));
     assert.ok(groups.has('Keys'));
@@ -107,6 +108,7 @@ describe('actions audit', () => {
       'net', 'addHostedSite', 'shelf-bridge', 'authCredential', 'shelf-need', 'api-recipe',
       'shelf-share', 'incomingShare', 'bring-in', 'bring-in-map',
       'jobs-arm', 'jobs-when', 'jobs-html', 'jobs-steps', 'jobs-list', 'jobs-run', 'jobs-cancel', 'jobs-limits',
+      'inbox-sub', 'inbox-html', 'inbox-recent', 'inbox-fn',
     ]) {
       assert.ok(ids.has(id), 'MANUAL missing id: ' + id);
     }
@@ -148,6 +150,7 @@ describe('actions audit', () => {
       const html = fs.readFileSync(path.join(ROOT, rel), 'utf8');
       assert.ok(html.includes('jobs.js'), rel + ' should load jobs.js');
       assert.ok(html.includes('accounts.js'), rel + ' should load accounts.js');
+      assert.ok(html.includes('inbox.js'), rel + ' should load inbox.js');
     }
   });
 });

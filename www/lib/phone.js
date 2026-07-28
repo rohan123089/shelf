@@ -141,6 +141,17 @@
       results.notifications = 'unavailable';
     }
 
+    const PN = plugin('PushNotifications');
+    if (PN && PN.requestPermissions) {
+      try {
+        const p = await PN.requestPermissions();
+        results.push = permStatus(p);
+        if (PN.register) await PN.register();
+      } catch (_) {
+        results.push = 'error';
+      }
+    }
+
     results.calendar = await allow('calendar');
     results.location = await allow('location');
     results.camera = await allow('camera');

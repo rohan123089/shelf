@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pi inbox</title>
+<!--
+  Example TOOL — inbound FCM channel.
+  Load via My files. Connect → Inbound first (push + Shelf functions key).
+-->
+<script type="application/shelf-inbox">
+{ "channel": "pi", "notify": true }
+</script>
+</head>
+<body>
+<header class="mast"><h1>Pi inbox</h1></header>
+<p class="note">
+  When the Pi boots it should POST to Shelf <code>/ping</code> (see Connect → Inbound curl).
+  This screen shows recent pings stashed on the phone. Activity logs each receive.
+</p>
+<div class="strip" style="border:0; padding:0; margin-top:16px">
+  <button class="btn" id="refresh">Refresh</button>
+  <button class="btn" id="copy">Copy Pi curl</button>
+  <button class="btn" id="sub">Subscribe pi</button>
+</div>
+<p class="note" id="note"></p>
+<pre class="note" id="list" style="white-space:pre-wrap; font-family:var(--mono); font-size:12px; margin-top:16px"></pre>
+<script>
+const note = document.getElementById('note');
+const list = document.getElementById('list');
+const say = t => { note.textContent = t; };
+
+async function draw() {
+  const rows = await Inbox.recent('pi', { limit: 30 });
+  if (!rows.length) {
+    list.textContent = 'No pings yet.';
+    return;
+  }
+  list.textContent = rows.map(m => {
+    const when = m.at ? new Date(m.at).toLocaleString() : '';
+    return when + ' · ' + (m.title || m.kind || 'ping') +
+      (m.body ? '\n  ' + m.body : '');
+  }).join('\n\n');
+}
+
+document.getElementById('refresh').onclick = async () => {
+  await draw();
+  say('Updated.');
+};
+
+document.getElementById('copy').onclick = async () => {
+  const text = Inbox.curlExample('pi', { ping: true });
+  try {
+    if (Phone.copy) await Phone.copy(text);
+    else await navigator.clipboard.writeText(text);
+    say('Copied curl. Paste on the Pi.');
+  } catch (e) {
+    say(e.message || String(e));
+  }
+};
+
+document.getElementById('sub').onclick = async () => {
+  try {
+    await Inbox.subscribe('pi');
+    say('Subscribed to pi.');
+  } catch (e) {
+    say(e.message || String(e));
+  }
+};
+
+draw().catch(e => say(e.message || String(e)));
+</script>
+</body>
+</html>

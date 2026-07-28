@@ -195,6 +195,19 @@
     jobsRun: function (id) {
       return call('Jobs.run', [id]);
     },
+
+    inboxSubscribe: function (channel) {
+      return call('Inbox.subscribe', [channel]);
+    },
+    inboxUnsubscribe: function (channel) {
+      return call('Inbox.unsubscribe', [channel]);
+    },
+    inboxList: function () {
+      return call('Inbox.list', []);
+    },
+    inboxRecent: function (channel, opts) {
+      return call('Inbox.recent', [channel, opts || {}]);
+    },
   };
 
   Object.defineProperty(Shelf, 'isNative', {

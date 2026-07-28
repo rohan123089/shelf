@@ -89,12 +89,13 @@
 <script src="../lib/net.js"></script>
 <script src="../lib/phone.js"></script>
 <script src="../lib/jobs.js"></script>
+<script src="../lib/inbox.js"></script>
 <script src="../lib/manual.js"></script>
 <script>
 const note = document.getElementById('note');
 const say = t => { note.textContent = t; };
 
-const GROUPS = ['Data', 'Phone', 'APIs', 'Keys', 'Accounts', 'Jobs', 'Limits'];
+const GROUPS = ['Data', 'Phone', 'APIs', 'Keys', 'Accounts', 'Jobs', 'Inbox', 'Limits'];
 
 function byGroup() {
   const out = {};
@@ -174,7 +175,8 @@ const HEADER = `<script src="../lib/guard.js"><\/script>
 <script src="../lib/accounts.js"><\/script>
 <script src="../lib/net.js"><\/script>
 <script src="../lib/phone.js"><\/script>
-<script src="../lib/jobs.js"><\/script>`;
+<script src="../lib/jobs.js"><\/script>
+<script src="../lib/inbox.js"><\/script>`;
 
 function buildBrief() {
   const lines = [];

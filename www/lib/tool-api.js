@@ -14,7 +14,7 @@
     return function () {
       throw new Error(
         what + ' is not available to tools. ' +
-        'Use Net.call, Phone.*, Store.ns("yourtool"), or Jobs.'
+        'Use Net.call, Phone.*, Store.ns("yourtool"), Jobs, or Inbox.'
       );
     };
   }
@@ -54,6 +54,20 @@
       list: (...a) => Jobs.list(...a),
       run: (...a) => Jobs.run(...a),
       // fromHtml is shell/loader — keep off tools
+    };
+  }
+
+  function inboxForTool(Inbox) {
+    if (!Inbox) return undefined;
+    return {
+      subscribe: (...a) => Inbox.subscribe(...a),
+      unsubscribe: (...a) => Inbox.unsubscribe(...a),
+      list: (...a) => Inbox.list(...a),
+      recent: (...a) => Inbox.recent(...a),
+      on: (...a) => Inbox.on(...a),
+      status: (...a) => Inbox.status(...a),
+      curlExample: (...a) => Inbox.curlExample(...a),
+      // init / fromHtml / resyncAll stay on the shell
     };
   }
 
@@ -107,6 +121,7 @@
       Connections,
       Phone: from.Phone,
       Jobs: jobsForTool(from.Jobs),
+      Inbox: inboxForTool(from.Inbox),
       Incoming: incomingForTool(from.Incoming),
       SERVICES: readOnlyServices(from.SERVICES),
       Audit: {
@@ -134,6 +149,7 @@
       'window.Accounts = api.Accounts;' +
       'window.Audit = api.Audit;' +
       'window.Jobs = api.Jobs;' +
+      'window.Inbox = api.Inbox;' +
       'window.Incoming = api.Incoming;' +
       'window.SERVICES = api.SERVICES;' +
       'window.Connections = api.Connections;' +
@@ -165,6 +181,7 @@
       SERVICES: window.SERVICES,
       Incoming: window.Incoming,
       Jobs: window.Jobs,
+      Inbox: window.Inbox,
     };
     if (window.Store && Store.setToolFence) Store.setToolFence(true);
     window.Store = api.Store;
@@ -177,6 +194,7 @@
     window.SERVICES = api.SERVICES;
     window.Incoming = api.Incoming;
     window.Jobs = api.Jobs;
+    window.Inbox = api.Inbox;
   }
 
   function unlockParent() {
@@ -191,6 +209,7 @@
     window.SERVICES = locked.SERVICES;
     window.Incoming = locked.Incoming;
     window.Jobs = locked.Jobs;
+    window.Inbox = locked.Inbox;
     if (window.Store && Store.setToolFence) Store.setToolFence(false);
     locked = null;
   }

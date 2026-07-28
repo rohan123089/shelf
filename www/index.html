@@ -38,6 +38,7 @@
 <script src="lib/net.js"></script>
 <script src="lib/phone.js"></script>
 <script src="lib/jobs.js"></script>
+<script src="lib/inbox.js"></script>
 <script src="lib/incoming.js"></script>
 <script>
 /* ============================================================
@@ -247,6 +248,9 @@ if (new URLSearchParams(location.search).get('restore') === '1') {
 /* Catch up scheduled jobs when Shelf opens or returns to foreground. */
 (async () => {
   try {
+    if (window.Inbox) await Inbox.init();
+  } catch (_) {}
+  try {
     if (window.Jobs) {
       const r = await Jobs.runDue();
       if (r.length) say('Ran ' + r.length + ' scheduled job' + (r.length === 1 ? '' : 's') + '.');
@@ -258,6 +262,7 @@ const CapApp = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.App;
 if (CapApp && CapApp.addListener) {
   CapApp.addListener('appStateChange', ({ isActive }) => {
     if (isActive && window.Jobs) Jobs.runDue().catch(() => {});
+    if (isActive && window.Inbox) Inbox.init().catch(() => {});
   });
 }
 

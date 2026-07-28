@@ -28,9 +28,10 @@ entry in the **same commit**. If it isn't in `MANUAL`, it doesn't exist.
 
 The shell may contain only plumbing and the screens that operate it:
 
-`lib/` — store, phone, net, keys, accounts, guard, audit, connections, services, manual, jobs, bridge, shell.css  
+`lib/` — store, phone, net, keys, accounts, guard, audit, connections, services, manual, jobs, inbox, bridge, shell.css  
 `apps/` — loader, run, run-hosted, manual, keys, accounts, setup, connect, activity
 `vendor/shelf-bridge.js` — guest script for **live websites** (copy into the hosted project)
+`functions/` — Shelf Firebase Cloud Functions (shared FCM wake + HTTPS for `shelf_fn`)
 
 Do **not** put in the shell:
 
@@ -76,6 +77,7 @@ shell screen that operates the plumbing). Worked examples belong in `examples/`,
 8. **Background work is declared, not kept alive.** Tools cannot run JS after the user
    leaves. Put what + when in the HTML (`application/shelf-job` or `Jobs.arm`). Shelf
    stores and runs it. Never rely on `setInterval` / service workers in a loaded tool.
+   Inbound wake from outside uses `Inbox` / FCM — not a tool WebView.
 
 ---
 
@@ -430,6 +432,47 @@ fire `notify` steps. Opening Shelf (or returning to it) runs any due job fully �
 
 ---
 
+## `Inbox` — inbound wake (FCM)
+
+Shelf has no always-on HTTP listener on the phone. The shell holds **one** FCM connection
+to a Shelf-owned Firebase project. External callers (Pi, other Cloud Functions, live-site
+backends) POST to HTTPS functions; the phone wakes and Activity logs the receive.
+
+```js
+await Inbox.subscribe('pi');              // channel name is a secret
+await Inbox.unsubscribe('pi');
+await Inbox.list();                       // channels this phone follows
+await Inbox.recent('pi', { limit: 20 });  // short stash (bodies capped)
+Inbox.on(msg => { /* while tool open */ });
+```
+
+Or in the HTML (My files arms on save):
+
+```html
+<script type="application/shelf-inbox">
+{ "channel": "pi", "notify": true }
+</script>
+```
+
+Call Shelf functions from a tool (key under Connect → Inbound / Advanced — never in HTML):
+
+```js
+await Net.call('shelf_fn', '/ping', {
+  body: { channel: 'pi', title: 'Check-in', body: 'from tool' },
+});
+await Net.call('shelf_fn', '/push', {
+  body: { channel: 'monthly', kind: 'nudge', title: 'Monthly', body: '…', app: 'monthlyq' },
+});
+```
+
+Setup: Connect → **Inbound** (enable push, paste `SHELF_FN_KEY`, subscribe channel).
+Deploy functions from `functions/` — see `functions/README.md`. CI can bake
+`google-services.json` (`SHELF_GOOGLE_SERVICES_JSON`) and `SHELF_FN_BASE`.
+
+Audit lines use `kind: 'inbox'`, `dir: 'in'` — channel and size, never the body.
+
+---
+
 ## `Phone` — calendar
 
 Reads and writes **every calendar synced to the phone** — personal Google, school, all of
@@ -603,13 +646,18 @@ apologize. An empty screen invites an action.
 
 ## Deliberately not here
 
-- **A server.** Everything is on the phone. Don't add a backend.
-- **Shelf user accounts.** There is no Shelf login. Optional **Connect** sign-ins exist only to
+- **A Shelf user account.** There is no Shelf login. Optional **Connect** sign-ins exist only to
   reach cloud APIs (Gmail, Outlook, GitHub) with the user's own identity — tokens stay on device.
   Calendar, contacts, and SMS still come from the phone, not from OAuth.
 - **A framework.** Adding React here is a regression.
 - **User jobs baked into `www/apps/`.** Those are tools. Load them.
 - **Anything that writes a key, token, or payload into a log or a store.**
+
+The shell **may** own one Firebase project for **inbound wake** (FCM) and shared Cloud
+Functions — see **Inbox** and `functions/`. That is plumbing, not a product backend for tools.
+Tools still do not embed Firebase, do not hold the invoke key, and reach those functions only
+through `Net.call('shelf_fn', …)` / `Inbox.*`. Live sites keep their own Firebase for app
+data; to wake the closed phone they call Shelf's `/push`.
 
 ---
 
@@ -651,14 +699,15 @@ full capability list.
 >    Cloud mail/Tasks/GitHub: Connect → Google / Microsoft / GitHub (or Accounts.ensure from the tool). AI keys: Connect → Advanced.
 > 7. `Phone.*` is safe in a browser. Gate phone-only UI on `Phone.isNative`.
 > 8. Background work: `Jobs.arm(...)` or `<script type="application/shelf-job">` in the HTML.
-> 9. Optional: `application/shelf-share`, `application/shelf-source`, `application/shelf-need`.
+> 9. Optional: `application/shelf-share`, `application/shelf-source`, `application/shelf-need`, `application/shelf-inbox`.
 > 10. Calendar / contacts / SMS are phone permissions — not OAuth.
 >
 > APIs: prefer built-in `Net.call('pubmed', …)`. New host → declare
 > `application/shelf-need` in the HTML (My files save opens it). Never
 > `Connections.add()` from the tool. Keys → Connect → Advanced.
+> Inbound wake: `Inbox.subscribe` / shelf-inbox; call functions via `Net.call('shelf_fn', …)`.
 >
-> DOORS: `Net.call` · `Phone.*` · `Store.ns` · `Jobs.*` / shelf-job.
+> DOORS: `Net.call` · `Phone.*` · `Store.ns` · `Jobs.*` / shelf-job · `Inbox.*` / shelf-inbox.
 > Unknown host without shelf-need → STOP; add the block or Connect → Connections.
 >
 > Build one self-contained HTML tool that does: \<what I want\>.
@@ -700,18 +749,21 @@ full capability list.
 > shareFile, tap, copy, paste, where, online, device, keepAwake, allowSleep, open, dial,
 > text, contacts, messages, addEvent, listEvents, saveFile, pickFile, directions,
 > showOnMap, store(ns), net(service, path, opts), accounts*, authCredential('google'),
-> jobsArm/Cancel/List/Run, and `Shelf.call('Phone.scan', [])` for any bridged op.
+> jobsArm/Cancel/List/Run, inboxSubscribe/Unsubscribe/List/Recent, and `Shelf.call('Phone.scan', [])` for any bridged op.
 >
 > GOOGLE AUTH: do not use signInWithPopup/Redirect when embedded. Use Shelf Connect /
 > the live-site banner, then `Shelf.authCredential('google')` → Firebase
 > `signInWithCredential(GoogleAuthProvider.credential(idToken||null, accessToken))`.
 >
-> NOT for live sites: `application/shelf-job` / share / source blocks (those are My files
+> NOT for live sites: `application/shelf-job` / share / source / inbox blocks (those are My files
 > HTML). Guard does not apply to your Firebase CDN on the live page.
+> To wake Shelf while closed, your backend POSTs to Shelf `/push` (see functions/README) —
+> do not register a second FCM path inside the live site for Shelf wake.
 >
 > Open: Shelf → My files → Open live site → this https URL.
 > Notifications need Connect → Notifications allowed.
-> Do **not** register Shelf as a Firebase Android app just for notify.
+> Do **not** register Shelf as a Firebase Android app just for local `Shelf.notify`.
+> (Shelf's own FCM inbound is separate — Connect → Inbound.)
 >
 > Implement: \<what I want\>, with notifications when embedded.
 > Paste the full capability list from **Copy live-website prompt**
@@ -727,7 +779,7 @@ full capability list.
 > Android bug. Do **not** edit `capacitor.config.json`, the manifest, CSP, or
 > `network_security_config`. Fix the HTML: replace external `fetch` with `Net.call`.
 >
-> Globals `Store`, `Phone`, `Net`, `Keys`, `Accounts`, `Jobs` are already injected — do not
+> Globals `Store`, `Phone`, `Net`, `Keys`, `Accounts`, `Jobs`, `Inbox` are already injected — do not
 > re-load them. Never put keys/tokens in code. Unknown host → user adds Connections.
 >
 > `Net.call(service, path, opts)`: `path` is appended to the service base; `method` defaults

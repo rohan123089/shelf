@@ -56,6 +56,9 @@
     'Accounts.authCredential',
   ]);
   const JOB_OPS = new Set(['Jobs.arm', 'Jobs.cancel', 'Jobs.list', 'Jobs.run']);
+  const INBOX_OPS = new Set([
+    'Inbox.subscribe', 'Inbox.unsubscribe', 'Inbox.list', 'Inbox.recent', 'Inbox.status',
+  ]);
 
   function originOf(url) {
     try { return new URL(url).origin; } catch (_) { return null; }
@@ -132,6 +135,12 @@
       if (!window.Jobs) throw new Error('Jobs is not available.');
       const name = op.split('.')[1];
       return await Jobs[name].apply(Jobs, args);
+    }
+
+    if (INBOX_OPS.has(op)) {
+      if (!window.Inbox) throw new Error('Inbox is not available.');
+      const name = op.split('.')[1];
+      return await Inbox[name].apply(Inbox, args);
     }
 
     throw new Error('Bridge refused unknown op: ' + op);

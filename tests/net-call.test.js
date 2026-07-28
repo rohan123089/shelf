@@ -108,7 +108,7 @@ describe('Net.test for every tool service (mocked)', () => {
     win.Accounts.has = async () => true;
     win.Accounts.accessToken = async (provider) => 'token-for-' + provider;
 
-    for (const id of ['openai', 'anthropic', 'gemini', 'unpaywall']) {
+    for (const id of ['openai', 'anthropic', 'gemini', 'unpaywall', 'shelf_fn']) {
       await win.Keys.set(id, id === 'unpaywall' ? 'test@example.com' : 'test-key-' + id);
     }
 
