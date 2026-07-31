@@ -95,7 +95,7 @@
 const note = document.getElementById('note');
 const say = t => { note.textContent = t; };
 
-const GROUPS = ['Data', 'Phone', 'APIs', 'Keys', 'Accounts', 'Jobs', 'Inbox', 'Limits'];
+const GROUPS = ['Data', 'Phone', 'APIs', 'Keys', 'Accounts', 'Jobs', 'Inbox', 'Bring data in', 'Limits'];
 
 function byGroup() {
   const out = {};
@@ -230,7 +230,7 @@ function buildBrief() {
   lines.push('Hosted single-file pull: Incoming.pullHttp or My files → Add from link.');
   lines.push('Live multi-page/Firebase app: Incoming.addHostedSite or My files → Open live site + shelf-bridge.js.');
   lines.push('GitHub: Net.call("github", …) or Incoming.pullGithub(…). Pick from GitHub after Connect → GitHub.');
-  lines.push('Declare a source with <script type="application/shelf-source">{ "repo":"owner/name","path":"tool.html","ref":"main" }</script>');
+  lines.push('Declare a source with <script type="application/shelf-source">{ "repo":"owner/name","path":"tool.html","ref":"main" }<\/script>');
   lines.push('or { "url": "https://example.com/tool.html" }.');
   lines.push('Outlook: Net.call("outlook", …) after Connect → Microsoft. AI keys: Connect → Advanced.');
   lines.push('');

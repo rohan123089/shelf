@@ -100,9 +100,9 @@ describe('actions audit', () => {
     assert.ok(groups.has('Limits'));
 
     for (const id of [
-      'notify', 'remind', 'alarm', 'openAlarms',
+      'notify', 'remind', 'cancelReminder', 'reminders', 'alarm', 'openAlarms',
       'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep',
-      'pickFile', 'speak', 'listen', 'updateShell', 'shareFile',
+      'pickFile', 'speak', 'listen', 'updateShell', 'shareFile', 'showOnMap', 'open', 'metresBetween',
       'messages', 'status', 'openAppSettings', 'gmail', 'tasks',
       'account-has', 'account-ensure', 'account-connect',
       'net', 'addHostedSite', 'shelf-bridge', 'authCredential', 'shelf-need', 'api-recipe',
@@ -151,6 +151,38 @@ describe('actions audit', () => {
       assert.ok(html.includes('jobs.js'), rel + ' should load jobs.js');
       assert.ok(html.includes('accounts.js'), rel + ' should load accounts.js');
       assert.ok(html.includes('inbox.js'), rel + ' should load inbox.js');
+    }
+  });
+
+  it('manual.html inline script does not contain unescaped </script>', () => {
+    const html = fs.readFileSync(path.join(ROOT, 'www/apps/manual.html'), 'utf8');
+    const blocks = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+    assert.ok(blocks.length, 'expected an inline script block');
+    for (const [, body] of blocks) {
+      assert.ok(!body.includes('</script>'), 'unescaped </script> breaks manual screen JS');
+    }
+  });
+
+  it('manual.html GROUPS covers every MANUAL group', () => {
+    const html = fs.readFileSync(path.join(ROOT, 'www/apps/manual.html'), 'utf8');
+    const win = baseWindow();
+    loadLibs(win, ['www/lib/manual.js']);
+    const manualGroups = new Set(win.MANUAL.map(e => e.group));
+    const groupsMatch = html.match(/const GROUPS = \[([^\]]+)\]/);
+    assert.ok(groupsMatch, 'GROUPS constant');
+    const groups = [...groupsMatch[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
+    for (const g of manualGroups) {
+      assert.ok(groups.includes(g), 'GROUPS missing: ' + g);
+    }
+  });
+
+  it('capabilityAppendix lists every MANUAL group', () => {
+    const win = baseWindow();
+    loadLibs(win, ['www/lib/manual.js']);
+    const brief = win.SHELF_AI.htmlTool();
+    const manualGroups = [...new Set(win.MANUAL.map(e => e.group))];
+    for (const g of manualGroups) {
+      assert.ok(brief.includes('## ' + g), 'SHELF_AI brief missing group: ' + g);
     }
   });
 });

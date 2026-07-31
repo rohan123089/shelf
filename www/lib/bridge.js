@@ -19,6 +19,7 @@
     'Phone.cancelReminder': 'cancelReminder',
     'Phone.reminders': 'reminders',
     'Phone.alarm': 'alarm',
+    'Phone.openAlarms': 'openAlarms',
     'Phone.photo': 'photo',
     'Phone.scan': 'scan',
     'Phone.listen': 'listen',
@@ -122,7 +123,7 @@
     if (ACCOUNT_OPS.has(op)) {
       if (!window.Accounts) throw new Error('Accounts is not available.');
       const name = op.split('.')[1];
-      const allowed = new Set(['has', 'connect', 'disconnect', 'profile', 'authCredential']);
+      const allowed = new Set(['has', 'connect', 'ensure', 'disconnect', 'profile', 'authCredential']);
       if (!allowed.has(name)) {
         throw new Error('Bridge refused Accounts.' + name);
       }

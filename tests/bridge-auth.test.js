@@ -62,4 +62,40 @@ describe('live-site bridge accounts', () => {
     assert.equal(typeof guest.Shelf.authCredential, 'function');
     assert.equal(typeof guest.Shelf.accountsConnect, 'function');
   });
+
+  it('allows Accounts.ensure over the bridge', async () => {
+    const win = loadBridge();
+    win.Accounts.ensure = async (provider) => ({
+      email: 'tool@example.com',
+      name: 'Tool User',
+      connectedAt: Date.now(),
+      provider,
+    });
+    const profile = await win.ShelfBridge.runOp('Accounts.ensure', ['google']);
+    assert.equal(profile.email, 'tool@example.com');
+  });
+});
+
+describe('live-site bridge phone', () => {
+  function loadBridgeWithPhone() {
+    const win = baseWindow();
+    win.Audit = { write() {} };
+    win.Phone = {
+      openAlarms: async () => ({ ok: true }),
+    };
+    loadLibs(win, ['www/lib/bridge.js']);
+    return win;
+  }
+
+  it('forwards Phone.openAlarms over the bridge', async () => {
+    const win = loadBridgeWithPhone();
+    const r = await win.ShelfBridge.runOp('Phone.openAlarms', []);
+    assert.deepEqual(r, { ok: true });
+  });
+
+  it('guest shelf-bridge.js exposes openAlarms', () => {
+    const guest = { parent: { postMessage() {} }, addEventListener() {} };
+    loadLibs(guest, ['www/vendor/shelf-bridge.js']);
+    assert.equal(typeof guest.Shelf.openAlarms, 'function');
+  });
 });

@@ -48,11 +48,20 @@
     if (typeof r.result === 'string') return r.result;
     if (typeof r.display === 'string') return r.display;
     for (const k of ['location', 'coarseLocation', 'camera', 'photos',
-                     'contacts', 'speechRecognition', 'sms']) {
+                     'contacts', 'speechRecognition', 'sms', 'receive']) {
       if (typeof r[k] === 'string') return r[k];
     }
     const vals = Object.values(r).filter(v => typeof v === 'string');
     return vals[0] || 'unknown';
+  }
+
+  /** Combine read+write calendar scopes into one status string. */
+  function calendarPermPair(read, write) {
+    if (read === 'granted' && write === 'granted') return 'granted';
+    if (read === 'denied' || write === 'denied') return 'denied';
+    if (read === 'prompt' || write === 'prompt') return 'prompt';
+    if (read === 'limited' || write === 'limited') return 'limited';
+    return read !== 'unavailable' ? read : write;
   }
 
   /** Labels for the Set up checklist (stable order). */
@@ -93,9 +102,23 @@
     if (what === 'calendar') {
       const Cal = plugin('CapacitorCalendar');
       if (!Cal) return 'unavailable';
-      if (Cal.checkFullCalendarAccess) {
-        try { return permStatus(await Cal.checkFullCalendarAccess()); }
-        catch (_) { return 'unknown'; }
+      // Plugin has checkPermission / checkAllPermissions — not checkFullCalendarAccess.
+      try {
+        if (Cal.checkPermission) {
+          const read = permStatus(await Cal.checkPermission({ scope: 'readCalendar' }));
+          const write = permStatus(await Cal.checkPermission({ scope: 'writeCalendar' }));
+          return calendarPermPair(read, write);
+        }
+        if (Cal.checkAllPermissions) {
+          const all = await Cal.checkAllPermissions();
+          const map = (all && all.result) || all || {};
+          return calendarPermPair(
+            permStatus(map.readCalendar),
+            permStatus(map.writeCalendar)
+          );
+        }
+      } catch (_) {
+        return 'unknown';
       }
       return 'prompt';
     }
@@ -141,16 +164,9 @@
       results.notifications = 'unavailable';
     }
 
-    const PN = plugin('PushNotifications');
-    if (PN && PN.requestPermissions) {
-      try {
-        const p = await PN.requestPermissions();
-        results.push = permStatus(p);
-        if (PN.register) await PN.register();
-      } catch (_) {
-        results.push = 'error';
-      }
-    }
+    // FCM push stays under Connect → Inbound (Inbox.init). Do not await
+    // PushNotifications.register() here — without google-services (or when the
+    // token never arrives) it can hang and skip calendar / location / the rest.
 
     results.calendar = await allow('calendar');
     results.location = await allow('location');
@@ -320,13 +336,14 @@
     const s = when(start);
     const e = end ? when(end) : new Date(s.getTime() + 60 * 60 * 1000);
 
+    // Plugin fields: description + alerts (minutes; negative = before start).
     return Cal.createEvent({
       title,
       startDate: s.getTime(),
       endDate: e.getTime(),
       location,
-      notes,
-      ...(alertMinutesBefore != null ? { alertOffsetInMinutes: [alertMinutesBefore] } : {}),
+      description: notes || undefined,
+      ...(alertMinutesBefore != null ? { alerts: [-Math.abs(alertMinutesBefore)] } : {}),
     });
   }
 

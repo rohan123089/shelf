@@ -144,6 +144,24 @@
       },
     },
     {
+      id: 'cancelReminder',
+      group: 'Phone',
+      title: 'Cancel a scheduled reminder',
+      plain: 'Removes one notification you scheduled with Phone.remind. Use the id remind returned.',
+      call: "await Phone.cancelReminder(id)",
+      returns: 'nothing useful',
+      needs: 'the id from Phone.remind',
+    },
+    {
+      id: 'reminders',
+      group: 'Phone',
+      title: 'List scheduled reminders',
+      plain: 'Everything Shelf has queued to notify later, across all tools.',
+      call: 'await Phone.reminders()',
+      returns: 'array of pending notification objects',
+      needs: 'notification permission',
+    },
+    {
       id: 'alarm',
       group: 'Phone',
       title: 'Set a Clock alarm',
@@ -307,6 +325,15 @@
       },
     },
     {
+      id: 'metresBetween',
+      group: 'Phone',
+      title: 'Distance between two points',
+      plain: 'Metres between two lat/lng coordinates. Useful for “am I at the site?” checks after Phone.where().',
+      call: 'Phone.metresBetween(me, { lat: 41.79, lng: -88.01 })',
+      returns: 'integer metres',
+      needs: 'coordinates from Phone.where or elsewhere',
+    },
+    {
       id: 'scan',
       group: 'Phone',
       title: 'Scan a code',
@@ -379,12 +406,30 @@
       needs: 'a maps app on the phone',
     },
     {
+      id: 'showOnMap',
+      group: 'Phone',
+      title: 'Show a point on the map',
+      plain: 'Opens your map app centered on latitude and longitude, with an optional label.',
+      call: "Phone.showOnMap(41.79, -88.01, 'Anchor partner')",
+      returns: 'opens the map app',
+      needs: 'a maps app on the phone',
+    },
+    {
       id: 'saveFile',
       group: 'Phone',
       title: 'Save a file',
       plain: 'Writes a file somewhere you can find it — Documents on the phone, or a download in a browser.',
       call: "await Phone.saveFile('hours.csv', csv)",
       returns: 'the file name',
+      needs: '',
+    },
+    {
+      id: 'open',
+      group: 'Phone',
+      title: 'Open a link or file',
+      plain: 'Hands a URL to the phone — tel: numbers, map links, files, anything Android knows how to handle.',
+      call: "await Phone.open('tel:6305151234')",
+      returns: 'opens the handler app',
       needs: '',
     },
     {
@@ -797,7 +842,7 @@
   /** Copy-pastable AI prompts. Keep in sync with www/AGENTS.md "prompts to paste". */
   function capabilityAppendix(forLive) {
     const lines = ['', 'CAPABILITIES (from lib/manual.js — if missing here, it does not exist)', ''];
-    const groups = ['Data', 'Phone', 'APIs', 'Keys', 'Accounts', 'Jobs', 'Inbox', 'Limits'];
+    const groups = ['Data', 'Phone', 'APIs', 'Keys', 'Accounts', 'Jobs', 'Inbox', 'Bring data in', 'Limits'];
     const by = {};
     for (const g of groups) by[g] = [];
     for (const e of window.MANUAL || []) (by[e.group] || (by[e.group] = [])).push(e);

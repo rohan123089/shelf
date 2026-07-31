@@ -123,6 +123,7 @@
     cancelReminder: phone('cancelReminder'),
     reminders: phone('reminders'),
     alarm: phone('alarm'),
+    openAlarms: phone('openAlarms'),
     photo: phone('photo'),
     scan: phone('scan'),
     listen: phone('listen'),
