@@ -26,6 +26,7 @@
 
   var SEQ = 0;
   var pending = {};
+  var eventListeners = { share: [], appUrl: [] };
   var TIMEOUT_MS = 120000;
 
   function embedded() {
@@ -61,13 +62,25 @@
 
   root.addEventListener('message', function (ev) {
     var data = ev.data;
+    if (data && data.shelf === 1 && data.event && eventListeners[data.event]) {
+      eventListeners[data.event].slice().forEach(function (fn) {
+        try { fn(data.payload); } catch (_) {}
+      });
+      return;
+    }
     if (!data || data.shelf !== 1 || !data.reply || data.id == null) return;
     var p = pending[data.id];
     if (!p) return;
     clearTimeout(p.timer);
     delete pending[data.id];
     if (data.ok) p.resolve(data.result);
-    else p.reject(new Error(data.error || 'Shelf bridge error'));
+    else {
+      var err = new Error(data.error || 'Shelf bridge error');
+      err.name = 'ShelfError';
+      err.code = data.errorCode || 'shelf_error';
+      err.operation = data.operation || null;
+      p.reject(err);
+    }
   });
 
   function storeNs(ns) {
@@ -102,6 +115,45 @@
     };
   }
 
+  function onEvent(name, fn) {
+    if (typeof fn !== 'function') return function () {};
+    eventListeners[name].push(fn);
+    return function () {
+      var i = eventListeners[name].indexOf(fn);
+      if (i >= 0) eventListeners[name].splice(i, 1);
+    };
+  }
+
+  function dataGet(kind, opts) {
+    var name = String(kind || '').trim();
+    if (!name) return Promise.reject(new Error('Shelf.data.get needs a kind.'));
+    if (name === 'digest') return call('Hub.digest', [opts || {}]);
+    if (name === 'snapshot') return call('Hub.snapshot', [opts || {}]);
+    return Promise.all([
+      call('Hub.snapshot', [opts || {}]).catch(function () { return null; }),
+      call('Hub.digest', [opts || {}]).catch(function () { return null; }),
+    ]).then(function (values) {
+      for (var i = 0; i < values.length; i++) {
+        if (values[i] && Object.prototype.hasOwnProperty.call(values[i], name)) {
+          return values[i][name];
+        }
+      }
+      return null;
+    });
+  }
+
+  function secretDenied() {
+    var err = new Error(
+      'Raw secrets are not available to HTML. Configure service tokens under Shelf Connect and call Shelf.net.'
+    );
+    err.name = 'ShelfError';
+    err.code = 'secret_access_denied';
+    return Promise.reject(err);
+  }
+
+  var contactsApi = phone('contacts');
+  contactsApi.list = function () { return call('Phone.contacts', []); };
+
   var Shelf = {
     get isEmbedded() {
       return embedded();
@@ -117,6 +169,60 @@
     },
 
     call: call,
+
+    data: {
+      get: dataGet,
+    },
+    // Callable for old hosted sites; .list() is the new nested contract.
+    contacts: contactsApi,
+    sms: {
+      query: function (opts) { return call('Phone.messages', [opts || {}]); },
+    },
+    camera: {
+      capture: function (opts) { return call('Phone.camera.capture', [opts || {}]); },
+    },
+    ocr: {
+      recognize: function (imageRef) {
+        return call('Phone.ocr.recognize', [imageRef]);
+      },
+    },
+    fs: {
+      read: function (path, opts) { return call('Phone.fs.read', [path, opts || {}]); },
+      write: function (path, data, opts) {
+        return call('Phone.fs.write', [path, data, opts || {}]);
+      },
+    },
+    secure: {
+      get: secretDenied,
+      set: secretDenied,
+      delete: secretDenied,
+    },
+    outbox: {
+      push: function (items, opts) { return call('Outbox.push', [items, opts || {}]); },
+    },
+    sync: {
+      flush: function (opts) { return call('Outbox.flush', [opts || {}]); },
+    },
+    schedule: {
+      daily: function (title, time, opts) {
+        if (title && typeof title === 'object') {
+          var spec = title;
+          return call('Phone.remind', [
+            spec.title || 'Shelf',
+            spec.time || spec.when,
+            { body: spec.body || '', repeat: 'day' },
+          ]);
+        }
+        opts = opts || {};
+        return call('Phone.remind', [
+          title,
+          time,
+          { body: opts.body || '', repeat: 'day' },
+        ]);
+      },
+    },
+    onShare: function (fn) { return onEvent('share', fn); },
+    onAppUrl: function (fn) { return onEvent('appUrl', fn); },
 
     notify: phone('notify'),
     remind: phone('remind'),
@@ -141,11 +247,11 @@
     open: phone('open'),
     dial: phone('dial'),
     text: phone('text'),
-    contacts: phone('contacts'),
     messages: phone('messages'),
     capture: phone('capture'),
     addEvent: phone('addEvent'),
     listEvents: phone('listEvents'),
+    listCalendars: phone('listCalendars'),
     saveFile: phone('saveFile'),
     pickFile: phone('pickFile'),
     directions: phone('directions'),

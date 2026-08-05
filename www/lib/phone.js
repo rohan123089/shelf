@@ -189,9 +189,16 @@
   async function allow(what) {
     if (what === 'calendar') {
       const Cal = plugin('CapacitorCalendar');
-      if (!Cal || !Cal.requestFullCalendarAccess) return 'unavailable';
-      try { return permStatus(await Cal.requestFullCalendarAccess()); }
-      catch (_) { return 'denied'; }
+      if (Cal && Cal.requestFullCalendarAccess) {
+        try { return permStatus(await Cal.requestFullCalendarAccess()); }
+        catch (_) { return 'denied'; }
+      }
+      const Shelf = plugin('ShelfCalendar');
+      if (Shelf && Shelf.requestPermissions) {
+        try { return permStatus(await Shelf.requestPermissions()); }
+        catch (_) { return 'denied'; }
+      }
+      return 'unavailable';
     }
     if (what === 'mic' || what === 'microphone') {
       const S = plugin('SpeechRecognition');
@@ -353,24 +360,67 @@
     });
   }
 
-  /** Everything on the calendar between two dates. Phone.listEvents(new Date(), '2026-08-01') */
-  async function listEvents(from, to) {
+  /**
+   * Everything on the calendar between two dates.
+   *
+   *   await Phone.listEvents(new Date(), '2026-08-01')
+   *   await Phone.listEvents(start, end, { includeHidden: true })
+   *
+   * Reads CalendarContract.Instances through @shelf/calendar, so repeating
+   * events (birthdays, weekly classes) come back as one entry per occurrence.
+   * Calendars hidden in the phone's calendar app are skipped unless you pass
+   * includeHidden.
+   */
+  async function listEvents(from, to, { includeHidden = false, limit = 500 } = {}) {
+    const Shelf = plugin('ShelfCalendar');
     const Cal = plugin('CapacitorCalendar');
-    if (!Cal) { warn('listEvents'); return []; }
+    if (!Shelf && !Cal) { warn('listEvents'); return []; }
 
     const cal = await allow('calendar');
     if (cal !== 'granted') {
       throw new Error('Calendar permission is ' + cal + '. Tap Set up on the Shelf home screen.');
     }
 
-    const res = await Cal.listEventsInRange({ from: when(from).getTime(), to: when(to).getTime() });
-    const events = res.result || res.events || [];
+    const start = when(from).getTime();
+    const end = when(to).getTime();
+    if (end < start) {
+      throw new Error('Phone.listEvents: the end of the range is before the start.');
+    }
+
+    let events;
+    let hidden = 0;
+    if (Shelf && Shelf.listEvents) {
+      const res = await Shelf.listEvents({ from: start, to: end, includeHidden, limit });
+      events = (res && res.events) || [];
+      hidden = (res && res.hidden) || 0;
+    } else {
+      // Older build without @shelf/calendar. The Events table has no row for a
+      // repeating occurrence, so this misses birthdays and weekly classes.
+      const res = await Cal.listEventsInRange({ from: start, to: end });
+      events = res.result || res.events || [];
+    }
+
     // How many events an app read, and over what window. Never the events.
     Audit.write({
       kind: 'phone', action: 'read-calendar', target: 'calendar', dir: 'in',
-      note: `${events.length} events · ${when(from).toLocaleDateString()} to ${when(to).toLocaleDateString()}`,
+      note: `${events.length} events · ${when(from).toLocaleDateString()} to ${when(to).toLocaleDateString()}` +
+        (hidden ? ` · ${hidden} in hidden calendars` : ''),
     });
     return events;
+  }
+
+  /** Calendars on this phone — id, name, account, whether they are visible. */
+  async function listCalendars() {
+    const Shelf = plugin('ShelfCalendar');
+    if (!Shelf || !Shelf.listCalendars) { warn('listCalendars'); return []; }
+
+    const cal = await allow('calendar');
+    if (cal !== 'granted') {
+      throw new Error('Calendar permission is ' + cal + '. Tap Set up on the Shelf home screen.');
+    }
+
+    const res = await Shelf.listCalendars();
+    return (res && res.calendars) || [];
   }
 
   /* ---------- odds and ends ---------- */
@@ -1330,7 +1380,10 @@
 
   /* ---------- Android hardware back ----------
      Without this, the system button does nothing useful (or exits).
-     History back when there is history; otherwise leave an app page
+     A page may claim the button with window.__shelfBack — the runners
+     do, because an iframe's navigations pile up in this window's
+     history and back would walk through them instead of leaving.
+     Otherwise: history back when there is history; leave an app page
      for the home screen; on home, leave the app. */
   function onHome() {
     const p = (location.pathname || '').replace(/\/+$/, '');
@@ -1342,6 +1395,11 @@
     if (!App || !App.addListener) return;
     try {
       App.addListener('backButton', ({ canGoBack }) => {
+        if (typeof window.__shelfBack === 'function') {
+          try {
+            if (window.__shelfBack() !== false) return;
+          } catch (_) {}
+        }
         if (canGoBack) {
           window.history.back();
           return;
@@ -1362,7 +1420,7 @@
     PERM_ORDER,
     ask, allow, status, openAppSettings,
     notify, remind, cancelReminder, reminders, alarm, openAlarms,
-    addEvent, listEvents,
+    addEvent, listEvents, listCalendars,
     where, metresBetween, directions, showOnMap,
     photo, capture, camera, scan, ocr, contacts,
     messages, messagesDirty, consumeMessagesDirty, onSms,

@@ -145,6 +145,23 @@ also sealed (`ToolAPI.lockParent`) so `parent.Keys.get` cannot steal vaulted
 secrets. Do not re-load `store.js` / `phone.js` / `net.js` in the iframe —
 Capacitor's plugin bridge only exists on the parent.
 
+**Preferred tool API:** loaded tools also receive `window.Shelf`, a nested facade
+over the same `Phone` / `Outbox` / `Hub` plumbing. Use `Shelf.contacts.list()`,
+`Shelf.sms.query()`, `Shelf.camera.capture()`, `Shelf.ocr.recognize()`,
+`Shelf.fs.read/write`, `Shelf.outbox.push()`, `Shelf.sync.flush()`,
+`Shelf.notify()`, and `Shelf.schedule.daily()`. Existing globals remain supported.
+`Shelf.secure.get/set/delete` deliberately reject: returning a token would put a
+secret in the WebView. Configure service tokens under Connect and call `Net.call`;
+configure the hub key under Connect → Hub sync.
+
+**Getting back out.** A tool owns the whole screen, so the runner keeps one piece of
+chrome: a hairline grab bar at the top edge that fades until you look for it. Tap it and
+a small pill offers **← Shelf** (on a live site, also **Browser** and **Google**); the
+pill closes itself. Android's back button leaves the tool too — the runner claims it with
+`window.__shelfBack`, because the tool's own navigations pile up in the window's history
+and plain back would walk through them instead of leaving. A loaded tool does **not** need
+its own back link.
+
 Adding a file with the **same name** replaces the existing tool in place (same id). Use
 **Update** on a row, or **Add or update**, so you do not collect duplicates.
 
@@ -163,7 +180,7 @@ same URL; `Shelf.isEmbedded` is false and the site runs normally.
 **Google sign-in on a live site:** popup/redirect Google login does **not** work in the
 iframe (Google blocks it). For a site **you did not build**, use **Open in browser** —
 Shelf cannot rewrite someone else’s login. For a site **you build**, sign in once under
-Connect / the banner, then call `Shelf.authCredential('google')` and finish Firebase with
+Connect / the top-edge bar, then call `Shelf.authCredential('google')` and finish Firebase with
 `signInWithCredential`. See [`examples/HOSTED-SITES.md`](../examples/HOSTED-SITES.md).
 
 **Add from link** (My files) pulls a hosted **https** HTML page into My files and runs it
@@ -533,8 +550,28 @@ await Phone.addEvent({
   alertMinutesBefore: 30,        // optional
 });
 
-await Phone.listEvents(new Date(), '2026-08-01');
+// One entry per occurrence: a weekly class or a birthday shows up on the day it
+// actually falls on, with startDate/endDate set to that occurrence.
+const events = await Phone.listEvents(dayStart, dayEnd);
+// → [{ id, title, startDate, endDate, isAllDay, location, description,
+//      calendarId, calendarName, organizer, timezone, isRecurring, visible }]
+
+// Calendars hidden in the phone's calendar app are skipped by default.
+await Phone.listEvents(dayStart, dayEnd, { includeHidden: true });
+
+// When a day comes back empty and you want to explain why:
+await Phone.listCalendars();
+// → [{ id, name, account, visible, syncing }]
 ```
+
+`listEvents` reads `CalendarContract.Instances` via `@shelf/calendar`. Do not go back to
+`CapacitorCalendar.listEventsInRange` — it queries the raw `Events` table with
+`DTSTART >= ? AND DTEND <= ?`, and a repeating event is stored once with `DTEND` null and
+the `DTSTART` of its first occurrence, so every birthday and weekly class is invisible to
+it. `addEvent` still uses `CapacitorCalendar`; writing was never affected.
+
+All-day events report `startDate` at UTC midnight, which is how Android stores them. Check
+`isAllDay` before formatting a time.
 
 ### Messages (SMS)
 
@@ -798,7 +835,7 @@ full capability list.
 > jobsArm/Cancel/List/Run, inboxSubscribe/Unsubscribe/List/Recent, and `Shelf.call('Phone.scan', [])` for any bridged op.
 >
 > GOOGLE AUTH: do not use signInWithPopup/Redirect when embedded. Use Shelf Connect /
-> the live-site banner, then `Shelf.authCredential('google')` → Firebase
+> the top-edge bar, then `Shelf.authCredential('google')` → Firebase
 > `signInWithCredential(GoogleAuthProvider.credential(idToken||null, accessToken))`.
 >
 > NOT for live sites: `application/shelf-job` / share / source / inbox blocks (those are My files

@@ -1,0 +1,14 @@
+{
+  "name": "@shelf/calendar",
+  "version": "1.0.0",
+  "description": "Read calendar occurrences via CalendarContract.Instances (expands repeating events)",
+  "files": ["android"],
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=7.0.0"
+  }
+}

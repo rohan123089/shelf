@@ -42,6 +42,7 @@
     'Phone.capture': 'capture',
     'Phone.addEvent': 'addEvent',
     'Phone.listEvents': 'listEvents',
+    'Phone.listCalendars': 'listCalendars',
     'Phone.saveFile': 'saveFile',
     'Phone.pickFile': 'pickFile',
     'Phone.directions': 'directions',
@@ -213,6 +214,8 @@
         reply(ev.source, ev.origin, id, {
           ok: false,
           error: (err && err.message) || String(err),
+          errorCode: (err && err.code) || 'shelf_error',
+          operation: op,
           reply: true,
         });
         if (window.Audit && Audit.write) {
@@ -225,8 +228,24 @@
     }
 
     window.addEventListener('message', onMessage);
+    const eventStops = [];
+    const sendEvent = (name, payload) => {
+      if (!targetWindow) return;
+      try {
+        targetWindow.postMessage({ shelf: 1, event: name, payload }, origin);
+      } catch (_) {}
+    };
+    if (window.Incoming && Incoming.onShare) {
+      eventStops.push(Incoming.onShare(payload => sendEvent('share', payload)));
+    }
+    if (window.Phone && Phone.onAppUrl) {
+      eventStops.push(Phone.onAppUrl(payload => sendEvent('appUrl', payload)));
+    }
     return function stop() {
       window.removeEventListener('message', onMessage);
+      for (const off of eventStops) {
+        try { if (typeof off === 'function') off(); } catch (_) {}
+      }
     };
   }
 

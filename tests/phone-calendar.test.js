@@ -85,6 +85,87 @@ describe('Phone calendar permissions', () => {
     assert.equal(results.calendar, 'granted');
   });
 
+  it('listEvents reads expanded instances so repeating events show up', async () => {
+    let asked = null;
+    const win = loadPhone({
+      CapacitorCalendar: {
+        requestFullCalendarAccess: async () => ({ result: 'granted' }),
+        listEventsInRange: async () => { throw new Error('must not use the Events table'); },
+      },
+      ShelfCalendar: {
+        listEvents: async (o) => {
+          asked = o;
+          return {
+            events: [
+              { id: 7, title: "Vishnu's birthday", startDate: 1786924800000, isAllDay: true, isRecurring: true },
+            ],
+            hidden: 3,
+          };
+        },
+      },
+    });
+
+    const events = await win.Phone.listEvents(new Date(1785992400000), new Date(1786078799999));
+
+    assert.equal(asked.from, 1785992400000);
+    assert.equal(asked.to, 1786078799999);
+    assert.equal(asked.includeHidden, false);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].isRecurring, true);
+  });
+
+  it('listEvents passes includeHidden through', async () => {
+    let asked = null;
+    const win = loadPhone({
+      CapacitorCalendar: { requestFullCalendarAccess: async () => ({ result: 'granted' }) },
+      ShelfCalendar: { listEvents: async (o) => { asked = o; return { events: [] }; } },
+    });
+
+    await win.Phone.listEvents(new Date(1785992400000), new Date(1786078799999), { includeHidden: true });
+    assert.equal(asked.includeHidden, true);
+  });
+
+  it('listEvents refuses a backwards range', async () => {
+    const win = loadPhone({
+      CapacitorCalendar: { requestFullCalendarAccess: async () => ({ result: 'granted' }) },
+      ShelfCalendar: { listEvents: async () => ({ events: [] }) },
+    });
+
+    await assert.rejects(
+      () => win.Phone.listEvents(new Date(1786078799999), new Date(1785992400000)),
+      /end of the range is before the start/,
+    );
+  });
+
+  it('listEvents falls back to the old plugin when @shelf/calendar is missing', async () => {
+    let used = false;
+    const win = loadPhone({
+      CapacitorCalendar: {
+        requestFullCalendarAccess: async () => ({ result: 'granted' }),
+        listEventsInRange: async () => { used = true; return { result: [{ id: 1, title: 'Dinner' }] }; },
+      },
+    });
+
+    const events = await win.Phone.listEvents(new Date(1785992400000), new Date(1786078799999));
+    assert.equal(used, true);
+    assert.equal(events.length, 1);
+  });
+
+  it('listCalendars reports the accounts on the phone', async () => {
+    const win = loadPhone({
+      CapacitorCalendar: { requestFullCalendarAccess: async () => ({ result: 'granted' }) },
+      ShelfCalendar: {
+        listCalendars: async () => ({
+          calendars: [{ id: 11, name: 'OMS1.1', account: 'a@b.com', visible: true, syncing: true }],
+        }),
+      },
+    });
+
+    const cals = await win.Phone.listCalendars();
+    assert.equal(cals.length, 1);
+    assert.equal(cals[0].name, 'OMS1.1');
+  });
+
   it('addEvent maps notes/alerts to plugin description/alerts fields', async () => {
     let opts = null;
     const win = loadPhone({

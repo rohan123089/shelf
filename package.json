@@ -33,6 +33,7 @@
     "@capacitor/share": "7.0.4",
     "@ebarooni/capacitor-calendar": "7.2.0",
     "@m430/capacitor-app-install": "0.0.3",
+    "@shelf/calendar": "file:plugins/calendar",
     "@shelf/clock": "file:plugins/clock",
     "@shelf/homescreen": "file:plugins/homescreen",
     "@shelf/incoming": "file:plugins/incoming",
