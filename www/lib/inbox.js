@@ -81,10 +81,28 @@
     return plugin('PushNotifications');
   }
 
+  /**
+   * Inbound push only works when google-services.json was compiled into the
+   * build (CI secret SHELF_GOOGLE_SERVICES_JSON → SECRETS.fcm). Without it
+   * FirebaseApp never initialises and register() throws on a native thread,
+   * which no try/catch here can see — it takes the whole app down. So the
+   * answer is to not knock on that door unless the build can answer.
+   */
+  function pushConfigured() {
+    return !!(window.SECRETS && SECRETS.fcm);
+  }
+
+  const NO_FCM_REASON =
+    'This build has no Firebase config, so inbound push is off. ' +
+    'Set SHELF_GOOGLE_SERVICES_JSON in the build, then install the new release.';
+
   async function ensureRegistered() {
     const PN = pushPlugin();
     if (!PN) {
       return { ok: false, reason: 'PushNotifications plugin not available' };
+    }
+    if (!pushConfigured()) {
+      return { ok: false, reason: NO_FCM_REASON };
     }
     try {
       if (PN.requestPermissions) {
@@ -349,6 +367,8 @@
     }
     return {
       available: !!PN,
+      configured: pushConfigured(),
+      reason: pushConfigured() ? '' : NO_FCM_REASON,
       permission: perm,
       token: t ? (t.slice(0, 12) + '…') : null,
       hasToken: !!t,
