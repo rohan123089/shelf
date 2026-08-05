@@ -37,6 +37,7 @@
     "@shelf/homescreen": "file:plugins/homescreen",
     "@shelf/incoming": "file:plugins/incoming",
     "@shelf/messages": "file:plugins/messages",
+    "@shelf/ocr": "file:plugins/ocr",
     "capacitor-secure-storage-plugin": "0.11.0"
   },
   "devDependencies": {

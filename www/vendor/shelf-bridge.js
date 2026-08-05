@@ -143,12 +143,55 @@
     text: phone('text'),
     contacts: phone('contacts'),
     messages: phone('messages'),
+    capture: phone('capture'),
     addEvent: phone('addEvent'),
     listEvents: phone('listEvents'),
     saveFile: phone('saveFile'),
     pickFile: phone('pickFile'),
     directions: phone('directions'),
     showOnMap: phone('showOnMap'),
+
+    fsRead: function (path, opts) {
+      return call('Phone.fs.read', [path, opts]);
+    },
+    fsWrite: function (path, data, opts) {
+      return call('Phone.fs.write', [path, data, opts]);
+    },
+    ocrRecognize: function (imageRef) {
+      return call('Phone.ocr.recognize', [imageRef]);
+    },
+    outboxPush: function (items) {
+      return call('Outbox.push', [items]);
+    },
+    outboxAttach: function (id, input, opts) {
+      return call('Outbox.attach', [id, input, opts || {}]);
+    },
+    outboxFlush: function (opts) {
+      return call('Outbox.flush', [opts || {}]);
+    },
+    outboxStatus: function () {
+      return call('Outbox.status', []);
+    },
+    outboxWatermark: function (source, value) {
+      return arguments.length > 1
+        ? call('Outbox.watermark', [source, value])
+        : call('Outbox.watermark', [source]);
+    },
+    hubRefresh: function () {
+      return call('Hub.refresh', []);
+    },
+    hubDigest: function (opts) {
+      return call('Hub.digest', [opts || {}]);
+    },
+    hubSnapshot: function (opts) {
+      return call('Hub.snapshot', [opts || {}]);
+    },
+    hubAcks: function (opts) {
+      return call('Hub.acks', [opts || {}]);
+    },
+    hubStatus: function () {
+      return call('Hub.status', []);
+    },
 
     accountsHas: function (provider) {
       return call('Accounts.has', [provider || 'google']);

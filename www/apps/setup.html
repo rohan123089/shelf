@@ -151,6 +151,47 @@
 </section>
 
 <section class="sec">
+  <h2>Hub sync</h2>
+  <p class="help">
+    Shared 32-byte key for encrypted files under <code>Documents/shelf-sync</code>.
+    Use the same base64 key in the laptop hub. HTML tools can push and read sync
+    data, but cannot read this key.
+  </p>
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <b>Phone ↔ hub key</b>
+        <div class="meta" id="hub-sync-status">Checking…</div>
+      </div>
+      <span class="state mid" id="hub-sync-state">—</span>
+    </div>
+    <div class="row">
+      <input type="password" id="hub-sync-key" placeholder="Base64 32-byte key"
+             autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="btn" id="hub-sync-save">Save key</button>
+    </div>
+    <div class="row">
+      <button class="btn" id="hub-sync-scan">Scan hub QR</button>
+      <button class="btn" id="hub-sync-generate">Generate on phone</button>
+      <button class="btn" id="hub-sync-copy" disabled>Copy generated key</button>
+    </div>
+    <div class="msg" id="hub-sync-msg"></div>
+  </div>
+  <div class="card">
+    <b>Synced folder</b>
+    <div class="meta">
+      Point Syncthing at Android Documents/<code>shelf-sync</code>. Phone batches
+      appear under <code>up/</code>; put digest and snapshot files under
+      <code>down/</code>.
+    </div>
+    <div class="row">
+      <button class="btn" id="hub-sync-refresh">Read down files</button>
+    </div>
+    <div class="msg" id="hub-sync-read-msg"></div>
+  </div>
+</section>
+
+<section class="sec">
   <h2>Advanced · AI keys</h2>
   <p class="help">
     Optional. Gemini, Claude, and OpenAI need each person’s own API key —
@@ -190,6 +231,8 @@
 <script src="../lib/net.js"></script>
 <script src="../lib/phone.js"></script>
 <script src="../lib/jobs.js"></script>
+<script src="../lib/outbox.js"></script>
+<script src="../lib/hub.js"></script>
 <script src="../lib/inbox.js"></script>
 <script>
 const LABELS = {
@@ -205,6 +248,7 @@ const LABELS = {
 
 const note = document.getElementById('note');
 const say = t => { note.textContent = t; };
+let generatedHubKey = null;
 
 function ok(v) {
   return v === 'granted' || v === 'prompt' || v === 'limited';
@@ -582,6 +626,87 @@ document.getElementById('inbox-copy-curl').onclick = async () => {
   }
 };
 
+async function renderHubSync() {
+  const state = document.getElementById('hub-sync-state');
+  const status = document.getElementById('hub-sync-status');
+  try {
+    const s = await Outbox.status();
+    state.textContent = s.hasKey ? 'ready' : 'missing';
+    state.className = 'state ' + (s.hasKey ? 'ok' : 'bad');
+    status.textContent = s.hasKey
+      ? 'Key stored in Android secure storage · ' + s.root
+      : 'No shared key yet.';
+  } catch (e) {
+    state.textContent = 'error';
+    state.className = 'state bad';
+    status.textContent = e.message || String(e);
+  }
+}
+
+document.getElementById('hub-sync-save').onclick = async () => {
+  const m = document.getElementById('hub-sync-msg');
+  try {
+    await Outbox.setKey(document.getElementById('hub-sync-key').value);
+    document.getElementById('hub-sync-key').value = '';
+    generatedHubKey = null;
+    document.getElementById('hub-sync-copy').disabled = true;
+    msg(m, 'Shared hub key saved in Android secure storage.', true);
+    await renderHubSync();
+  } catch (e) {
+    msg(m, e.message || String(e), false);
+  }
+};
+
+document.getElementById('hub-sync-scan').onclick = async () => {
+  const m = document.getElementById('hub-sync-msg');
+  try {
+    const value = await Phone.scan();
+    if (!value) throw new Error('No QR value read.');
+    await Outbox.setKey(value);
+    msg(m, 'Hub QR key saved.', true);
+    await renderHubSync();
+  } catch (e) {
+    msg(m, e.message || String(e), false);
+  }
+};
+
+document.getElementById('hub-sync-generate').onclick = async () => {
+  const m = document.getElementById('hub-sync-msg');
+  try {
+    generatedHubKey = await Outbox.generateKey({ replace: false });
+    document.getElementById('hub-sync-copy').disabled = false;
+    msg(m, 'Key ready. Copy it once into the hub keychain.', true);
+    await renderHubSync();
+  } catch (e) {
+    msg(m, e.message || String(e), false);
+  }
+};
+
+document.getElementById('hub-sync-copy').onclick = async () => {
+  const m = document.getElementById('hub-sync-msg');
+  try {
+    if (!generatedHubKey) throw new Error('Generate a key first.');
+    await Phone.copy(generatedHubKey);
+    msg(m, 'Copied. Paste it into the hub keychain, then clear the clipboard.', true);
+  } catch (e) {
+    msg(m, e.message || String(e), false);
+  }
+};
+
+document.getElementById('hub-sync-refresh').onclick = async () => {
+  const m = document.getElementById('hub-sync-read-msg');
+  try {
+    const result = await Hub.refresh();
+    const parts = ['digest', 'snapshot'].map(kind => {
+      const r = result[kind];
+      return kind + ': ' + (r.ok ? r.generatedAt : (r.missing ? 'missing' : r.error));
+    });
+    msg(m, parts.join(' · '), result.digest.ok || result.snapshot.ok);
+  } catch (e) {
+    msg(m, e.message || String(e), false);
+  }
+};
+
 document.getElementById('refresh-perms').onclick = refreshPerms;
 document.getElementById('ask').onclick = async () => {
   const btn = document.getElementById('ask');
@@ -623,6 +748,7 @@ renderAccounts();
 renderBuilder();
 renderAiKeys();
 renderInbound();
+renderHubSync();
 if (window.Inbox) Inbox.init().catch(() => {});
 </script>
 </body>

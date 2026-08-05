@@ -37,6 +37,8 @@
     'notify', 'remind', 'alarm', 'speak',
     'store.set', 'store.update',
     'net',
+    'messages.collect',
+    'outbox.push', 'outbox.flush',
   ]);
 
   function whenMs(when) {
@@ -201,6 +203,63 @@
       }
       return r;
     }
+    if (do_ === 'messages.collect') {
+      if (!step.ns || String(step.ns).charAt(0) === '_') {
+        throw new Error('Jobs messages.collect cannot use a shell namespace.');
+      }
+      const n = Store.ns(step.ns);
+      const wmKey = step.watermarkKey || 'smsSinceId';
+      const dataKey = step.key || 'smsDelta';
+      const sinceId = await n.get(wmKey, null);
+      const limit = Math.min(500, Math.max(1, Number(step.limit) || 100));
+      const batch = await Phone.messages({ sinceId, limit });
+      if (window.Phone && Phone.consumeMessagesDirty) {
+        await Phone.consumeMessagesDirty();
+      }
+      if (!batch.length) return { added: 0 };
+      const prev = (await n.get(dataKey, [])) || [];
+      const seen = new Set(prev.map(m => m && m.id).filter(Boolean));
+      const merged = prev.slice();
+      let added = 0;
+      let maxId = sinceId != null ? String(sinceId) : null;
+      for (const m of batch) {
+        if (!m || !m.id) continue;
+        if (!seen.has(m.id)) {
+          merged.push(m);
+          seen.add(m.id);
+          added++;
+        }
+        if (maxId == null || compareSmsId(m.id, maxId) > 0) maxId = String(m.id);
+      }
+      const maxKeep = Math.min(2000, Math.max(limit, Number(step.maxKeep) || 500));
+      const trimmed = merged.length > maxKeep ? merged.slice(merged.length - maxKeep) : merged;
+      await n.set(dataKey, trimmed);
+      if (maxId != null) await n.set(wmKey, maxId);
+      if (window.Audit) {
+        Audit.write({
+          kind: 'phone', action: 'messages-collect', target: step.ns, dir: 'in',
+          note: added + ' new',
+        });
+      }
+      return { added, watermark: maxId };
+    }
+    if (do_ === 'outbox.push') {
+      if (!window.Outbox) throw new Error('Outbox is not loaded.');
+      const items = Array.isArray(step.items) ? step.items : [];
+      return Outbox.push(items, { watermarks: step.watermarks || {} });
+    }
+    if (do_ === 'outbox.flush') {
+      if (!window.Outbox) throw new Error('Outbox is not loaded.');
+      return Outbox.flush(step.opts || {});
+    }
+  }
+
+  /** Numeric SMS _ID compare (string-safe). */
+  function compareSmsId(a, b) {
+    const na = Number(a);
+    const nb = Number(b);
+    if (!isNaN(na) && !isNaN(nb)) return na - nb;
+    return String(a).localeCompare(String(b), undefined, { numeric: true });
   }
 
   async function run(id, { reason, skipNotify } = {}) {
@@ -292,6 +351,25 @@
   }
 
   const Jobs = {
+    /**
+     * Mark jobs that include a given step (or all jobs) for catch-up on next runDue.
+     * Used when SMS arrives while Shelf is backgrounded / foregrounded.
+     */
+    async markPending({ step } = {}) {
+      const list = await all();
+      let changed = false;
+      for (const j of list) {
+        const steps = j.steps || [];
+        const match = !step || steps.some(s => s && s.do === step);
+        if (match) {
+          j.pendingFull = true;
+          changed = true;
+        }
+      }
+      if (changed) await saveAll(list);
+      return changed;
+    },
+
     /** Register or replace a job. The HTML / tool owns what and when. */
     async arm(spec) {
       const job = normalize(spec);

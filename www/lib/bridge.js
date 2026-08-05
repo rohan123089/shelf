@@ -39,6 +39,7 @@
     'Phone.text': 'text',
     'Phone.contacts': 'contacts',
     'Phone.messages': 'messages',
+    'Phone.capture': 'capture',
     'Phone.addEvent': 'addEvent',
     'Phone.listEvents': 'listEvents',
     'Phone.saveFile': 'saveFile',
@@ -59,6 +60,13 @@
   const JOB_OPS = new Set(['Jobs.arm', 'Jobs.cancel', 'Jobs.list', 'Jobs.run']);
   const INBOX_OPS = new Set([
     'Inbox.subscribe', 'Inbox.unsubscribe', 'Inbox.list', 'Inbox.recent', 'Inbox.status',
+  ]);
+  const OUTBOX_OPS = new Set([
+    'Outbox.push', 'Outbox.attach', 'Outbox.flush', 'Outbox.pending',
+    'Outbox.status', 'Outbox.watermark', 'Outbox.hasKey',
+  ]);
+  const HUB_OPS = new Set([
+    'Hub.refresh', 'Hub.digest', 'Hub.snapshot', 'Hub.acks', 'Hub.status',
   ]);
 
   function originOf(url) {
@@ -92,6 +100,34 @@
 
     if (op === 'Phone.isNative') {
       return !!(window.Phone && Phone.isNative);
+    }
+
+    if (op === 'Phone.fs.read' || op === 'Phone.fs.write' || op === 'Phone.fs.uri') {
+      if (!window.Phone || !Phone.fs) throw new Error('Phone.fs is not available.');
+      const method = op.split('.')[2];
+      return await Phone.fs[method].apply(Phone.fs, args);
+    }
+
+    if (op === 'Phone.ocr.recognize') {
+      if (!window.Phone || !Phone.ocr) throw new Error('Phone.ocr is not available.');
+      return await Phone.ocr.recognize(args[0]);
+    }
+
+    if (op === 'Phone.camera.capture') {
+      if (!window.Phone || !Phone.camera) throw new Error('Phone.camera is not available.');
+      return await Phone.camera.capture(args[0] || {});
+    }
+
+    if (OUTBOX_OPS.has(op)) {
+      if (!window.Outbox) throw new Error('Outbox is not available.');
+      const method = op.split('.')[1];
+      return await Outbox[method].apply(Outbox, args);
+    }
+
+    if (HUB_OPS.has(op)) {
+      if (!window.Hub) throw new Error('Hub is not available.');
+      const method = op.split('.')[1];
+      return await Hub[method].apply(Hub, args);
     }
 
     if (op === 'Net.call') {

@@ -87,28 +87,34 @@
 
   const cap = () => window.Capacitor;
   const plugin = n => (cap() && cap().Plugins && cap().Plugins[n]) || null;
+  // Capture before ToolAPI hides the global adapter from same-origin tools.
+  const keyVault = window.__ShelfKeyVault || window.Keys;
+  const privateFetch =
+    window.__ShelfRawFetch ||
+    (window.Guard && Guard.rawFetch) ||
+    (window.fetch && window.fetch.bind(window));
 
   function oauthPlugin() {
     return plugin('GenericOAuth2') || plugin('OAuth2Client');
   }
 
   async function readBundle(providerId) {
-    const raw = await (window.__ShelfKeyVault || Keys).get(vaultKey(providerId));
+    const raw = await keyVault.get(vaultKey(providerId));
     if (!raw) return null;
     try { return JSON.parse(raw); } catch (_) { return null; }
   }
 
   async function writeBundle(providerId, bundle) {
-    await (window.__ShelfKeyVault || Keys).set(vaultKey(providerId), JSON.stringify(bundle));
+    await keyVault.set(vaultKey(providerId), JSON.stringify(bundle));
   }
 
   async function clearBundle(providerId) {
-    await (window.__ShelfKeyVault || Keys).clear(vaultKey(providerId));
+    await keyVault.clear(vaultKey(providerId));
   }
 
   /** Android (or web) OAuth client id — SECRETS, or pasted under Connect / Accounts. */
   async function clientId(providerId) {
-    const own = await (window.__ShelfKeyVault || Keys).get(clientKey(providerId));
+    const own = await keyVault.get(clientKey(providerId));
     if (own) return own;
     const meta = PROVIDERS[providerId];
     const S = window.SECRETS || {};
@@ -121,7 +127,7 @@
   }
 
   async function clientSecret(providerId) {
-    const own = await (window.__ShelfKeyVault || Keys).get(clientSecretKey(providerId));
+    const own = await keyVault.get(clientSecretKey(providerId));
     if (own) return own;
     const meta = PROVIDERS[providerId];
     const S = window.SECRETS || {};
@@ -132,19 +138,19 @@
   async function setClientId(providerId, value) {
     const v = String(value || '').trim();
     if (!v) throw new Error('That client id is empty.');
-    await (window.__ShelfKeyVault || Keys).set(clientKey(providerId), v);
+    await keyVault.set(clientKey(providerId), v);
     return true;
   }
 
   async function setClientSecret(providerId, value) {
     const v = String(value || '').trim();
     if (!v) throw new Error('That client secret is empty.');
-    await (window.__ShelfKeyVault || Keys).set(clientSecretKey(providerId), v);
+    await keyVault.set(clientSecretKey(providerId), v);
     return true;
   }
 
   async function clearClientId(providerId) {
-    await (window.__ShelfKeyVault || Keys).clear(clientKey(providerId));
+    await keyVault.clear(clientKey(providerId));
   }
 
   function expired(bundle) {
@@ -195,7 +201,7 @@
       if (res.status >= 400) return null;
       return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
     }
-    const f = window.__ShelfRawFetch || (window.Guard && Guard.rawFetch) || fetch;
+    const f = privateFetch;
     const httpRes = await f(meta.accessTokenEndpoint, {
       method: 'POST',
       headers: {

@@ -136,6 +136,51 @@ describe('ToolAPI seal', () => {
     assert.equal(typeof toolKeys.get, 'undefined');
   });
 
+  it('tools can sync without reading the Keystore key', () => {
+    const win = baseWindow();
+    loadShell(win);
+    win.Phone = {
+      messages: async () => [],
+      secure: { get: async () => 'secret', set: async () => true },
+    };
+    win.Outbox = {
+      push: async () => ({}),
+      attach: async () => ({}),
+      flush: async () => ({}),
+      pending: async () => [],
+      status: async () => ({}),
+      watermark: async () => null,
+      hasKey: async () => true,
+      setKey: async () => true,
+      __readEncryptedJson: async () => ({}),
+    };
+    win.Hub = {
+      refresh: async () => ({}),
+      digest: async () => null,
+      snapshot: async () => null,
+      acks: async () => [],
+      status: async () => ({}),
+      on: () => () => {},
+    };
+
+    const api = win.ToolAPI.seal(win);
+    assert.equal(typeof api.Phone.messages, 'function');
+    assert.equal(typeof api.Phone.secure, 'undefined');
+    assert.equal(typeof api.Outbox.push, 'function');
+    assert.equal(typeof api.Outbox.attach, 'function');
+    assert.equal(typeof api.Outbox.setKey, 'undefined');
+    assert.equal(typeof api.Outbox.__readEncryptedJson, 'undefined');
+    assert.equal(typeof api.Hub.digest, 'function');
+    assert.equal(typeof api.Hub.snapshot, 'function');
+
+    win.ToolAPI.lockParent();
+    assert.equal(typeof win.Phone.secure, 'undefined');
+    assert.equal(typeof win.Outbox.setKey, 'undefined');
+    win.ToolAPI.unlockParent();
+    assert.equal(typeof win.Phone.secure.get, 'function');
+    assert.equal(typeof win.Outbox.setKey, 'function');
+  });
+
   it('lockParent hides Keys.get on window but vault still serves Net', async () => {
     const win = baseWindow();
     loadShell(win);
@@ -146,10 +191,13 @@ describe('ToolAPI seal', () => {
     assert.equal(typeof win.Keys.get, 'undefined');
     assert.equal(typeof win.Net.raw, 'undefined');
     assert.equal(await win.Keys.has('openai'), true);
-    assert.equal(await win.__ShelfKeyVault.get('openai'), 'sk-test-secret');
+    assert.equal(typeof win.__ShelfKeyVault, 'undefined');
+    assert.equal(typeof win.__ShelfNetRaw, 'undefined');
+    assert.equal(typeof win.__ShelfRawFetch, 'undefined');
 
     win.ToolAPI.unlockParent();
     assert.equal(typeof win.Keys.get, 'function');
+    assert.equal(typeof win.__ShelfKeyVault.get, 'function');
     assert.equal(await win.Keys.get('openai'), 'sk-test-secret');
   });
 

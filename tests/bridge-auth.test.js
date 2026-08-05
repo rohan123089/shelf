@@ -61,6 +61,10 @@ describe('live-site bridge accounts', () => {
     loadLibs(guest, ['www/vendor/shelf-bridge.js']);
     assert.equal(typeof guest.Shelf.authCredential, 'function');
     assert.equal(typeof guest.Shelf.accountsConnect, 'function');
+    assert.equal(typeof guest.Shelf.secureGet, 'undefined');
+    assert.equal(typeof guest.Shelf.secureSet, 'undefined');
+    assert.equal(typeof guest.Shelf.outboxPush, 'function');
+    assert.equal(typeof guest.Shelf.hubDigest, 'function');
   });
 
   it('allows Accounts.ensure over the bridge', async () => {
@@ -73,6 +77,14 @@ describe('live-site bridge accounts', () => {
     });
     const profile = await win.ShelfBridge.runOp('Accounts.ensure', ['google']);
     assert.equal(profile.email, 'tool@example.com');
+  });
+
+  it('refuses direct secure-storage access over the bridge', async () => {
+    const win = loadBridge();
+    await assert.rejects(
+      () => win.ShelfBridge.runOp('Phone.secure.get', ['hub-sync']),
+      /refused unknown op/
+    );
   });
 });
 

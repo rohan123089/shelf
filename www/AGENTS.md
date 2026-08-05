@@ -28,7 +28,7 @@ entry in the **same commit**. If it isn't in `MANUAL`, it doesn't exist.
 
 The shell may contain only plumbing and the screens that operate it:
 
-`lib/` — store, phone, net, keys, accounts, guard, audit, connections, services, manual, jobs, inbox, bridge, shell.css  
+`lib/` — store, phone, net, keys, accounts, guard, audit, connections, services, manual, jobs, outbox, hub, inbox, bridge, shell.css
 `apps/` — loader, run, run-hosted, manual, keys, accounts, setup, connect, activity
 `vendor/shelf-bridge.js` — guest script for **live websites** (copy into the hosted project)
 `functions/` — Shelf Firebase Cloud Functions (shared FCM wake + HTTPS for `shelf_fn`)
@@ -101,6 +101,8 @@ directly. **Loaded tools skip this** — the runner injects the globals and guar
 <script src="../lib/net.js"></script>
 <script src="../lib/phone.js"></script>
 <script src="../lib/jobs.js"></script>
+<script src="../lib/outbox.js"></script>
+<script src="../lib/hub.js"></script>
 <script>
   const db = Store.ns('yourtool');
 </script>
@@ -428,7 +430,49 @@ My files arms those blocks when you add/update the file.
 **What runs when:** a background tick (~every 15+ minutes while Shelf is backgrounded) can
 fire `notify` steps. Opening Shelf (or returning to it) runs any due job fully — including
 `store.*` and `net`. Allowed steps: `notify`, `remind`, `alarm`, `speak`, `store.set`,
-`store.update`, `net`.
+`store.update`, `net`, `messages.collect`, `outbox.push`, `outbox.flush`.
+
+---
+
+## `Outbox` — phone → hub
+
+Append-only push of extracted signal/action items. The shared `hub-sync` key is
+configured under **Connect → Hub sync**, stays in Android secure storage, and is
+never exposed to tools. Shelf writes unique encrypted batches under
+`Documents/shelf-sync/up` for Syncthing and optionally POSTs through an
+`outbox_lan` Connection.
+
+```js
+await Outbox.push([{
+  id: 'sms:123',
+  type: 'signal.link',
+  source: 'sms',
+  data: { url: 'https://example.com', context: null },
+}], { watermarks: { sms: '123' } });
+await Outbox.flush();
+await Outbox.status();
+```
+
+Tools extract signal; the shell never parses bank SMS. To encrypt a receipt:
+
+```js
+const a = await Outbox.attach('rcpt:1', imageRef, { mime: 'image/jpeg' });
+// Put a.imageRef in the signal.receipt data.
+```
+
+## `Hub` — hub → phone
+
+The hub writes encrypted `down/digest-latest.json.enc` and
+`down/snapshot-latest.json.enc`. Shelf decrypts and caches the last valid values:
+
+```js
+const digest = await Hub.digest();
+const snapshot = await Hub.snapshot();
+const acks = await Hub.acks();
+```
+
+See [`examples/PHONE-HUB-SYNC.md`](../examples/PHONE-HUB-SYNC.md) for the exact
+HTML-tool API and Node-compatible AES-256-GCM file format.
 
 ---
 
@@ -496,12 +540,14 @@ await Phone.listEvents(new Date(), '2026-08-01');
 
 ```js
 const msgs = await Phone.messages({ limit: 30 });
+const delta = await Phone.messages({ sinceId: lastId, limit: 100 });
 // [{ id, address, body, date, type: 'inbox'|'sent'|'other' }, ...]
 
+Phone.onSms(ev => { /* RECEIVE_SMS / ContentObserver wake */ });
 Phone.text('6305151234', 'Running late');   // opens compose — does not send alone
 ```
 
-SMS is an Android permission (**Connect**), not Google sign-in. Activity logs the count, never the body.
+SMS is an Android permission (**Connect**), not Google sign-in. Activity logs the count, never the body. Automatic tracking: arm `Jobs` with `{ do: 'messages.collect', ns, key, watermarkKey }` (or call `Phone.messages` from a tool). Paste/share is for non-SMS sources only.
 
 ### Accounts — cloud sign-in (Google, Microsoft, GitHub)
 

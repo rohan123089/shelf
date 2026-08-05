@@ -1,0 +1,14 @@
+{
+  "name": "@shelf/ocr",
+  "version": "1.0.0",
+  "description": "On-device OCR via ML Kit Text Recognition (Latin)",
+  "files": ["android"],
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=7.0.0"
+  }
+}

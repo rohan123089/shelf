@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Capability self-test</title>
+<!--
+  Load through My files. Exercises Phone / Jobs / Outbox doors on-device.
+  Gate phone-only rows on Phone.isNative. Failures show the error message.
+-->
+</head>
+<body>
+
+<header class="mast">
+  <h1>Capability self-test</h1>
+</header>
+
+<p class="note">Tap Run all. Each row is pass, fail, or skip (browser / denied). SMS and camera need Connect permissions.</p>
+
+<div class="strip" style="border:0; padding:0; margin-top:12px">
+  <button class="btn" id="run">Run all</button>
+</div>
+<p class="note" id="summary"></p>
+<div id="rows" style="margin-top:16px"></div>
+
+<script>
+const db = Store.ns('capability-selftest');
+const rowsEl = document.getElementById('rows');
+const summary = document.getElementById('summary');
+const say = t => { summary.textContent = t; };
+
+function row(id, title, status, detail) {
+  const color = status === 'pass' ? '#2a6' : status === 'fail' ? '#a33' : '#888';
+  return `<div class="stat" style="display:block; margin-bottom:8px" id="r-${id}">
+    <b>${title}</b>
+    <span style="color:${color}">${status}</span>
+    <span>${detail || ''}</span>
+  </div>`;
+}
+
+function setRow(id, title, status, detail) {
+  const el = document.getElementById('r-' + id);
+  if (el) {
+    el.outerHTML = row(id, title, status, detail);
+  } else {
+    rowsEl.insertAdjacentHTML('beforeend', row(id, title, status, detail));
+  }
+}
+
+async function test(id, title, fn) {
+  setRow(id, title, '…', 'running');
+  try {
+    const detail = await fn();
+    setRow(id, title, 'pass', detail == null ? '' : String(detail).slice(0, 120));
+    return true;
+  } catch (err) {
+    setRow(id, title, 'fail', (err && err.message) || String(err));
+    return false;
+  }
+}
+
+async function runAll() {
+  rowsEl.innerHTML = '';
+  let pass = 0, fail = 0, skip = 0;
+
+  const wrap = async (id, title, fn, { nativeOnly } = {}) => {
+    if (nativeOnly && !(Phone && Phone.isNative)) {
+      setRow(id, title, 'skip', 'needs installed app');
+      skip++;
+      return;
+    }
+    const ok = await test(id, title, fn);
+    if (ok) pass++; else fail++;
+  };
+
+  await wrap('native', 'Phone.isNative', async () => {
+    return Phone.isNative ? 'native' : 'browser (phone tests will skip)';
+  });
+
+  await wrap('notify', 'Phone.notify', async () => {
+    await Phone.notify('Self-test', 'Capability self-test notify');
+    return 'scheduled';
+  }, { nativeOnly: true });
+
+  await wrap('remind', 'Phone.remind (daily)', async () => {
+    const id = await Phone.remind('Self-test daily', '23:59', { body: 'cancel me', repeat: 'day' });
+    if (id != null) await Phone.cancelReminder(id);
+    return 'id ' + id;
+  }, { nativeOnly: true });
+
+  await wrap('contacts', 'Phone.contacts (+ birthday)', async () => {
+    const list = await Phone.contacts();
+    const withB = list.filter(c => c.birthday).length;
+    return list.length + ' contacts · ' + withB + ' with birthday';
+  }, { nativeOnly: true });
+
+  await wrap('messages', 'Phone.messages (limit)', async () => {
+    const list = await Phone.messages({ limit: 5 });
+    return list.length + ' messages';
+  }, { nativeOnly: true });
+
+  await wrap('messages-delta', 'Phone.messages (sinceId)', async () => {
+    const recent = await Phone.messages({ limit: 1 });
+    const sinceId = recent[0] ? recent[0].id : '0';
+    const delta = await Phone.messages({ sinceId, limit: 10 });
+    return 'since ' + sinceId + ' → ' + delta.length + ' newer';
+  }, { nativeOnly: true });
+
+  await wrap('fs', 'Phone.fs read/write', async () => {
+    const path = 'selftest/ping.txt';
+    await Phone.fs.write(path, 'ok-' + Date.now());
+    const t = await Phone.fs.read(path);
+    if (!t || String(t).indexOf('ok-') !== 0) throw new Error('read mismatch');
+    return path;
+  }, { nativeOnly: true });
+
+  await wrap('secure', 'Hub sync key is protected', async () => {
+    if (Phone.secure) throw new Error('Phone.secure leaked into the tool');
+    if (!(await Outbox.hasKey())) throw new Error('Set key under Connect → Hub sync');
+    return 'key present; value hidden';
+  }, { nativeOnly: true });
+
+  await wrap('outbox', 'Outbox.push + flush', async () => {
+    const id = 'selftest-' + Date.now();
+    await Outbox.push([{
+      id,
+      type: 'signal.selftest',
+      source: 'selftest',
+      data: { note: 'capability' },
+    }], { watermarks: { selftest: id } });
+    const st = await Outbox.status();
+    const r = await Outbox.flush({ reason: 'selftest' });
+    return 'pending was ' + st.pending + ' · flushed ' + (r.count || 0);
+  }, { nativeOnly: true });
+
+  await wrap('hub', 'Hub digest/snapshot reader', async () => {
+    const st = await Hub.status();
+    const r = await Hub.refresh();
+    return 'digest ' + (r.digest.ok ? 'ok' : 'missing') +
+      ' · snapshot ' + (r.snapshot.ok ? 'ok' : 'missing') +
+      ' · cache ' + (st.lastRefreshAt || 'empty');
+  }, { nativeOnly: true });
+
+  await wrap('jobs-arm', 'Jobs.arm messages.collect', async () => {
+    await Jobs.arm({
+      id: 'selftest-sms-collect',
+      when: { everyMinutes: 15 },
+      steps: [
+        { do: 'messages.collect', ns: 'capability-selftest', key: 'smsDelta', watermarkKey: 'smsSinceId', limit: 20 },
+      ],
+    });
+    return 'armed selftest-sms-collect';
+  }, { nativeOnly: true });
+
+  await wrap('camera-ocr', 'Camera capture + OCR', async () => {
+    say('Allow camera if prompted, then point at text…');
+    const cap = await Phone.camera.capture();
+    if (!cap || !cap.imageRef) throw new Error('no imageRef');
+    const ocr = await Phone.ocr.recognize(cap.imageRef);
+    return (ocr.text || '').slice(0, 80) || '(no text found — still pass if OCR ran)';
+  }, { nativeOnly: true });
+
+  await wrap('onAppUrl', 'Phone.onAppUrl hook', async () => {
+    let hit = false;
+    const off = Phone.onAppUrl(() => { hit = true; });
+    off();
+    return 'listener registered';
+  });
+
+  await wrap('onSms', 'Phone.onSms hook', async () => {
+    const off = Phone.onSms(() => {});
+    off();
+    return 'listener registered';
+  }, { nativeOnly: true });
+
+  await wrap('onShare', 'Incoming.onShare hook', async () => {
+    if (!Incoming || !Incoming.onShare) throw new Error('Incoming.onShare missing');
+    const off = Incoming.onShare(() => {});
+    off();
+    return 'listener registered';
+  });
+
+  say(pass + ' pass · ' + fail + ' fail · ' + skip + ' skip');
+  await db.report({ value: pass, label: 'self-test passes', hint: fail ? fail + ' failed' : 'ok' });
+}
+
+document.getElementById('run').onclick = () => runAll().catch(e => say(e.message || String(e)));
+</script>
+</body>
+</html>

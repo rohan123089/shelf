@@ -14,7 +14,7 @@
     return function () {
       throw new Error(
         what + ' is not available to tools. ' +
-        'Use Net.call, Phone.*, Store.ns("yourtool"), Jobs, or Inbox.'
+        'Use Net.call, Phone.*, Store.ns("yourtool"), Jobs, Outbox, Hub, or Inbox.'
       );
     };
   }
@@ -57,6 +57,18 @@
     };
   }
 
+  function phoneForTool(Phone) {
+    if (!Phone) return undefined;
+    const safe = {};
+    for (const key of Object.keys(Phone)) {
+      // Keystore values are shell-owned. Tools can use Outbox without seeing
+      // the shared key, and API keys remain behind Net.call.
+      if (key === 'secure') continue;
+      safe[key] = Phone[key];
+    }
+    return Object.freeze(safe);
+  }
+
   function inboxForTool(Inbox) {
     if (!Inbox) return undefined;
     return {
@@ -68,6 +80,31 @@
       status: (...a) => Inbox.status(...a),
       curlExample: (...a) => Inbox.curlExample(...a),
       // init / fromHtml / resyncAll stay on the shell
+    };
+  }
+
+  function outboxForTool(Outbox) {
+    if (!Outbox) return undefined;
+    return {
+      push: (...a) => Outbox.push(...a),
+      attach: (...a) => Outbox.attach(...a),
+      flush: (...a) => Outbox.flush(...a),
+      pending: (...a) => Outbox.pending(...a),
+      status: (...a) => Outbox.status(...a),
+      watermark: (...a) => Outbox.watermark(...a),
+      hasKey: (...a) => Outbox.hasKey(...a),
+    };
+  }
+
+  function hubForTool(Hub) {
+    if (!Hub) return undefined;
+    return {
+      refresh: (...a) => Hub.refresh(...a),
+      digest: (...a) => Hub.digest(...a),
+      snapshot: (...a) => Hub.snapshot(...a),
+      acks: (...a) => Hub.acks(...a),
+      status: (...a) => Hub.status(...a),
+      on: (...a) => Hub.on(...a),
     };
   }
 
@@ -86,6 +123,7 @@
       listGithubRepos: (...a) => Incoming.listGithubRepos(...a),
       listGithubHtml: (...a) => Incoming.listGithubHtml(...a),
       consumeShare: (...a) => Incoming.consumeShare(...a),
+      onShare: Incoming.onShare ? (...a) => Incoming.onShare(...a) : undefined,
     };
   }
 
@@ -119,10 +157,12 @@
       Keys,
       Accounts,
       Connections,
-      Phone: from.Phone,
+      Phone: phoneForTool(from.Phone),
       Jobs: jobsForTool(from.Jobs),
       Inbox: inboxForTool(from.Inbox),
       Incoming: incomingForTool(from.Incoming),
+      Outbox: outboxForTool(from.Outbox),
+      Hub: hubForTool(from.Hub),
       SERVICES: readOnlyServices(from.SERVICES),
       Audit: {
         // Tools do not write the log; Net/Phone on the parent do.
@@ -151,6 +191,8 @@
       'window.Jobs = api.Jobs;' +
       'window.Inbox = api.Inbox;' +
       'window.Incoming = api.Incoming;' +
+      'window.Outbox = api.Outbox;' +
+      'window.Hub = api.Hub;' +
       'window.SERVICES = api.SERVICES;' +
       'window.Connections = api.Connections;' +
       'window.Guard = api.Guard;' +
@@ -162,7 +204,8 @@
 
   /**
    * Replace parent globals with seals so parent.Keys.get etc. fail.
-   * Net/Accounts keep working via __ShelfKeyVault / __ShelfNetRaw / __ShelfRawFetch.
+   * Net/Accounts/Phone/Outbox captured their private adapters at load time.
+   * Hide the global adapters while a same-origin tool is open.
    */
   function lockParent() {
     if (locked) return;
@@ -172,6 +215,7 @@
     const api = seal(window);
     locked = {
       Store: window.Store,
+      Phone: window.Phone,
       Net: window.Net,
       Keys: window.Keys,
       Accounts: window.Accounts,
@@ -182,9 +226,15 @@
       Incoming: window.Incoming,
       Jobs: window.Jobs,
       Inbox: window.Inbox,
+      Outbox: window.Outbox,
+      Hub: window.Hub,
+      KeyVault: window.__ShelfKeyVault,
+      NetRaw: window.__ShelfNetRaw,
+      RawFetch: window.__ShelfRawFetch,
     };
     if (window.Store && Store.setToolFence) Store.setToolFence(true);
     window.Store = api.Store;
+    window.Phone = api.Phone;
     window.Net = api.Net;
     window.Keys = api.Keys;
     window.Accounts = api.Accounts;
@@ -195,11 +245,17 @@
     window.Incoming = api.Incoming;
     window.Jobs = api.Jobs;
     window.Inbox = api.Inbox;
+    window.Outbox = api.Outbox;
+    window.Hub = api.Hub;
+    window.__ShelfKeyVault = undefined;
+    window.__ShelfNetRaw = undefined;
+    window.__ShelfRawFetch = undefined;
   }
 
   function unlockParent() {
     if (!locked) return;
     window.Store = locked.Store;
+    window.Phone = locked.Phone;
     window.Net = locked.Net;
     window.Keys = locked.Keys;
     window.Accounts = locked.Accounts;
@@ -210,6 +266,11 @@
     window.Incoming = locked.Incoming;
     window.Jobs = locked.Jobs;
     window.Inbox = locked.Inbox;
+    window.Outbox = locked.Outbox;
+    window.Hub = locked.Hub;
+    window.__ShelfKeyVault = locked.KeyVault;
+    window.__ShelfNetRaw = locked.NetRaw;
+    window.__ShelfRawFetch = locked.RawFetch;
     if (window.Store && Store.setToolFence) Store.setToolFence(false);
     locked = null;
   }

@@ -346,28 +346,64 @@
       id: 'photo',
       group: 'Phone',
       title: 'Take or pick a photo',
-      plain: 'Takes a picture or picks one from your library. You get an image you can show on screen.',
-      call: 'await Phone.photo()',
-      returns: 'a data URL for an <img>',
+      plain: 'Takes a picture or picks one from your library. You get an image you can show on screen. Pass { asRef: true } (or use Phone.camera.capture) to get { imageRef } for OCR.',
+      call: 'await Phone.photo()\nawait Phone.camera.capture()',
+      returns: 'data URL, or { imageRef } when capturing for OCR',
       needs: 'camera or photos permission (Set up on the home screen)',
+    },
+    {
+      id: 'ocr',
+      group: 'Phone',
+      title: 'On-device OCR',
+      plain: 'Reads text from a photo on the phone. Uses ML Kit on-device — no cloud, works in airplane mode.',
+      call: "const { imageRef } = await Phone.camera.capture();\nawait Phone.ocr.recognize(imageRef)",
+      returns: '{ text, blocks }',
+      needs: 'camera permission; @shelf/ocr plugin',
     },
     {
       id: 'contacts',
       group: 'Phone',
       title: 'Read contacts',
-      plain: 'Reads every contact synced to the phone — names, phones, emails.',
+      plain: 'Reads every contact synced to the phone — names, phones, emails, and birthday when set.',
       call: 'await Phone.contacts()',
-      returns: 'an array of contacts',
+      returns: '[{ id, name, birthday, phones, emails }, …]',
       needs: 'contacts permission (Set up)',
     },
     {
       id: 'messages',
       group: 'Phone',
-      title: 'Read SMS',
-      plain: 'Reads recent text messages (SMS) on the phone. No Google login — Android SMS permission. RCS / chat bubbles in Google Messages are not available to third-party apps.',
-      call: 'await Phone.messages({ limit: 30 })',
+      title: 'Read SMS (delta)',
+      plain: 'Reads text messages (SMS) on the phone. Pass sinceId for only new messages since a watermark. No Google login — Android SMS permission. Automatic tracking: arm a Jobs step messages.collect, or listen with Phone.onSms. RCS chat bubbles are not in the SMS provider.',
+      call: "await Phone.messages({ limit: 30 })\nawait Phone.messages({ sinceId: '12345', limit: 100 })\nPhone.onSms(ev => { /* wake */ })",
       returns: '[{ id, address, body, date, type }, …]',
-      needs: 'messages permission (Set up)',
+      needs: 'messages permission (Set up). READ_SMS / RECEIVE_SMS are Play-restricted — sideload only.',
+    },
+    {
+      id: 'fs',
+      group: 'Phone',
+      title: 'App filesystem',
+      plain: 'Read and write files in app-scoped storage (Directory.Data). Use Phone.saveFile for Documents the person can find in Files.',
+      call: "await Phone.fs.write('notes/a.txt', 'hello')\nawait Phone.fs.read('notes/a.txt')",
+      returns: 'string contents, or the path written',
+      needs: 'the installed app',
+    },
+    {
+      id: 'secure',
+      group: 'Phone',
+      title: 'Secure hub key (shell-managed)',
+      plain: 'The phone ↔ hub key is Android Keystore-backed and never exposed to a loaded or hosted HTML tool. Configure it under Connect → Hub sync. Tools can only check whether sync is ready.',
+      call: 'await Outbox.hasKey()',
+      returns: 'true or false — never the key',
+      needs: 'Connect → Hub sync',
+    },
+    {
+      id: 'onAppUrl',
+      group: 'Phone',
+      title: 'Deep-link / app URL',
+      plain: 'Listen for shelf:// links opened into Shelf. OAuth com.rohan.shelf:/ stays with Accounts — this hook does not steal those.',
+      call: "Phone.onAppUrl(({ url }) => { /* … */ })",
+      returns: 'unsubscribe function',
+      needs: '',
     },
     {
       id: 'text',
@@ -730,8 +766,8 @@
       id: 'bring-in',
       group: 'Bring data in',
       title: 'When there is no API — share, select, paste, pick',
-      plain: 'Some sources cannot be pulled (RCS chats, Google Keep, Claude.ai history, bank apps, existing Clock alarms). The workaround is the same: get the text or file into Shelf. Share → Shelf from the other app, or select text → Shelf, or Paste clipboard / Pick a file in a tool. Load examples/shelf-inbox.html under My files as a catch-all. Real APIs (Gmail, Tasks, SMS, calendar) still use Net.call / Phone.* when they exist.',
-      call: "await Accounts.ensure('google');\nawait Net.call('tasks', '/users/@me/lists');\n// else: Share → Shelf, or:\nconst text = await Phone.paste();\nconst file = await Phone.pickFile({ accept: '.csv,text/csv' });",
+      plain: 'Some sources cannot be pulled (Google Keep, Claude.ai history, bank apps without SMS, existing Clock alarms). Share → Shelf, select text → Shelf, or Paste / Pick a file. SMS is tracked automatically via Phone.messages / Jobs messages.collect — not paste. Load examples/shelf-inbox.html for non-SMS catch-all. Real APIs (Gmail, Tasks, calendar) use Net.call / Phone.* when they exist.',
+      call: "await Accounts.ensure('google');\nawait Net.call('tasks', '/users/@me/lists');\nawait Phone.messages({ sinceId });\n// non-SMS: Share → Shelf, or:\nconst text = await Phone.paste();\nconst file = await Phone.pickFile({ accept: '.csv,text/csv' });",
       returns: '',
       needs: 'installed app for Share / select-text; rebuild after Incoming plugin changes',
     },
@@ -739,7 +775,7 @@
       id: 'bring-in-map',
       group: 'Bring data in',
       title: 'Workaround map (no API → how in)',
-      plain: 'RCS / chat bubbles: select or share the message text → Shelf (SMS still via Phone.messages). Google Keep: Share note or select text → Shelf. Claude / ChatGPT chats: copy or share the thread → Shelf (API keys are separate under Connect → Advanced). Bank / Vanguard / credit union: export CSV or OFX in the bank app, then Share file → Shelf or Pick a file. Clock alarms already on the phone: cannot read — set new ones with Phone.alarm, or use Phone.remind which Shelf can list. Keep notes of what you set in Store.',
+      plain: 'RCS / chat bubbles (not SMS): select or share the message text → Shelf. SMS itself: Phone.messages / Jobs messages.collect (automatic). Google Keep: Share note or select text → Shelf. Claude / ChatGPT chats: copy or share → Shelf (API keys under Connect → Advanced). Bank CSV: Share file → Shelf or Pick a file. Clock alarms already on the phone: cannot read — Phone.alarm / Phone.remind.',
       call: '/* no single call — see bring-in and shelf-share */',
       returns: '',
       needs: '',
@@ -748,10 +784,64 @@
       id: 'jobs-steps',
       group: 'Jobs',
       title: 'What a step can do',
-      plain: 'Each step is { do: "…" } plus fields for that action. Allowed: notify (title, body), remind (title, time/when, body, repeat), alarm (label/title, time/when), speak (text/body), store.set (ns, key, value), store.update (ns, key, op: inc|dec|toggle), net (service, path, method, params, body, optional save: { ns, key }). Unknown do values are refused when you arm.',
-      call: "steps: [\n  { do: 'notify', title: 'Hi', body: 'Hello' },\n  { do: 'store.set', ns: 'mytool', key: 'n', value: 1 },\n  { do: 'store.update', ns: 'mytool', key: 'n', op: 'inc' },\n  { do: 'net', service: 'pubmed', path: '/esearch.fcgi',\n    params: { db: 'pubmed', term: 'test', retmode: 'json' },\n    save: { ns: 'mytool', key: 'last' } },\n  { do: 'speak', text: 'Time to log hours' },\n  { do: 'remind', title: 'Later', time: '20:00', body: 'Reminder' },\n  { do: 'alarm', label: 'Wake', time: '06:30' },\n]",
+      plain: 'Each step is { do: "…" } plus fields for that action. Allowed: notify, remind, alarm, speak, store.set, store.update, net, messages.collect (ns, key, watermarkKey, limit — appends SMS deltas into Store and advances a watermark), outbox.push (items), outbox.flush. Unknown do values are refused when you arm.',
+      call: "steps: [\n  { do: 'notify', title: 'Hi', body: 'Hello' },\n  { do: 'messages.collect', ns: 'digest', key: 'smsDelta', watermarkKey: 'smsSinceId' },\n  { do: 'outbox.flush' },\n  { do: 'store.set', ns: 'mytool', key: 'n', value: 1 },\n  { do: 'net', service: 'pubmed', path: '/esearch.fcgi',\n    params: { db: 'pubmed', term: 'test', retmode: 'json' },\n    save: { ns: 'mytool', key: 'last' } },\n]",
       returns: '',
-      needs: 'net steps need the service on Connections; same rules as Net.call',
+      needs: 'messages.collect needs SMS permission; net steps need the service on Connections',
+    },
+    {
+      id: 'outbox-push',
+      group: 'Outbox',
+      title: 'Push items to the outbox',
+      plain: 'Phone → hub only. Push extracted signal (a birthday, a charge, a link) — not raw SMS. Each item needs stable id, signal.* or action.* type, source, and data. Dedupes by id. You can stage source watermarks in the same call; they commit only after a successful encrypted batch write.',
+      call: "await Outbox.push([{\n  id: 'sms:99', type: 'signal.link', source: 'sms',\n  data: { url: 'https://example.com', context: null },\n}], { watermarks: { sms: '99' } })",
+      returns: '{ added, pending }',
+      needs: 'Connect → Hub sync',
+    },
+    {
+      id: 'outbox-attach',
+      group: 'Outbox',
+      title: 'Encrypt an attachment',
+      plain: 'Encrypt a receipt image or other attachment under shelf-sync/up/attachments. Put the returned imageRef in a signal item. Input may be a data URL, bytes, text, or local file/content URI.',
+      call: "const a = await Outbox.attach('rcpt:5b2c', imageDataUrl, { mime: 'image/jpeg' });\nawait Outbox.push([{ id: 'rcpt:5b2c', type: 'signal.receipt', source: 'camera', data: { imageRef: a.imageRef } }])",
+      returns: '{ imageRef, path, bytes, mime }',
+      needs: 'Connect → Hub sync',
+    },
+    {
+      id: 'outbox-flush',
+      group: 'Outbox',
+      title: 'Flush the outbox to disk / LAN',
+      plain: 'Encrypts a versioned envelope and writes a unique append-only batch under Documents/shelf-sync/up for Syncthing. Optionally POSTs if you add an outbox_lan connection. Runs on app open and after SMS wake when pending. Exact background timing is not guaranteed under Doze.',
+      call: 'await Outbox.flush()\nawait Outbox.status()',
+      returns: '{ ok, v, count, path, watermarks, … }',
+      needs: 'installed app for file write; optional outbox_lan Connection for LAN POST',
+    },
+    {
+      id: 'hub-digest',
+      group: 'Outbox',
+      title: 'Read the hub digest',
+      plain: 'Decrypts down/digest-latest.json.enc and returns its digest. The last good value is cached for airplane mode and half-finished folder syncs.',
+      call: 'const digest = await Hub.digest()',
+      returns: '{ date, today, reading, junk, … } or null',
+      needs: 'Connect → Hub sync; Syncthing down file',
+    },
+    {
+      id: 'hub-snapshot',
+      group: 'Outbox',
+      title: 'Read the money snapshot',
+      plain: 'Decrypts down/snapshot-latest.json.enc and returns the redacted, aggregated snapshot. No account numbers or raw transactions belong in this file.',
+      call: 'const snapshot = await Hub.snapshot()',
+      returns: '{ netWorth, safeToSpend, flags, … } or null',
+      needs: 'Connect → Hub sync; Syncthing down file',
+    },
+    {
+      id: 'hub-refresh',
+      group: 'Outbox',
+      title: 'Refresh hub files and action acknowledgements',
+      plain: 'Reads both latest down files. Hub.acks returns action results echoed by the hub so a tool can clear pending action UI.',
+      call: 'await Hub.refresh()\nconst acks = await Hub.acks({ refresh: false })',
+      returns: '{ digest, snapshot } status and acknowledgement array',
+      needs: 'Connect → Hub sync',
     },
     {
       id: 'jobs-list',
@@ -842,7 +932,7 @@
   /** Copy-pastable AI prompts. Keep in sync with www/AGENTS.md "prompts to paste". */
   function capabilityAppendix(forLive) {
     const lines = ['', 'CAPABILITIES (from lib/manual.js — if missing here, it does not exist)', ''];
-    const groups = ['Data', 'Phone', 'APIs', 'Keys', 'Accounts', 'Jobs', 'Inbox', 'Bring data in', 'Limits'];
+    const groups = ['Data', 'Phone', 'APIs', 'Keys', 'Accounts', 'Jobs', 'Outbox', 'Inbox', 'Bring data in', 'Limits'];
     const by = {};
     for (const g of groups) by[g] = [];
     for (const e of window.MANUAL || []) (by[e.group] || (by[e.group] = [])).push(e);
@@ -861,6 +951,17 @@
             .replace(/\bJobs\.cancel\b/g, 'Shelf.jobsCancel')
             .replace(/\bJobs\.list\b/g, 'Shelf.jobsList')
             .replace(/\bJobs\.run\b/g, 'Shelf.jobsRun')
+            .replace(/\bOutbox\.push\b/g, 'Shelf.outboxPush')
+            .replace(/\bOutbox\.attach\b/g, 'Shelf.outboxAttach')
+            .replace(/\bOutbox\.flush\b/g, 'Shelf.outboxFlush')
+            .replace(/\bOutbox\.status\b/g, 'Shelf.outboxStatus')
+            .replace(/\bOutbox\.watermark\b/g, 'Shelf.outboxWatermark')
+            .replace(/\bOutbox\.hasKey\b/g, 'Shelf.outboxStatus')
+            .replace(/\bHub\.refresh\b/g, 'Shelf.hubRefresh')
+            .replace(/\bHub\.digest\b/g, 'Shelf.hubDigest')
+            .replace(/\bHub\.snapshot\b/g, 'Shelf.hubSnapshot')
+            .replace(/\bHub\.acks\b/g, 'Shelf.hubAcks')
+            .replace(/\bHub\.status\b/g, 'Shelf.hubStatus')
             .replace(/\bNet\.call\b/g, 'Shelf.net')
             .replace(/\bStore\.ns\(/g, 'Shelf.store(')
             .replace(/\bAccounts\.has\b/g, 'Shelf.accountsHas')

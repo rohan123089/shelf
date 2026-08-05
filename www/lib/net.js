@@ -24,12 +24,14 @@
   const http = () => (cap() && cap().Plugins && cap().Plugins.CapacitorHttp) || null;
 
   // Captured at load so ToolAPI can seal window.Guard / window.Keys.
-  const browserFetch = () =>
+  const privateFetch =
     window.__ShelfRawFetch ||
     (window.Guard && Guard.rawFetch) ||
     (window.fetch && window.fetch.bind(window));
+  const browserFetch = () => privateFetch;
 
-  const keyVault = () => window.__ShelfKeyVault || window.Keys;
+  // Capture before ToolAPI hides the global adapter from same-origin tools.
+  const keyVault = window.__ShelfKeyVault || window.Keys;
 
   function qs(params) {
     const p = new URLSearchParams(params || {}).toString();
@@ -109,7 +111,7 @@
     const auth = svc.auth || { in: 'none' };
     const headers = { ...(svc.headers || {}), ...(opts.headers || {}) };
     const params = { ...(svc.params || {}), ...(opts.params || {}) };
-    const vault = keyVault();
+    const vault = keyVault;
 
     if (auth.in === 'oauth') {
       if (!window.Accounts) {

@@ -12,13 +12,14 @@ const PHONE_ACTIONS = [
   'notify', 'remind', 'cancelReminder', 'reminders', 'alarm', 'openAlarms',
   'addEvent', 'listEvents',
   'where', 'metresBetween', 'directions', 'showOnMap',
-  'photo', 'scan', 'contacts', 'messages', 'saveFile', 'pickFile',
+  'photo', 'capture', 'scan', 'contacts', 'messages', 'messagesDirty', 'consumeMessagesDirty', 'onSms',
+  'saveFile', 'pickFile', 'onAppUrl',
   'share', 'shareFile', 'tap', 'open', 'dial', 'text',
   'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep', 'speak', 'listen',
   'pinHome', 'updateShell',
 ];
 
-const JOBS_ACTIONS = ['arm', 'cancel', 'list', 'run', 'runDue', 'fromHtml'];
+const JOBS_ACTIONS = ['arm', 'cancel', 'list', 'run', 'runDue', 'fromHtml', 'markPending'];
 const STORE_NS_ACTIONS = ['get', 'set', 'del', 'update', 'keys', 'all', 'report'];
 const NET_ACTIONS = ['call', 'test', 'raw'];
 const KEYS_ACTIONS = ['get', 'set', 'clear', 'has', 'isBuiltIn', 'forTool', 'require', 'list'];
@@ -26,6 +27,7 @@ const ACCOUNTS_ACTIONS = ['connect', 'ensure', 'disconnect', 'has', 'accessToken
 
 const JOB_STEPS = [
   'notify', 'remind', 'alarm', 'speak', 'store.set', 'store.update', 'net',
+  'messages.collect', 'outbox.push', 'outbox.flush',
 ];
 
 describe('actions audit', () => {
@@ -97,17 +99,21 @@ describe('actions audit', () => {
     assert.ok(groups.has('APIs'));
     assert.ok(groups.has('Keys'));
     assert.ok(groups.has('Accounts'));
+    assert.ok(groups.has('Outbox'));
     assert.ok(groups.has('Limits'));
 
     for (const id of [
       'notify', 'remind', 'cancelReminder', 'reminders', 'alarm', 'openAlarms',
       'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep',
       'pickFile', 'speak', 'listen', 'updateShell', 'shareFile', 'showOnMap', 'open', 'metresBetween',
-      'messages', 'status', 'openAppSettings', 'gmail', 'tasks',
+      'messages', 'contacts', 'ocr', 'fs', 'secure', 'onAppUrl',
+      'status', 'openAppSettings', 'gmail', 'tasks',
       'account-has', 'account-ensure', 'account-connect',
       'net', 'addHostedSite', 'shelf-bridge', 'authCredential', 'shelf-need', 'api-recipe',
       'shelf-share', 'incomingShare', 'bring-in', 'bring-in-map',
       'jobs-arm', 'jobs-when', 'jobs-html', 'jobs-steps', 'jobs-list', 'jobs-run', 'jobs-cancel', 'jobs-limits',
+      'outbox-push', 'outbox-attach', 'outbox-flush',
+      'hub-digest', 'hub-snapshot', 'hub-refresh',
       'inbox-sub', 'inbox-html', 'inbox-recent', 'inbox-fn',
     ]) {
       assert.ok(ids.has(id), 'MANUAL missing id: ' + id);
@@ -149,9 +155,24 @@ describe('actions audit', () => {
     for (const rel of ['www/index.html', 'www/apps/run.html', 'www/apps/loader.html', 'www/apps/manual.html']) {
       const html = fs.readFileSync(path.join(ROOT, rel), 'utf8');
       assert.ok(html.includes('jobs.js'), rel + ' should load jobs.js');
+      assert.ok(html.includes('outbox.js'), rel + ' should load outbox.js');
+      assert.ok(html.includes('hub.js'), rel + ' should load hub.js');
       assert.ok(html.includes('accounts.js'), rel + ' should load accounts.js');
       assert.ok(html.includes('inbox.js'), rel + ' should load inbox.js');
     }
+  });
+
+  it('Phone exposes nested fs / ocr / secure / camera', () => {
+    const win = baseWindow();
+    win.Capacitor = { isNativePlatform: () => false, Plugins: {} };
+    loadLibs(win, ['www/lib/phone.js']);
+    assert.equal(typeof win.Phone.fs.read, 'function');
+    assert.equal(typeof win.Phone.fs.write, 'function');
+    assert.equal(typeof win.Phone.ocr.recognize, 'function');
+    assert.equal(typeof win.Phone.secure.get, 'function');
+    assert.equal(typeof win.Phone.secure.set, 'function');
+    assert.equal(typeof win.Phone.secure.delete, 'function');
+    assert.equal(typeof win.Phone.camera.capture, 'function');
   });
 
   it('manual.html inline script does not contain unescaped </script>', () => {

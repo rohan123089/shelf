@@ -39,6 +39,8 @@
   'use strict';
 
   const MAX = 2 * 1024 * 1024;
+  // Capture before ToolAPI hides the raw shell adapter from same-origin tools.
+  const netRaw = window.__ShelfNetRaw || (window.Net && Net.raw);
 
   function appsDb() { return (Store.__ns || Store.ns)('_apps'); }
   function shellDb() { return (Store.__ns || Store.ns)('_shell'); }
@@ -358,7 +360,7 @@
     if (!src || src.kind !== 'http') throw new Error('Need an https link to an HTML page.');
     if (!window.Net) throw new Error('Net did not load.');
 
-    const run = () => (window.__ShelfNetRaw || Net.raw)(src.url, { method: 'GET' });
+    const run = () => netRaw(src.url, { method: 'GET' });
     const data = window.Audit && Audit.around
       ? await Audit.around({
           kind: 'net', action: 'get', target: 'url ' + src.host, dir: 'in',
@@ -626,6 +628,18 @@
     return path;
   }
 
+  const shareListeners = [];
+
+  /** Live share callback while a tool (or shell) is open. Returns unsubscribe. */
+  function onShare(fn) {
+    if (typeof fn !== 'function') return () => {};
+    shareListeners.push(fn);
+    return () => {
+      const i = shareListeners.indexOf(fn);
+      if (i >= 0) shareListeners.splice(i, 1);
+    };
+  }
+
   function wireNative() {
     const cap = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Incoming;
     if (!cap) return;
@@ -642,7 +656,11 @@
     if (cap.addListener) {
       try {
         const p = cap.addListener('incoming', ev => {
-          if (ev && ev.kind) handlePayload(ev);
+          if (!ev || !ev.kind) return;
+          for (const fn of shareListeners.slice()) {
+            try { fn(ev); } catch (_) {}
+          }
+          handlePayload(ev);
         });
         if (p && typeof p.then === 'function') p.catch(() => {});
       } catch (_) {}
@@ -703,6 +721,7 @@
     route,
     deliverToTool,
     consumeShare,
+    onShare,
     handlePayload,
   };
 

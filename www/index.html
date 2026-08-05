@@ -38,6 +38,8 @@
 <script src="lib/net.js"></script>
 <script src="lib/phone.js"></script>
 <script src="lib/jobs.js"></script>
+<script src="lib/outbox.js"></script>
+<script src="lib/hub.js"></script>
 <script src="lib/inbox.js"></script>
 <script src="lib/incoming.js"></script>
 <script>
@@ -251,18 +253,45 @@ if (new URLSearchParams(location.search).get('restore') === '1') {
     if (window.Inbox) await Inbox.init();
   } catch (_) {}
   try {
+    if (window.Phone && Phone.consumeMessagesDirty) {
+      const d = await Phone.consumeMessagesDirty();
+      if (d && d.dirty && window.Jobs && Jobs.markPending) {
+        await Jobs.markPending({ step: 'messages.collect' });
+      }
+    }
+  } catch (_) {}
+  try {
     if (window.Jobs) {
       const r = await Jobs.runDue();
       if (r.length) say('Ran ' + r.length + ' scheduled job' + (r.length === 1 ? '' : 's') + '.');
     }
+  } catch (_) {}
+  try {
+    if (window.Outbox && Outbox.flush) await Outbox.flush({ reason: 'app-open' });
+  } catch (_) {}
+  try {
+    if (window.Hub && Hub.refresh) await Hub.refresh();
   } catch (_) {}
 })();
 
 const CapApp = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.App;
 if (CapApp && CapApp.addListener) {
   CapApp.addListener('appStateChange', ({ isActive }) => {
-    if (isActive && window.Jobs) Jobs.runDue().catch(() => {});
-    if (isActive && window.Inbox) Inbox.init().catch(() => {});
+    if (!isActive) return;
+    (async () => {
+      try {
+        if (window.Phone && Phone.consumeMessagesDirty) {
+          const d = await Phone.consumeMessagesDirty();
+          if (d && d.dirty && window.Jobs && Jobs.markPending) {
+            await Jobs.markPending({ step: 'messages.collect' });
+          }
+        }
+      } catch (_) {}
+      try { if (window.Jobs) await Jobs.runDue(); } catch (_) {}
+      try { if (window.Inbox) await Inbox.init(); } catch (_) {}
+      try { if (window.Outbox && Outbox.flush) await Outbox.flush({ reason: 'resume' }); } catch (_) {}
+      try { if (window.Hub && Hub.refresh) await Hub.refresh(); } catch (_) {}
+    })();
   });
 }
 

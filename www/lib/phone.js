@@ -19,6 +19,12 @@
   const cap = () => window.Capacitor;
   const plugin = name => (cap() && cap().Plugins && cap().Plugins[name]) || null;
   const isNative = !!(cap() && cap().isNativePlatform && cap().isNativePlatform());
+  // Capture before ToolAPI hides the global adapter from same-origin tools.
+  const keyVault = window.__ShelfKeyVault || window.Keys || null;
+  const privateFetch =
+    window.__ShelfRawFetch ||
+    (window.Guard && Guard.rawFetch) ||
+    (window.fetch && window.fetch.bind(window));
 
   const warn = (what) => console.warn(`[Phone] ${what} isn't available here — running in a browser, or the plugin isn't installed yet.`);
 
@@ -459,14 +465,33 @@
 
   /* ---------- camera, codes, contacts, files ---------- */
 
-  /** Phone.photo() -> a data: url you can put straight in an <img src>. */
-  async function photo({ fromLibrary = false } = {}) {
+  /**
+   * Phone.photo() -> a data: url you can put straight in an <img src>.
+   * Pass { asRef: true } to write the image to app storage and return { imageRef }
+   * for OCR (Phone.ocr.recognize).
+   */
+  async function photo({ fromLibrary = false, asRef = false, quality = 80 } = {}) {
     const C = plugin('Camera');
     if (!C) { warn('photo'); return null; }
     await allow('camera');
 
+    if (asRef) {
+      const r = await C.getPhoto({
+        quality,
+        resultType: 'uri',
+        source: fromLibrary ? 'PHOTOS' : 'CAMERA',
+      });
+      const path = r.path || r.webPath || null;
+      Audit.write({ kind: 'phone', action: fromLibrary ? 'pick-photo' : 'take-photo',
+                    target: 'camera', dir: 'in', note: 'imageRef' });
+      if (!path) return null;
+      // Prefer a stable copy under app Data so OCR can open it later.
+      const imageRef = await stashImageRef(path, r.format || 'jpeg');
+      return { imageRef, path: imageRef, format: r.format || 'jpeg' };
+    }
+
     const r = await C.getPhoto({
-      quality: 80,
+      quality,
       resultType: 'dataUrl',
       source: fromLibrary ? 'PHOTOS' : 'CAMERA',
     });
@@ -474,6 +499,64 @@
                   target: 'camera', dir: 'in', in: Audit.bytes(r.dataUrl) });
     return r.dataUrl;
   }
+
+  /** Capture for OCR / outbox — always returns { imageRef }. */
+  async function capture(opts = {}) {
+    const r = await photo({ ...opts, asRef: true });
+    if (!r || !r.imageRef) {
+      if (!isNative) { warn('capture'); return null; }
+      throw new Error('Camera capture failed or was cancelled.');
+    }
+    return { imageRef: r.imageRef };
+  }
+
+  async function stashImageRef(srcPath, format) {
+    const F = plugin('Filesystem');
+    const name = 'ocr_' + Date.now() + '.' + (format === 'png' ? 'png' : 'jpg');
+    if (!F) return srcPath;
+    try {
+      // If already a file path under our control, return it.
+      if (srcPath && !srcPath.startsWith('http') && !srcPath.startsWith('data:')) {
+        // Copy into DATA so the file survives gallery URI expiry.
+        const read = await F.readFile({ path: srcPath });
+        const data = read.data;
+        await F.writeFile({
+          path: 'shelf-images/' + name,
+          data,
+          directory: 'DATA',
+          recursive: true,
+        });
+        const uri = await F.getUri({ path: 'shelf-images/' + name, directory: 'DATA' });
+        return (uri && uri.uri) || ('shelf-images/' + name);
+      }
+    } catch (_) {
+      // Fall through — return original path for OCR plugin to open.
+    }
+    return srcPath;
+  }
+
+  /** On-device OCR. Never hits the network. */
+  async function ocrRecognize(imageRef) {
+    const O = plugin('Ocr');
+    if (!O || !O.recognize) {
+      warn('ocr');
+      return { text: '', blocks: [] };
+    }
+    const ref = typeof imageRef === 'string' ? imageRef
+      : (imageRef && (imageRef.imageRef || imageRef.path)) || '';
+    if (!ref) throw new Error('Phone.ocr.recognize needs an imageRef.');
+    const r = await O.recognize({ imageRef: ref, path: ref });
+    Audit.write({
+      kind: 'phone', action: 'ocr', target: 'camera', dir: 'in',
+      note: (r.text || '').length + ' chars',
+    });
+    return {
+      text: (r && r.text) || '',
+      blocks: (r && r.blocks) || [],
+    };
+  }
+
+  const ocr = { recognize: ocrRecognize };
 
   /** Phone.scan() -> the text inside a QR or barcode, or null if cancelled. */
   async function scan() {
@@ -488,39 +571,116 @@
     return value;
   }
 
-  /** Every contact on the phone — Google, school, all of them. */
+  /** Every contact on the phone — Google, school, all of them. Includes birthday when set. */
   async function contacts() {
     const C = plugin('Contacts');
     if (!C) { warn('contacts'); return []; }
     await allow('contacts');
 
-    const r = await C.getContacts({ projection: { name: true, phones: true, emails: true } });
-    const list = r.contacts || [];
+    const r = await C.getContacts({
+      projection: { name: true, phones: true, emails: true, birthday: true },
+    });
+    const raw = r.contacts || [];
+    const list = raw.map(normalizeContact);
     Audit.write({ kind: 'phone', action: 'read-contacts', target: 'contacts', dir: 'in',
                   note: `${list.length} contacts` });
     return list;
   }
 
+  function normalizeContact(c) {
+    if (!c) return { id: '', name: '', birthday: null, phones: [], emails: [] };
+    const nameObj = c.name || {};
+    const name = nameObj.display || [nameObj.given, nameObj.family].filter(Boolean).join(' ')
+      || c.displayName || '';
+    const phones = (c.phones || []).map(p => (typeof p === 'string' ? p : (p && p.number) || '')).filter(Boolean);
+    const emails = (c.emails || []).map(e => (typeof e === 'string' ? e : (e && e.address) || '')).filter(Boolean);
+    let birthday = null;
+    if (c.birthday && (c.birthday.month != null || c.birthday.day != null)) {
+      birthday = {
+        year: c.birthday.year != null ? c.birthday.year : null,
+        month: c.birthday.month != null ? c.birthday.month : null,
+        day: c.birthday.day != null ? c.birthday.day : null,
+      };
+    }
+    return {
+      id: c.contactId || c.id || '',
+      name,
+      birthday,
+      phones,
+      emails,
+    };
+  }
+
   /**
-   * Recent SMS on the phone. No Google login — Android READ_SMS.
+   * SMS on the phone. No Google login — Android READ_SMS.
    *
    *   await Phone.messages({ limit: 30 })
+   *   await Phone.messages({ sinceId: '12345', limit: 100 })  // delta only
    *   // [{ id, address, body, date, type: 'inbox'|'sent'|'other' }, ...]
    */
-  async function messages({ limit = 50 } = {}) {
+  async function messages({ limit = 50, sinceId = null } = {}) {
     const M = plugin('Messages');
     if (!M) { warn('messages'); return []; }
     const st = await allow('messages');
     if (st && st !== 'granted' && st !== 'prompt' && st !== 'limited') {
       throw new Error('Messages permission is ' + st + '. Open Set up and tap Fix in settings.');
     }
-    const r = await M.getMessages({ limit });
+    const opts = { limit };
+    if (sinceId != null && sinceId !== '') opts.sinceId = String(sinceId);
+    const r = await M.getMessages(opts);
     const list = r.messages || [];
     Audit.write({
       kind: 'phone', action: 'read-messages', target: 'messages', dir: 'in',
-      note: `${list.length} messages`,
+      note: `${list.length} messages` + (opts.sinceId ? ' · delta' : ''),
     });
     return list;
+  }
+
+  /** True if RECEIVE_SMS / ContentObserver marked new mail (does not clear). */
+  async function messagesDirty() {
+    const M = plugin('Messages');
+    if (!M || !M.checkDirty) return { dirty: false, at: 0 };
+    try { return await M.checkDirty(); }
+    catch (_) { return { dirty: false, at: 0 }; }
+  }
+
+  /** Return and clear the SMS dirty flag. */
+  async function consumeMessagesDirty() {
+    const M = plugin('Messages');
+    if (!M || !M.consumeDirty) return { dirty: false, at: 0 };
+    try { return await M.consumeDirty(); }
+    catch (_) { return { dirty: false, at: 0 }; }
+  }
+
+  const smsListeners = [];
+
+  /** Subscribe to SMS-arrived events (broadcast / ContentObserver). Returns unsubscribe. */
+  function onSms(fn) {
+    if (typeof fn !== 'function') return () => {};
+    smsListeners.push(fn);
+    return () => {
+      const i = smsListeners.indexOf(fn);
+      if (i >= 0) smsListeners.splice(i, 1);
+    };
+  }
+
+  function wireSmsWake() {
+    const M = plugin('Messages');
+    if (!M || !M.addListener) return;
+    try {
+      M.addListener('smsReceived', (ev) => {
+        for (const fn of smsListeners.slice()) {
+          try { fn(ev); } catch (_) {}
+        }
+        // Mark jobs that collect messages for catch-up on next runDue.
+        if (window.Jobs && Jobs.markPending) {
+          Jobs.markPending({ step: 'messages.collect' }).catch(() => {});
+        }
+        if (window.Outbox && Outbox.flushOnSms) {
+          Outbox.flushOnSms().catch(() => {});
+        }
+      });
+    } catch (_) {}
   }
 
   /** Write a file somewhere the person can actually find it. */
@@ -538,6 +698,130 @@
     await F.writeFile({ path: name, data: text, directory: 'DOCUMENTS', encoding: 'utf8' });
     return name;
   }
+
+  /**
+   * App-scoped filesystem (Directory.Data by default).
+   *   await Phone.fs.write('notes/a.txt', 'hello')
+   *   await Phone.fs.read('notes/a.txt')
+   */
+  const fs = {
+    async read(path, { directory = 'DATA', encoding = 'utf8' } = {}) {
+      const F = plugin('Filesystem');
+      if (!F) { warn('fs.read'); return null; }
+      if (!path) throw new Error('Phone.fs.read needs a path.');
+      Audit.write({ kind: 'phone', action: 'fs-read', target: path, dir: 'in' });
+      const r = await F.readFile({ path, directory, encoding });
+      return r && r.data;
+    },
+    async write(path, data, { directory = 'DATA', encoding = 'utf8' } = {}) {
+      const F = plugin('Filesystem');
+      if (!F) { warn('fs.write'); return null; }
+      if (!path) throw new Error('Phone.fs.write needs a path.');
+      Audit.write({
+        kind: 'phone', action: 'fs-write', target: path, dir: 'out',
+        out: Audit.bytes(data),
+      });
+      await F.writeFile({ path, data: String(data ?? ''), directory, encoding, recursive: true });
+      return path;
+    },
+    async uri(path, { directory = 'DATA' } = {}) {
+      const F = plugin('Filesystem');
+      if (!F || !F.getUri) return null;
+      const r = await F.getUri({ path, directory });
+      return r && r.uri;
+    },
+  };
+
+  /**
+   * Narrow Keystore-backed store for non-service secrets (e.g. hub sync key).
+   * Service API keys stay on Keys / Net — tools never see those.
+   * Prefixes account:/oauth_ / known service ids are rejected.
+   */
+  const SECURE_BLOCK = /^(account:|oauth_|oauth_client:|oauth_secret:)/;
+  function assertSecureKey(key) {
+    const k = String(key || '').trim();
+    if (!k) throw new Error('Phone.secure needs a key name.');
+    if (SECURE_BLOCK.test(k)) {
+      throw new Error('That key is reserved for Accounts / OAuth. Use a different name.');
+    }
+    if ((window.SERVICES || {})[k]) {
+      throw new Error('That name is a Net service. Use Keys under Connect for API keys.');
+    }
+    return 'secure:' + k;
+  }
+  const secure = {
+    async get(key) {
+      const vault = keyVault;
+      if (!vault) { warn('secure'); return null; }
+      const id = assertSecureKey(key);
+      return vault.get(id);
+    },
+    async set(key, value) {
+      const vault = keyVault;
+      if (!vault) { warn('secure'); return false; }
+      const id = assertSecureKey(key);
+      const v = String(value ?? '');
+      if (!v) throw new Error('Phone.secure.set value is empty.');
+      await vault.set(id, v);
+      Audit.write({ kind: 'phone', action: 'secure-set', target: key, dir: 'local' });
+      return true;
+    },
+    async delete(key) {
+      const vault = keyVault;
+      if (!vault) { warn('secure'); return; }
+      const id = assertSecureKey(key);
+      await vault.clear(id);
+      Audit.write({ kind: 'phone', action: 'secure-delete', target: key, dir: 'local' });
+    },
+  };
+
+  const appUrlListeners = [];
+
+  /** Deep-link / custom-scheme callbacks (shelf://…). Returns unsubscribe. */
+  function onAppUrl(fn) {
+    if (typeof fn !== 'function') return () => {};
+    appUrlListeners.push(fn);
+    return () => {
+      const i = appUrlListeners.indexOf(fn);
+      if (i >= 0) appUrlListeners.splice(i, 1);
+    };
+  }
+
+  function wireAppUrl() {
+    const App = plugin('App');
+    if (!App || !App.addListener) return;
+    try {
+      App.addListener('appUrlOpen', (ev) => {
+        const url = ev && ev.url;
+        if (!url) return;
+        // Leave OAuth redirect (com.rohan.shelf:/) to AppAuth — do not fan out.
+        if (/^com\.rohan\.shelf:\/?($|\?)/i.test(url) || /^com\.rohan\.shelf:\/(?!\/)/i.test(url)) {
+          return;
+        }
+        Audit.write({ kind: 'phone', action: 'app-url', target: 'deep-link', dir: 'in',
+                      note: String(url).slice(0, 80) });
+        for (const fn of appUrlListeners.slice()) {
+          try { fn({ url }); } catch (_) {}
+        }
+      });
+    } catch (_) {}
+    // Cold start
+    if (App.getLaunchUrl) {
+      App.getLaunchUrl().then(r => {
+        if (!r || !r.url) return;
+        if (/^com\.rohan\.shelf:/i.test(r.url) && !/^shelf:/i.test(r.url)) return;
+        if (!/^shelf:/i.test(r.url) && !/rohan\.shelf/i.test(r.url)) {
+          // only forward shelf:// or explicit shelf deep links
+          if (!/^shelf:/i.test(r.url)) return;
+        }
+        for (const fn of appUrlListeners.slice()) {
+          try { fn({ url: r.url }); } catch (_) {}
+        }
+      }).catch(() => {});
+    }
+  }
+
+  const camera = { capture };
 
   const dial = number => open(`tel:${number}`);
   const text = (number, body = '') => open(`sms:${number}?body=${encodeURIComponent(body)}`);
@@ -729,8 +1013,8 @@
         return headers;
       }
     } catch (_) {}
-    if (window.__ShelfKeyVault || window.Keys) {
-      const key = await (window.__ShelfKeyVault || Keys).get('github');
+    if (keyVault) {
+      const key = await keyVault.get('github');
       if (key) headers.Authorization = 'Bearer ' + key;
     }
     return headers;
@@ -756,7 +1040,7 @@
       }
       return res.data;
     }
-    const f = window.__ShelfRawFetch || (window.Guard && Guard.rawFetch) || fetch;
+    const f = privateFetch;
     const res = await f(url, { headers });
     if (!res.ok) {
       const err = new Error(
@@ -1080,7 +1364,9 @@
     notify, remind, cancelReminder, reminders, alarm, openAlarms,
     addEvent, listEvents,
     where, metresBetween, directions, showOnMap,
-    photo, scan, contacts, messages, saveFile, pickFile,
+    photo, capture, camera, scan, ocr, contacts,
+    messages, messagesDirty, consumeMessagesDirty, onSms,
+    saveFile, pickFile, fs, secure, onAppUrl,
     share, shareFile, tap, open, dial, text,
     copy, paste, online, device, keepAwake, allowSleep, speak, listen,
     pinHome, updateShell, goShelfPath,
@@ -1088,4 +1374,6 @@
 
   try { wireHomeShortcut(); } catch (_) {}
   try { wireBackButton(); } catch (_) {}
+  try { wireSmsWake(); } catch (_) {}
+  try { wireAppUrl(); } catch (_) {}
 })();
