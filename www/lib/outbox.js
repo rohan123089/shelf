@@ -95,10 +95,33 @@
     );
   }
 
+  /**
+   * Accept either a bare base64 32-byte key, or a hub pair QR payload:
+   * { "type": "shelf-sync-key", "key": "<base64>", "fingerprint": "…" }
+   */
+  function normalizeSyncKeyInput(value) {
+    const raw = String(value || '').trim();
+    if (!raw) throw new Error('Hub sync key is empty.');
+    if (raw.charAt(0) !== '{') return raw;
+    let obj;
+    try { obj = JSON.parse(raw); } catch (_) {
+      throw new Error('Hub QR is not valid JSON.');
+    }
+    if (!obj || typeof obj !== 'object') {
+      throw new Error('Hub QR must be a shelf-sync-key object.');
+    }
+    if (obj.type && obj.type !== 'shelf-sync-key') {
+      throw new Error('That QR is not a Shelf hub sync key.');
+    }
+    const key = obj.key != null ? String(obj.key).trim() : '';
+    if (!key) throw new Error('Hub QR is missing the key field.');
+    return key;
+  }
+
   async function setSyncKey(value) {
     const v = vault;
     if (!v) throw new Error('Secure storage is unavailable.');
-    const raw = String(value || '').trim();
+    const raw = normalizeSyncKeyInput(value);
     let bytes;
     try { bytes = b64ToBytes(raw); } catch (_) {
       throw new Error('Hub sync key must be base64.');

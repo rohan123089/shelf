@@ -163,4 +163,26 @@ describe('phone ↔ hub sync v1', () => {
     win.__files.delete('shelf-sync/down/digest-latest.json.enc');
     assert.equal((await win.Hub.digest()).date, '2026-08-06');
   });
+
+  it('setKey accepts a shelf-sync-key QR JSON payload', async () => {
+    const win = syncWindow();
+    loadLibs(win, ['www/lib/outbox.js']);
+    const qr = JSON.stringify({
+      type: 'shelf-sync-key',
+      key: KEY_B64,
+      fingerprint: 'unused-for-store',
+    });
+    // Replace with a different key via QR JSON, then confirm it's stored.
+    const other = Buffer.alloc(32, 9).toString('base64');
+    await win.Outbox.setKey(JSON.stringify({
+      type: 'shelf-sync-key',
+      key: other,
+      fingerprint: 'abc',
+    }));
+    assert.equal(await win.Outbox.hasKey(), true);
+    assert.equal(await win.__ShelfKeyVault.get('secure:hub-sync'), other);
+
+    await win.Outbox.setKey(qr);
+    assert.equal(await win.__ShelfKeyVault.get('secure:hub-sync'), KEY_B64);
+  });
 });
