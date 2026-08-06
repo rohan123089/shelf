@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shelf capability self-test</title>
+<style>
+  .tests { display: grid; gap: 10px; margin-top: 18px; }
+  .test { background: var(--card); border: 1px solid var(--line); padding: 14px; }
+  .test header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .test h2 { margin: 0; font-size: 15px; }
+  .result { margin: 9px 0 0; color: var(--muted); font: 11px/1.45 var(--mono); white-space: pre-wrap; }
+  .pass { border-left: 5px solid #2F765F; }
+  .fail { border-left: 5px solid var(--tab); }
+  .running { border-left: 5px solid #B68A2C; }
+</style>
+</head>
+<body>
+<header class="mast">
+  <h1>Shelf self-test</h1>
+</header>
+<p class="note">
+  Run this through My files on the phone. Tests that open the camera or permission
+  prompts only run when you tap them. A denied permission is shown as a failure with
+  the action Shelf returned.
+</p>
+<div class="strip">
+  <button class="btn" id="run-safe">Run safe tests</button>
+</div>
+<div class="tests" id="tests"></div>
+
+<script>
+'use strict';
+
+const tests = [];
+let capturedImageRef = null;
+
+function add(name, run, { safe = false, expect } = {}) {
+  tests.push({ name, run, safe, expect });
+}
+
+function short(value) {
+  if (value == null) return String(value);
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return text.length > 260 ? text.slice(0, 257) + '…' : text;
+}
+
+add('Shelf.data.get("digest")', () => Shelf.data.get('digest'), { safe: true });
+add('Shelf.data.get("snapshot")', () => Shelf.data.get('snapshot'), { safe: true });
+add('Shelf.data.get("transactions")', () => Shelf.data.get('transactions'), { safe: true });
+add('Shelf.contacts.list()', () => Shelf.contacts.list());
+add('Shelf.sms.query({ sinceId })', () => Shelf.sms.query({ sinceId: '0', limit: 5 }));
+add('Shelf.camera.capture()', async () => {
+  const result = await Shelf.camera.capture();
+  capturedImageRef = result && result.imageRef;
+  return result;
+});
+add('Shelf.ocr.recognize(imageRef)', () => {
+  if (!capturedImageRef) throw new Error('Run Shelf.camera.capture() first.');
+  return Shelf.ocr.recognize(capturedImageRef);
+});
+add('Shelf.fs.write()', () =>
+  Shelf.fs.write('self-test/probe.txt', 'Shelf self-test ' + new Date().toISOString()),
+  { safe: true }
+);
+add('Shelf.fs.read()', () => Shelf.fs.read('self-test/probe.txt'), { safe: true });
+add('Shelf.secure.get()', () => Shelf.secure.get('self-test-token'), {
+  safe: true,
+  expect: err => err && err.code === 'secret_access_denied',
+});
+add('Shelf.secure.set()', () => Shelf.secure.set('self-test-token', 'not-a-real-token'), {
+  safe: true,
+  expect: err => err && err.code === 'secret_access_denied',
+});
+add('Shelf.secure.delete()', () => Shelf.secure.delete('self-test-token'), {
+  safe: true,
+  expect: err => err && err.code === 'secret_access_denied',
+});
+add('Shelf.outbox.push()', () => Shelf.outbox.push([{
+  id: 'self-test:' + Date.now(),
+  type: 'signal.self-test',
+  source: 'self-test',
+  data: { ok: true },
+}]));
+add('Shelf.sync.flush()', () => Shelf.sync.flush({ reason: 'self-test' }));
+add('Shelf.notify()', () => Shelf.notify('Shelf self-test', 'Notifications work.'));
+add('Shelf.schedule.daily()', () => Shelf.schedule.daily({
+  title: 'Shelf self-test daily',
+  time: '23:59',
+  body: 'You can cancel this from Shelf reminders.',
+}));
+add('Shelf.onShare(cb)', () => {
+  const off = Shelf.onShare(() => {});
+  if (typeof off !== 'function') throw new Error('Expected an unsubscribe function.');
+  off();
+  return 'listener registered and removed';
+}, { safe: true });
+add('Shelf.onAppUrl(cb)', () => {
+  const off = Shelf.onAppUrl(() => {});
+  if (typeof off !== 'function') throw new Error('Expected an unsubscribe function.');
+  off();
+  return 'listener registered and removed';
+}, { safe: true });
+
+const host = document.getElementById('tests');
+
+function draw() {
+  host.innerHTML = '';
+  tests.forEach((test, index) => {
+    const row = document.createElement('section');
+    row.className = 'test';
+    row.innerHTML =
+      '<header><h2></h2><button class="btn">Test</button></header><p class="result">Not run</p>';
+    row.querySelector('h2').textContent = test.name;
+    row.querySelector('button').onclick = () => runOne(index);
+    test.row = row;
+    host.appendChild(row);
+  });
+}
+
+async function runOne(index) {
+  const test = tests[index];
+  const result = test.row.querySelector('.result');
+  test.row.className = 'test running';
+  result.textContent = 'Running…';
+  try {
+    const value = await test.run();
+    test.row.className = 'test pass';
+    result.textContent = 'PASS · ' + short(value);
+  } catch (err) {
+    if (test.expect && test.expect(err)) {
+      test.row.className = 'test pass';
+      result.textContent = 'PASS · protected as designed · ' + (err.message || err);
+      return;
+    }
+    test.row.className = 'test fail';
+    result.textContent =
+      'FAIL · ' + ((err && err.code) ? err.code + ' · ' : '') +
+      ((err && err.message) || String(err));
+  }
+}
+
+document.getElementById('run-safe').onclick = async () => {
+  for (let i = 0; i < tests.length; i++) {
+    if (tests[i].safe) await runOne(i);
+  }
+};
+
+draw();
+</script>
+</body>
+</html>

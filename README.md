@@ -62,6 +62,8 @@ day-to-day tools.
 2. On the phone: **My files** → **Add a tool** → pick the file (or paste the HTML).
 3. Open it. It has `Store`, `Phone`, `Net`, and the same guard as everything else.
    Optional: **Add to home screen** puts an Android launcher shortcut for that tool.
+4. To leave a tool: press back, or tap the small bar at the very top edge → **Shelf**.
+   That bar is the only chrome Shelf puts over a tool, and it fades out of the way.
 
 No sync wait for local edits. When you change the file on this computer, add it again
 (same name replaces). To keep a tool in a repo and refresh it on the phone: **Connect** →
@@ -88,7 +90,7 @@ embeds the real URL. Copy `www/vendor/shelf-bridge.js` into that project and cal
 `Shelf.notify(…)` when embedded. Same URL still works in a normal browser.
 
 Google popup login does not work inside that embed — sign in once under Connect (or the
-live-site banner), then the site uses `Shelf.authCredential('google')` for Firebase. See
+bar behind the top-edge handle), then the site uses `Shelf.authCredential('google')` for Firebase. See
 [`examples/HOSTED-SITES.md`](examples/HOSTED-SITES.md).
 
 **AI prompts:** on the phone, **What tools can do** → **For an AI** → **Copy live-website

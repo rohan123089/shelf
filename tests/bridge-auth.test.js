@@ -63,7 +63,14 @@ describe('live-site bridge accounts', () => {
     assert.equal(typeof guest.Shelf.accountsConnect, 'function');
     assert.equal(typeof guest.Shelf.secureGet, 'undefined');
     assert.equal(typeof guest.Shelf.secureSet, 'undefined');
+    assert.equal(typeof guest.Shelf.secure.get, 'function');
+    assert.equal(typeof guest.Shelf.secure.set, 'function');
     assert.equal(typeof guest.Shelf.outboxPush, 'function');
+    assert.equal(typeof guest.Shelf.outbox.push, 'function');
+    assert.equal(typeof guest.Shelf.sync.flush, 'function');
+    assert.equal(typeof guest.Shelf.data.get, 'function');
+    assert.equal(typeof guest.Shelf.contacts, 'function');
+    assert.equal(typeof guest.Shelf.contacts.list, 'function');
     assert.equal(typeof guest.Shelf.hubDigest, 'function');
   });
 

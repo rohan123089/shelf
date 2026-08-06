@@ -103,7 +103,7 @@ describe('actions audit', () => {
     assert.ok(groups.has('Limits'));
 
     for (const id of [
-      'notify', 'remind', 'cancelReminder', 'reminders', 'alarm', 'openAlarms',
+      'shelf-api', 'notify', 'remind', 'cancelReminder', 'reminders', 'alarm', 'openAlarms',
       'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep',
       'pickFile', 'speak', 'listen', 'updateShell', 'shareFile', 'showOnMap', 'open', 'metresBetween',
       'messages', 'contacts', 'ocr', 'fs', 'secure', 'onAppUrl',

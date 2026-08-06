@@ -4,10 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Run</title>
+<link rel="stylesheet" href="../lib/shell.css">
 <style>
   html, body {
     height: 100%;
     width: 100%;
+    max-width: none;
     margin: 0;
     padding: 0;
     overflow: hidden;
@@ -37,6 +39,10 @@
 <body>
 
 <iframe id="frame" title="Loaded tool" allow="geolocation; microphone; camera"></iframe>
+<button type="button" class="escape" id="escape" aria-label="Leave this tool" hidden></button>
+<div class="escape-bar" id="escape-bar">
+  <button type="button" id="exit">&#8592; Shelf</button>
+</div>
 <p class="miss" id="miss" hidden>
   That tool is not on this phone.
   <a href="loader.html">My files</a>
@@ -61,6 +67,38 @@
 <script src="../lib/incoming.js"></script>
 <script src="../lib/tool-api.js"></script>
 <script>
+// The way out. A tool owns the whole screen, so the only chrome is a
+// grab bar at the top edge: tap it, then tap Shelf. The iframe's own
+// navigations land in this window's history, so the system back button
+// would walk through them rather than leave — take it over instead.
+function wireEscape() {
+  const handle = document.getElementById('escape');
+  const bar = document.getElementById('escape-bar');
+  const leave = () => location.replace('../index.html');
+  let shut;
+
+  handle.hidden = false;
+  handle.onclick = () => {
+    handle.hidden = true;
+    bar.classList.add('open');
+    clearTimeout(shut);
+    shut = setTimeout(() => {
+      bar.classList.remove('open');
+      handle.hidden = false;
+    }, 6000);
+  };
+  document.getElementById('exit').onclick = leave;
+  setTimeout(() => handle.classList.add('dim'), 4000);
+
+  // Nailed down: the tool shares this origin and must not be able to
+  // unhook the exit.
+  try {
+    Object.defineProperty(window, '__shelfBack', { value: leave });
+  } catch (_) {
+    window.__shelfBack = leave;
+  }
+}
+
 (async () => {
   const id = new URLSearchParams(location.search).get('id');
   const wantShare = new URLSearchParams(location.search).get('share') === '1';
@@ -78,6 +116,7 @@
   }
 
   document.title = app.name;
+  wireEscape();
 
   // Net/Phone/Audit live on this window (sealed into the iframe), so the
   // log reads __app from here. The shim also sets it inside the iframe.
@@ -102,7 +141,10 @@
   let shareScript = '';
   if (incomingShare) {
     const shareJson = JSON.stringify(incomingShare).replace(/<\//g, '<\\/');
-    shareScript = '<script>window.__incomingShare = ' + shareJson + ';<\/script>';
+    shareScript =
+      '<script>window.__incomingShare = ' + shareJson + ';' +
+      'if(window.Shelf&&window.Shelf.__emitShare)window.Shelf.__emitShare(window.__incomingShare);' +
+      '<\/script>';
     try {
       shellStore.__ns('_shell').send({
         kind: 'share-delivered', tool: app.name, payload: incomingShare,

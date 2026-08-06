@@ -136,11 +136,21 @@ describe('ToolAPI seal', () => {
     assert.equal(typeof toolKeys.get, 'undefined');
   });
 
-  it('tools can sync without reading the Keystore key', () => {
+  it('tools can sync without reading the Keystore key', async () => {
     const win = baseWindow();
     loadShell(win);
     win.Phone = {
       messages: async () => [],
+      contacts: async () => [],
+      notify: async () => ({}),
+      remind: async () => 1,
+      onAppUrl: () => () => {},
+      camera: { capture: async () => ({ imageRef: 'x' }) },
+      ocr: { recognize: async () => ({ text: '', blocks: [] }) },
+      fs: {
+        read: async () => 'ok',
+        write: async (path) => path,
+      },
       secure: { get: async () => 'secret', set: async () => true },
     };
     win.Outbox = {
@@ -162,6 +172,9 @@ describe('ToolAPI seal', () => {
       status: async () => ({}),
       on: () => () => {},
     };
+    win.Incoming = {
+      onShare: () => () => {},
+    };
 
     const api = win.ToolAPI.seal(win);
     assert.equal(typeof api.Phone.messages, 'function');
@@ -172,6 +185,21 @@ describe('ToolAPI seal', () => {
     assert.equal(typeof api.Outbox.__readEncryptedJson, 'undefined');
     assert.equal(typeof api.Hub.digest, 'function');
     assert.equal(typeof api.Hub.snapshot, 'function');
+    assert.equal(typeof api.Shelf.data.get, 'function');
+    assert.equal(typeof api.Shelf.contacts.list, 'function');
+    assert.equal(typeof api.Shelf.sms.query, 'function');
+    assert.equal(typeof api.Shelf.camera.capture, 'function');
+    assert.equal(typeof api.Shelf.ocr.recognize, 'function');
+    assert.equal(typeof api.Shelf.fs.read, 'function');
+    assert.equal(typeof api.Shelf.outbox.push, 'function');
+    assert.equal(typeof api.Shelf.sync.flush, 'function');
+    assert.equal(typeof api.Shelf.schedule.daily, 'function');
+    assert.equal(typeof api.Shelf.onShare, 'function');
+    assert.equal(typeof api.Shelf.onAppUrl, 'function');
+    await assert.rejects(
+      () => api.Shelf.secure.get('token'),
+      err => err && err.code === 'secret_access_denied'
+    );
 
     win.ToolAPI.lockParent();
     assert.equal(typeof win.Phone.secure, 'undefined');
@@ -244,6 +272,7 @@ describe('ToolAPI seal', () => {
     loadShell(win);
     const shim = win.ToolAPI.shimScript('demo.html');
     assert.ok(shim.includes('ToolAPI.seal'));
+    assert.ok(shim.includes('window.Shelf = api.Shelf'));
     assert.ok(!shim.includes('parent.Keys'));
     assert.ok(!shim.includes('parent.Net'));
   });

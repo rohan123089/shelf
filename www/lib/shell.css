@@ -254,6 +254,73 @@ body {
 }
 .back::before { content: "\2190\00a0\00a0"; }
 
+/* ---------- escape handle, for the full-screen runners ----------
+   A tool owns the whole screen, so the way out is a grab bar the size
+   of a fingernail at the top edge. Tap it and a small pill appears
+   with Shelf (and whatever else that runner offers); the pill closes
+   itself. Nothing is ever docked over the tool. */
+
+.escape {
+  position: fixed;
+  top: max(2px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 20;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 76px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--deep);
+  opacity: 0.4;
+  cursor: pointer;
+  transition: opacity 0.4s;
+}
+.escape::before {
+  content: "";
+  width: 30px;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.escape.dim { opacity: 0.13; }
+.escape:active { opacity: 1; }
+
+.escape-bar {
+  position: fixed;
+  top: max(2px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 21;
+  transform: translateX(-50%);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 96vw;
+  padding: 5px 6px;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--deep);
+}
+.escape-bar.open { display: flex; }
+
+.escape-bar button {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 5px 8px;
+  background: var(--drape);
+  color: var(--deep);
+  border: 0;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.escape-bar button:disabled { opacity: 0.6; cursor: default; }
+
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }

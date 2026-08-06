@@ -136,6 +136,124 @@
     };
   }
 
+  function shelfError(op, err) {
+    const message = (err && err.message) || String(err || 'Shelf call failed.');
+    const text = message.toLowerCase();
+    const code =
+      (err && err.code) ||
+      (text.includes('permission') || text.includes('denied') ? 'permission_denied' :
+       text.includes('cancel') ? 'cancelled' :
+       text.includes('offline') || text.includes('network') ? 'offline' :
+       text.includes('unavailable') || text.includes('not available') ? 'unavailable' :
+       'shelf_error');
+    const out = new Error(message);
+    out.name = 'ShelfError';
+    out.code = code;
+    out.operation = op;
+    return out;
+  }
+
+  function shelfForTool({ Phone, Outbox, Hub, Incoming }) {
+    const run = (op, fn) => Promise.resolve()
+      .then(fn)
+      .catch(err => { throw shelfError(op, err); });
+    let pendingShare = null;
+
+    async function dataGet(kind, opts) {
+      const name = String(kind || '').trim();
+      if (!name) throw new Error('Shelf.data.get needs a kind.');
+      if (!Hub) throw new Error('Hub data is unavailable.');
+      if (name === 'digest') return Hub.digest(opts || {});
+      if (name === 'snapshot') return Hub.snapshot(opts || {});
+
+      const values = await Promise.all([
+        Hub.snapshot(opts || {}).catch(() => null),
+        Hub.digest(opts || {}).catch(() => null),
+      ]);
+      for (const value of values) {
+        if (value && Object.prototype.hasOwnProperty.call(value, name)) return value[name];
+      }
+      return null;
+    }
+
+    function daily(title, time, opts) {
+      if (title && typeof title === 'object') {
+        const spec = title;
+        return Phone.remind(
+          spec.title || 'Shelf',
+          spec.time || spec.when,
+          { body: spec.body || '', repeat: 'day' }
+        );
+      }
+      return Phone.remind(title, time, { ...(opts || {}), repeat: 'day' });
+    }
+
+    function protectedSecret(op) {
+      return run('secure.' + op, () => {
+        const err = new Error(
+          'Raw secrets are not available to HTML tools. Configure service tokens under Connect and use Net.call; configure the hub key under Connect → Hub sync.'
+        );
+        err.code = 'secret_access_denied';
+        throw err;
+      });
+    }
+
+    const Shelf = {
+      data: {
+        get: (kind, opts) => run('data.get', () => dataGet(kind, opts)),
+      },
+      contacts: {
+        list: () => run('contacts.list', () => Phone.contacts()),
+      },
+      sms: {
+        query: opts => run('sms.query', () => Phone.messages(opts || {})),
+      },
+      camera: {
+        capture: opts => run('camera.capture', () => Phone.camera.capture(opts || {})),
+      },
+      ocr: {
+        recognize: imageRef => run('ocr.recognize', () => Phone.ocr.recognize(imageRef)),
+      },
+      fs: {
+        read: (path, opts) => run('fs.read', () => Phone.fs.read(path, opts || {})),
+        write: (path, data, opts) => run('fs.write', () => Phone.fs.write(path, data, opts || {})),
+      },
+      secure: {
+        get: () => protectedSecret('get'),
+        set: () => protectedSecret('set'),
+        delete: () => protectedSecret('delete'),
+      },
+      outbox: {
+        push: (items, opts) => run('outbox.push', () => Outbox.push(items, opts || {})),
+      },
+      sync: {
+        flush: opts => run('sync.flush', () => Outbox.flush(opts || {})),
+      },
+      notify: (...args) => run('notify', () => Phone.notify(...args)),
+      schedule: {
+        daily: (...args) => run('schedule.daily', () => daily(...args)),
+      },
+      onShare(fn) {
+        if (typeof fn !== 'function') return () => {};
+        const off = Incoming && Incoming.onShare ? Incoming.onShare(fn) : () => {};
+        if (pendingShare) {
+          const value = pendingShare;
+          pendingShare = null;
+          Promise.resolve().then(() => fn(value));
+        }
+        return off;
+      },
+      onAppUrl(fn) {
+        return Phone.onAppUrl(fn);
+      },
+    };
+
+    Object.defineProperty(Shelf, '__emitShare', {
+      value(value) { pendingShare = value; },
+    });
+    return Object.freeze(Shelf);
+  }
+
   function seal(from) {
     from = from || window;
     const Keys = from.Keys && from.Keys.forTool
@@ -151,18 +269,25 @@
       ? from.Net.forTool()
       : { call: from.Net.call.bind(from.Net), test: from.Net.test && from.Net.test.bind(from.Net) };
 
+    const Phone = phoneForTool(from.Phone);
+    const Incoming = incomingForTool(from.Incoming);
+    const Outbox = outboxForTool(from.Outbox);
+    const Hub = hubForTool(from.Hub);
+    const Shelf = shelfForTool({ Phone, Incoming, Outbox, Hub });
+
     return {
       Store: storeForTool(from.Store),
       Net,
       Keys,
       Accounts,
       Connections,
-      Phone: phoneForTool(from.Phone),
+      Phone,
       Jobs: jobsForTool(from.Jobs),
       Inbox: inboxForTool(from.Inbox),
-      Incoming: incomingForTool(from.Incoming),
-      Outbox: outboxForTool(from.Outbox),
-      Hub: hubForTool(from.Hub),
+      Incoming,
+      Outbox,
+      Hub,
+      Shelf,
       SERVICES: readOnlyServices(from.SERVICES),
       Audit: {
         // Tools do not write the log; Net/Phone on the parent do.
@@ -193,6 +318,7 @@
       'window.Incoming = api.Incoming;' +
       'window.Outbox = api.Outbox;' +
       'window.Hub = api.Hub;' +
+      'window.Shelf = api.Shelf;' +
       'window.SERVICES = api.SERVICES;' +
       'window.Connections = api.Connections;' +
       'window.Guard = api.Guard;' +

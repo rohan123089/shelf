@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Live site</title>
+<link rel="stylesheet" href="../lib/shell.css">
 <style>
   html, body {
-    height: 100%; width: 100%; margin: 0; padding: 0;
+    height: 100%; width: 100%; max-width: none; margin: 0; padding: 0;
     overflow: hidden; background: #000;
   }
   #frame {
@@ -20,31 +21,24 @@
     font-size: 14px; color: #5E7069; background: #DCE5E0; min-height: 100%;
   }
   .miss a { color: #B23A32; }
-  .banner {
-    position: fixed; left: 0; right: 0; top: 0; z-index: 5;
-    display: flex; align-items: center; justify-content: center; gap: 10px;
-    padding: 6px 12px;
-    padding-top: max(6px, env(safe-area-inset-top));
-    font-family: ui-monospace, monospace; font-size: 10px;
-    letter-spacing: .06em; text-transform: uppercase;
-    background: #123A33; color: #DCE5E0; text-align: center;
+  .escape-bar span {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--drape);
+    max-width: 34vw; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; padding-left: 4px;
   }
-  .banner-btn {
-    font: inherit; letter-spacing: inherit; text-transform: uppercase;
-    background: #DCE5E0; color: #123A33; border: 0; border-radius: 2px;
-    padding: 4px 8px; cursor: pointer;
-  }
-  .banner-btn:disabled { opacity: .6; cursor: default; }
 </style>
 </head>
 <body>
 
-<div class="banner" id="banner">
-  <span id="banner-label">Shelf · live site</span>
-  <button type="button" class="banner-btn" id="browser-btn">Open in browser</button>
-  <button type="button" class="banner-btn" id="google-btn" hidden>Shelf Google</button>
-</div>
 <iframe id="frame" title="Hosted site" allow="geolocation; microphone; camera"></iframe>
+<button type="button" class="escape" id="escape" aria-label="Leave this site" hidden></button>
+<div class="escape-bar" id="escape-bar">
+  <span id="site-label"></span>
+  <button type="button" id="exit">&#8592; Shelf</button>
+  <button type="button" id="browser-btn">Browser</button>
+  <button type="button" id="google-btn" hidden>Google</button>
+</div>
 <p class="miss" id="miss" hidden>
   That live site is not on this phone.
   <a href="loader.html">My files</a>
@@ -69,32 +63,63 @@
 <script src="../lib/incoming.js"></script>
 <script src="../lib/bridge.js"></script>
 <script>
+// The site gets the whole screen. Shelf's controls live behind a grab
+// bar at the top edge — tap it and a small pill appears, which closes
+// itself. The system back button leaves for Shelf, because the site's
+// own navigations sit in this window's history.
+function wireEscape() {
+  const handle = document.getElementById('escape');
+  const bar = document.getElementById('escape-bar');
+  const leave = () => location.replace('../index.html');
+  let shut;
+
+  const close = () => {
+    bar.classList.remove('open');
+    handle.hidden = false;
+  };
+  const hold = () => {
+    clearTimeout(shut);
+    shut = setTimeout(close, 6000);
+  };
+
+  handle.hidden = false;
+  handle.onclick = () => {
+    handle.hidden = true;
+    bar.classList.add('open');
+    hold();
+  };
+  document.getElementById('exit').onclick = leave;
+  setTimeout(() => handle.classList.add('dim'), 4000);
+
+  window.__shelfBack = leave;
+  return hold;
+}
+
 (async () => {
   const id = new URLSearchParams(location.search).get('id');
   const frame = document.getElementById('frame');
   const miss = document.getElementById('miss');
-  const banner = document.getElementById('banner');
 
   const all = await Store.ns('_apps').get('files', []);
   const app = all.find(f => f.id === id);
 
   if (!app || app.type !== 'hosted' || !app.url) {
     frame.hidden = true;
-    banner.hidden = true;
     miss.hidden = false;
     return;
   }
 
   document.title = app.name || 'Live site';
   window.__app = 'hosted:' + (app.name || app.url);
-  const bannerLabel = document.getElementById('banner-label');
+  const hold = wireEscape();
   const googleBtn = document.getElementById('google-btn');
   const browserBtn = document.getElementById('browser-btn');
-  if (bannerLabel) bannerLabel.textContent = 'Shelf · ' + (app.name || app.url);
-  else banner.textContent = 'Shelf · ' + (app.name || app.url);
+  const siteLabel = document.getElementById('site-label');
+  if (siteLabel) siteLabel.textContent = app.name || app.url;
 
   if (browserBtn) {
     browserBtn.onclick = async () => {
+      hold();
       try {
         await Phone.open(app.url);
       } catch (err) {
@@ -110,8 +135,8 @@
       // Only for sites YOU wired with Shelf.authCredential — useless on third-party apps.
       googleBtn.hidden = !!ok;
       googleBtn.disabled = false;
-      googleBtn.textContent = 'Shelf Google';
-      googleBtn.title = 'For sites that call Shelf.authCredential. Third-party Google login: Open in browser.';
+      googleBtn.textContent = 'Google';
+      googleBtn.title = 'For sites that call Shelf.authCredential. Third-party Google login: Browser.';
     } catch (_) {
       googleBtn.hidden = true;
     }
@@ -119,6 +144,7 @@
 
   if (googleBtn) {
     googleBtn.onclick = async () => {
+      hold();
       googleBtn.disabled = true;
       googleBtn.textContent = 'Signing in…';
       try {
@@ -126,9 +152,10 @@
         await refreshGoogleBtn();
       } catch (err) {
         googleBtn.disabled = false;
-        googleBtn.textContent = 'Shelf Google';
+        googleBtn.textContent = 'Google';
         alert((err && err.message) || String(err));
       }
+      hold();
     };
   }
   await refreshGoogleBtn();
@@ -148,11 +175,7 @@
     }
   } catch (_) {}
 
-  ShelfBridge.listen({ allowedOrigin: origin });
-
-  const h = banner.offsetHeight || 28;
-  frame.style.top = h + 'px';
-  frame.style.height = 'calc(100% - ' + h + 'px)';
+  ShelfBridge.listen({ allowedOrigin: origin, targetWindow: frame.contentWindow });
 
   frame.src = app.url;
 })();
