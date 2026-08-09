@@ -38,6 +38,20 @@ describe('Jobs', () => {
     assert.equal(list[0].id, 't1');
   });
 
+  it('accepts at + notify shorthand for cook timers', async () => {
+    const { win } = loadJobs();
+    const at = Date.now() + 120000;
+    const job = await win.Jobs.arm({
+      id: 'cook',
+      at,
+      notify: { title: 'Timer up', body: 'Pasta' },
+    });
+    assert.equal(job.steps.length, 1);
+    assert.equal(job.steps[0].do, 'notify');
+    assert.equal(job.steps[0].title, 'Timer up');
+    assert.ok(Math.abs(job.nextRun - at) < 5);
+  });
+
   it('rejects unknown steps', async () => {
     const { win } = loadJobs();
     await assert.rejects(

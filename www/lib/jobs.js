@@ -81,14 +81,23 @@
 
   function normalize(spec) {
     if (!spec || !spec.id) throw new Error('Jobs.arm needs an id.');
-    const steps = Array.isArray(spec.steps) ? spec.steps : [];
+    let steps = Array.isArray(spec.steps) ? spec.steps.slice() : [];
+    // Convenience used by cook timers: { at, notify: { title, body } }
+    if (!steps.length && spec.notify) {
+      const n = typeof spec.notify === 'object' ? spec.notify : {};
+      steps = [{
+        do: 'notify',
+        title: n.title || spec.title || 'Shelf',
+        body: n.body || (typeof spec.notify === 'string' ? spec.notify : ''),
+      }];
+    }
     for (const s of steps) {
       if (!s || !STEPS.has(s.do)) {
         throw new Error('Jobs: unknown step "' + (s && s.do) + '". Allowed: ' + [...STEPS].join(', '));
       }
     }
     let everyMinutes = null;
-    let when = spec.when;
+    let when = spec.when != null ? spec.when : spec.at;
     if (when && typeof when === 'object' && when.everyMinutes != null) {
       everyMinutes = Math.max(15, Number(when.everyMinutes) || 15);
       when = null;

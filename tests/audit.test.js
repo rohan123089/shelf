@@ -21,7 +21,7 @@ const PHONE_ACTIONS = [
 
 const JOBS_ACTIONS = ['arm', 'cancel', 'list', 'run', 'runDue', 'fromHtml', 'markPending'];
 const STORE_NS_ACTIONS = ['get', 'set', 'del', 'update', 'keys', 'all', 'report'];
-const NET_ACTIONS = ['call', 'test', 'raw'];
+const NET_ACTIONS = ['call', 'test', 'raw', 'services', 'has'];
 const KEYS_ACTIONS = ['get', 'set', 'clear', 'has', 'isBuiltIn', 'forTool', 'require', 'list'];
 const ACCOUNTS_ACTIONS = ['connect', 'ensure', 'disconnect', 'has', 'accessToken', 'require', 'list', 'clientId', 'setClientId', 'forTool'];
 
@@ -109,8 +109,8 @@ describe('actions audit', () => {
       'messages', 'contacts', 'ocr', 'fs', 'secure', 'onAppUrl',
       'status', 'openAppSettings', 'gmail', 'tasks',
       'account-has', 'account-ensure', 'account-connect',
-      'net', 'addHostedSite', 'shelf-bridge', 'authCredential', 'shelf-need', 'api-recipe',
-      'shelf-share', 'incomingShare', 'bring-in', 'bring-in-map',
+      'net', 'net-services', 'addHostedSite', 'shelf-bridge', 'authCredential', 'shelf-need', 'api-recipe',
+      'shelf-share', 'incomingShare', 'share-take', 'bring-in', 'bring-in-map',
       'jobs-arm', 'jobs-when', 'jobs-html', 'jobs-steps', 'jobs-list', 'jobs-run', 'jobs-cancel', 'jobs-limits',
       'outbox-push', 'outbox-attach', 'outbox-flush',
       'hub-digest', 'hub-snapshot', 'hub-refresh',

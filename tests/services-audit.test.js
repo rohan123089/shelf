@@ -21,6 +21,7 @@ describe('SERVICES audit', () => {
       'github_oauth',
       'gmail',
       'google_oauth',
+      'instagram',
       'microsoft_oauth',
       'npi',
       'openalex',
@@ -33,8 +34,10 @@ describe('SERVICES audit', () => {
       'semanticscholar',
       'shelf_fn',
       'tasks',
+      'traderjoes',
       'trials',
       'unpaywall',
+      'youtube',
     ].sort());
   });
 

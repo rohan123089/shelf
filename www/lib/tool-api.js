@@ -127,6 +127,90 @@
     };
   }
 
+  /** Shape Android / Incoming payloads as { url, text, title } for tools that probe Share.*. */
+  function shapeShare(raw) {
+    if (raw == null) return null;
+    if (typeof raw === 'string') {
+      const text = raw.trim();
+      if (!text) return null;
+      const m = text.match(/https?:\/\/[^\s<>"']+/i);
+      return { url: m ? m[0] : '', text, title: '' };
+    }
+    if (typeof raw !== 'object') return null;
+    const text = String(raw.text || raw.body || raw.content || raw.message || '');
+    let url = String(raw.url || raw.link || '');
+    if (!url) {
+      const m = text.match(/https?:\/\/[^\s<>"']+/i);
+      if (m) url = m[0];
+    }
+    return {
+      url,
+      text,
+      title: String(raw.title || ''),
+      mime: raw.mime,
+      source: raw.source,
+      kind: raw.kind,
+      name: raw.name,
+    };
+  }
+
+  /**
+   * Compatibility facade: Share.take / consume / get / payload / on.
+   * Prefers window.__incomingShare (runner-injected, consume-once), then Incoming.consumeShare.
+   */
+  function shareForTool(Incoming) {
+    async function take() {
+      try {
+        if (typeof window !== 'undefined' && window.__incomingShare != null) {
+          const shaped = shapeShare(window.__incomingShare);
+          try { window.__incomingShare = null; } catch (_) {}
+          return shaped;
+        }
+      } catch (_) {}
+      if (Incoming && Incoming.consumeShare) {
+        return shapeShare(await Incoming.consumeShare());
+      }
+      return null;
+    }
+
+    function on(eventOrFn, maybeFn) {
+      const fn = typeof eventOrFn === 'function' ? eventOrFn : maybeFn;
+      if (typeof fn !== 'function') return () => {};
+      if (!Incoming || !Incoming.onShare) return () => {};
+      return Incoming.onShare(payload => {
+        try { fn(shapeShare(payload)); } catch (_) {}
+      });
+    }
+
+    const Share = {
+      take,
+      consume: take,
+      get: take,
+      on,
+      subscribe: on,
+    };
+
+    Object.defineProperty(Share, 'payload', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        try {
+          if (typeof window !== 'undefined' && window.__incomingShare != null) {
+            return shapeShare(window.__incomingShare);
+          }
+        } catch (_) {}
+        return null;
+      },
+      set(v) {
+        try {
+          if (typeof window !== 'undefined') window.__incomingShare = v;
+        } catch (_) {}
+      },
+    });
+
+    return Share;
+  }
+
   function guardForTool() {
     return {
       enforce: true,
@@ -267,13 +351,19 @@
       : undefined;
     const Net = from.Net && from.Net.forTool
       ? from.Net.forTool()
-      : { call: from.Net.call.bind(from.Net), test: from.Net.test && from.Net.test.bind(from.Net) };
+      : {
+          call: from.Net.call.bind(from.Net),
+          test: from.Net.test && from.Net.test.bind(from.Net),
+          services: from.Net.services && from.Net.services.bind(from.Net),
+          has: from.Net.has && from.Net.has.bind(from.Net),
+        };
 
     const Phone = phoneForTool(from.Phone);
     const Incoming = incomingForTool(from.Incoming);
     const Outbox = outboxForTool(from.Outbox);
     const Hub = hubForTool(from.Hub);
     const Shelf = shelfForTool({ Phone, Incoming, Outbox, Hub });
+    const Share = shareForTool(Incoming);
 
     return {
       Store: storeForTool(from.Store),
@@ -288,6 +378,7 @@
       Outbox,
       Hub,
       Shelf,
+      Share,
       SERVICES: readOnlyServices(from.SERVICES),
       Audit: {
         // Tools do not write the log; Net/Phone on the parent do.
@@ -319,6 +410,7 @@
       'window.Outbox = api.Outbox;' +
       'window.Hub = api.Hub;' +
       'window.Shelf = api.Shelf;' +
+      'window.Share = api.Share;' +
       'window.SERVICES = api.SERVICES;' +
       'window.Connections = api.Connections;' +
       'window.Guard = api.Guard;' +

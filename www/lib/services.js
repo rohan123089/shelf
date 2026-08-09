@@ -51,6 +51,75 @@ window.SERVICES = {
     hint: 'AIza...',
   },
 
+  /*
+     Trader Joe's storefront GraphQL — no developer key. Used by meal tools for
+     live shelf prices. Unofficial; may change. Prefer receipt scan when it fails.
+  */
+  traderjoes: {
+    label: "Trader Joe's",
+    base: 'https://www.traderjoes.com',
+    auth: { in: 'none' },
+    headers: {
+      Accept: '*/*',
+      Origin: 'https://www.traderjoes.com',
+      Referer: 'https://www.traderjoes.com/home',
+    },
+    test: {
+      path: '/api/graphql',
+      method: 'POST',
+      body: {
+        operationName: 'SearchProducts',
+        variables: {
+          storeCode: '546',
+          published: '1',
+          search: 'eggs',
+          currentPage: 1,
+          pageSize: 1,
+        },
+        query:
+          'query SearchProducts($search:String,$pageSize:Int,$currentPage:Int,$storeCode:String,$published:String){' +
+          'products(search:$search pageSize:$pageSize currentPage:$currentPage ' +
+          'filter:{store_code:{eq:$storeCode} published:{eq:$published}}){ items{ sku item_title retail_price } }}',
+      },
+    },
+    help: 'No key. Live product search on traderjoes.com — may break if their site changes.',
+  },
+
+  /* YouTube oEmbed — title/author for shared cooking links. No key. */
+  youtube: {
+    label: 'YouTube',
+    base: 'https://www.youtube.com',
+    auth: { in: 'none' },
+    test: {
+      path: '/oembed',
+      method: 'GET',
+      params: {
+        url: 'https://www.youtube.com/watch?v=jNQXAC9IVRw',
+        format: 'json',
+      },
+    },
+    help: 'No key. oEmbed returns title and author for a video URL. There is no official transcript endpoint.',
+  },
+
+  /*
+     Instagram oEmbed via Meta Graph. Needs a user access token (Connect → Advanced).
+     Tools often probe /oembed — Net rewrites that to /instagram_oembed.
+  */
+  instagram: {
+    label: 'Instagram',
+    base: 'https://graph.facebook.com/v21.0',
+    auth: { in: 'query', name: 'access_token' },
+    advanced: true,
+    keyUrl: 'https://developers.facebook.com/tools/explorer/',
+    test: {
+      path: '/instagram_oembed',
+      method: 'GET',
+      params: { url: 'https://www.instagram.com/p/CXXXXXXXXXX/' },
+    },
+    help: 'Meta Graph token for Instagram oEmbed (caption/title). Paste under Connect → Advanced. Share caption text still works without this.',
+    hint: 'Meta access token',
+  },
+
   pubmed: {
     label: 'PubMed',
     base: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils',

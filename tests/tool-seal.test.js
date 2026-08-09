@@ -196,6 +196,10 @@ describe('ToolAPI seal', () => {
     assert.equal(typeof api.Shelf.schedule.daily, 'function');
     assert.equal(typeof api.Shelf.onShare, 'function');
     assert.equal(typeof api.Shelf.onAppUrl, 'function');
+    assert.equal(typeof api.Share.take, 'function');
+    assert.equal(typeof api.Share.consume, 'function');
+    assert.equal(typeof api.Net.services, 'function');
+    assert.equal(typeof api.Net.has, 'function');
     await assert.rejects(
       () => api.Shelf.secure.get('token'),
       err => err && err.code === 'secret_access_denied'

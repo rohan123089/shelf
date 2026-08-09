@@ -33,6 +33,44 @@ describe('Net.call wiring (mocked HTTP)', () => {
     assert.match(calls[0].url, /[?&]key=AIza-test/);
   });
 
+  it('lists tool-facing services and Net.has', async () => {
+    const { win, waitConnections } = loadNetHarness();
+    await waitConnections();
+    const ids = win.Net.services();
+    assert.ok(ids.includes('gemini'));
+    assert.ok(ids.includes('youtube'));
+    assert.ok(ids.includes('traderjoes'));
+    assert.ok(ids.includes('instagram'));
+    assert.equal(ids.includes('google_oauth'), false);
+    assert.equal(win.Net.has('gemini'), true);
+    assert.equal(win.Net.has('google_oauth'), false);
+    assert.equal(win.Net.has('nope'), false);
+  });
+
+  it('rewrites Instagram /oembed to /instagram_oembed', async () => {
+    const { win, calls, waitConnections } = loadNetHarness();
+    await waitConnections();
+    await win.Keys.set('instagram', 'meta-token');
+    await win.Net.call('instagram', '/oembed?url=' + encodeURIComponent('https://www.instagram.com/p/x/'), {
+      method: 'GET',
+    });
+    assert.match(calls[0].url, /graph\.facebook\.com\/v21\.0\/instagram_oembed\?/);
+    assert.match(calls[0].url, /access_token=meta-token/);
+  });
+
+  it('surfaces clear 429 and 404 messages', async () => {
+    const { win, setResponse, waitConnections } = loadNetHarness();
+    await waitConnections();
+    setResponse({ status: 429, data: { error: { message: 'quota' } } });
+    await assert.rejects(() => win.Net.call('crossref', '/works'), /Rate limited \(429\)/);
+    setResponse({ status: 404, data: { error: { message: 'missing model' } } });
+    await win.Keys.set('gemini', 'AIza-test');
+    await assert.rejects(
+      () => win.Net.call('gemini', '/models/nope:generateContent', { method: 'POST', body: {} }),
+      /Not found \(404\)/
+    );
+  });
+
   it('throws a clear message when a required key is missing', async () => {
     const { win, waitConnections } = loadNetHarness();
     await waitConnections();
@@ -108,7 +146,7 @@ describe('Net.test for every tool service (mocked)', () => {
     win.Accounts.has = async () => true;
     win.Accounts.accessToken = async (provider) => 'token-for-' + provider;
 
-    for (const id of ['openai', 'anthropic', 'gemini', 'unpaywall', 'shelf_fn']) {
+    for (const id of ['openai', 'anthropic', 'gemini', 'instagram', 'unpaywall', 'shelf_fn']) {
       await win.Keys.set(id, id === 'unpaywall' ? 'test@example.com' : 'test-key-' + id);
     }
 

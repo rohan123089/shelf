@@ -71,15 +71,52 @@
     const detail =
       (data && data.error && (data.error.message || data.error)) ||
       (typeof data === 'string' ? data.slice(0, 200) : JSON.stringify(data).slice(0, 200));
-    const e = new Error(
-      status === 401 || status === 403
-        ? `That key was rejected (${status}). Check it on the Keys screen.`
-        : `Request failed (${status}). ${detail}`
-    );
+    let message;
+    if (status === 401 || status === 403) {
+      message = `That key was rejected (${status}). Check it on the Keys screen.`;
+    } else if (status === 404) {
+      message = `Not found (${status}). Check the service path or model name. ${detail}`;
+    } else if (status === 429) {
+      message = `Rate limited (${status}). Wait a bit, then try again. ${detail}`;
+    } else {
+      message = `Request failed (${status}). ${detail}`;
+    }
+    const e = new Error(message);
     e.status = status;
     e.data = data;
     e.url = url;
     return e;
+  }
+
+  /** Instagram tools probe /oembed; Meta's path is /instagram_oembed. */
+  function mapServicePath(serviceId, path) {
+    if (serviceId !== 'instagram' || !path) return path;
+    const mapped = [
+      ['/oembed', '/instagram_oembed'],
+      ['/v1/oembed', '/instagram_oembed'],
+      ['/v1/media', '/instagram_oembed'],
+      ['/caption', '/instagram_oembed'],
+    ];
+    for (const [from, to] of mapped) {
+      if (path === from || path.startsWith(from + '?')) {
+        return to + path.slice(from.length);
+      }
+    }
+    return path;
+  }
+
+  /** Tool-facing catalog (no shellOnly hosts). */
+  function services() {
+    const out = [];
+    for (const [id, svc] of Object.entries(window.SERVICES || {})) {
+      if (svc && !svc.shellOnly) out.push(id);
+    }
+    return out.sort();
+  }
+
+  function has(serviceId) {
+    const svc = (window.SERVICES || {})[serviceId];
+    return !!(svc && !svc.shellOnly);
   }
 
   /**
@@ -150,14 +187,15 @@
     }
 
     const method = opts.method || (opts.body ? 'POST' : 'GET');
-    const url = svc.base + path;
+    const callPath = mapServicePath(serviceId, path);
+    const url = svc.base + callPath;
 
     // Every outside call gets written down: who called, where it went,
     // how much went out, how much came back. Never the contents.
     return (window.__ShelfAudit || Audit).around({
       kind: 'net',
       action: method.toLowerCase(),
-      target: `${serviceId} ${path}`.trim(),
+      target: `${serviceId} ${callPath}`.trim(),
       dir: opts.body ? 'both' : 'in',
       out: (window.__ShelfAudit || Audit).bytes(opts.body),
     }, () => raw(url, { method, headers, body: opts.body || null, params }));
@@ -179,10 +217,12 @@
   const Net = {
     call,
     test,
+    services,
+    has,
     /** Shell / Incoming / Phone only. Not injected into tools. */
     raw,
     forTool() {
-      return { call, test };
+      return { call, test, services, has };
     },
   };
 

@@ -139,6 +139,15 @@ public class IncomingPlugin extends Plugin {
         out.put("text", text);
         out.put("source", "share");
         if (subject != null && !subject.isEmpty()) out.put("title", subject);
+        String trimmed = text.trim();
+        if (trimmed.matches("(?i)https?://\\S+") && !trimmed.contains(" ") && !trimmed.contains("\n")) {
+            out.put("url", trimmed);
+        } else {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(?i)https?://[^\\s<>\"']+")
+                .matcher(trimmed);
+            if (m.find()) out.put("url", m.group());
+        }
         return out;
     }
 
