@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shelf_launch_service_desc">When a tool arms launch intercept, Shelf can send you home if a listed app opens. Shelf never reads screen contents — only package names of windows that come to the front.</string>
+</resources>

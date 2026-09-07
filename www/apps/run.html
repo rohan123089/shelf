@@ -52,6 +52,7 @@
 
 <script src="../lib/guard.js"></script>
 <script src="../lib/store.js"></script>
+<script src="../lib/bus.js"></script>
 <script src="../lib/audit.js"></script>
 <script src="../lib/secrets.js"></script>
 <script src="../lib/services.js"></script>
@@ -164,6 +165,11 @@ function wireEscape() {
     'min-height:100%;}</style>';
 
   frame.srcdoc = csp + shim + shareScript + guard + css + (app.html || '');
+
+  // Catch up armed jobs + due headless background tasks while a tool is open.
+  try {
+    if (window.Jobs && Jobs.runDue) Jobs.runDue();
+  } catch (_) {}
 })();
 </script>
 </body>

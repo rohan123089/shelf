@@ -54,7 +54,9 @@
     if (typeof r.result === 'string') return r.result;
     if (typeof r.display === 'string') return r.display;
     for (const k of ['location', 'coarseLocation', 'camera', 'photos',
-                     'contacts', 'speechRecognition', 'sms', 'receive']) {
+                     'contacts', 'speechRecognition', 'sms', 'receive', 'usage',
+                     'notifyPolicy', 'overlay', 'launch', 'secureSettings',
+                     'writeSettings', 'policyAccess']) {
       if (typeof r[k] === 'string') return r[k];
     }
     const vals = Object.values(r).filter(v => typeof v === 'string');
@@ -73,7 +75,8 @@
   /** Labels for the Set up checklist (stable order). */
   const PERM_ORDER = [
     'notifications', 'calendar', 'location', 'camera',
-    'contacts', 'messages', 'microphone', 'scan',
+    'contacts', 'messages', 'microphone', 'scan', 'usage',
+    'notifyPolicy', 'overlay', 'launch', 'secureSettings',
   ];
 
   /**
@@ -100,6 +103,11 @@
     results.messages = await checkOne('messages');
     results.microphone = await checkOne('mic');
     results.scan = await checkOne('scan');
+    results.usage = await checkOne('usage');
+    results.notifyPolicy = await checkOne('notifyPolicy');
+    results.overlay = await checkOne('overlay');
+    results.launch = await checkOne('launch');
+    results.secureSettings = await checkOne('secureSettings');
 
     return results;
   }
@@ -139,6 +147,38 @@
       if (!M || !M.checkPermissions) return 'unavailable';
       try { return permStatus(await M.checkPermissions()); }
       catch (_) { return 'unknown'; }
+    }
+    if (what === 'usage') {
+      const U = plugin('Usage');
+      if (!U || !U.checkPermissions) return 'unavailable';
+      try { return permStatus(await U.checkPermissions()); }
+      catch (_) { return 'unknown'; }
+    }
+    if (what === 'notifyPolicy' || what === 'notificationPolicy') {
+      const N = plugin('NotifyPolicy');
+      if (!N || !N.checkPermissions) return 'unavailable';
+      try { return permStatus(await N.checkPermissions()); }
+      catch (_) { return 'unknown'; }
+    }
+    if (what === 'overlay') {
+      const O = plugin('Overlay');
+      if (!O || !O.checkPermissions) return 'unavailable';
+      try { return permStatus(await O.checkPermissions()); }
+      catch (_) { return 'unknown'; }
+    }
+    if (what === 'launch' || what === 'launchIntercept') {
+      const L = plugin('Launch');
+      if (!L || !L.checkPermissions) return 'unavailable';
+      try { return permStatus(await L.checkPermissions()); }
+      catch (_) { return 'unknown'; }
+    }
+    if (what === 'secureSettings' || what === 'display' || what === 'grayscale') {
+      const D = plugin('Display');
+      if (!D || !D.checkPermissions) return 'unavailable';
+      try {
+        const r = await D.checkPermissions();
+        return permStatus(r && (r.secureSettings != null ? { secureSettings: r.secureSettings } : r));
+      } catch (_) { return 'unknown'; }
     }
     const P = {
       location: 'Geolocation',
@@ -181,6 +221,13 @@
     results.messages = await allow('messages');
     results.microphone = await allow('mic');
     results.scan = await allow('scan');
+    // Special settings doors open their own screens — report only during
+    // batch ask; tools call Phone.allow('usage'|'notifyPolicy'|'overlay') when needed.
+    results.usage = await checkOne('usage');
+    results.notifyPolicy = await checkOne('notifyPolicy');
+    results.overlay = await checkOne('overlay');
+    results.launch = await checkOne('launch');
+    results.secureSettings = await checkOne('secureSettings');
 
     return results;
   }
@@ -212,6 +259,47 @@
       try { return permStatus(await M.requestPermissions()); }
       catch (_) { return 'denied'; }
     }
+    if (what === 'usage') {
+      const U = plugin('Usage');
+      if (!U || !U.requestPermissions) return 'unavailable';
+      try {
+        // Opens Settings → Usage access when not already granted.
+        return permStatus(await U.requestPermissions());
+      } catch (_) { return 'denied'; }
+    }
+    if (what === 'notifyPolicy' || what === 'notificationPolicy') {
+      const N = plugin('NotifyPolicy');
+      if (!N || !N.requestPermissions) return 'unavailable';
+      try {
+        // Opens Settings → Notification access when not already granted.
+        return permStatus(await N.requestPermissions());
+      } catch (_) { return 'denied'; }
+    }
+    if (what === 'overlay') {
+      const O = plugin('Overlay');
+      if (!O || !O.requestPermissions) return 'unavailable';
+      try {
+        // Opens Settings → Display over other apps when not already granted.
+        return permStatus(await O.requestPermissions());
+      } catch (_) { return 'denied'; }
+    }
+    if (what === 'launch' || what === 'launchIntercept') {
+      const L = plugin('Launch');
+      if (!L || !L.requestPermissions) return 'unavailable';
+      try {
+        // Opens Settings → Accessibility when not already granted.
+        return permStatus(await L.requestPermissions());
+      } catch (_) { return 'denied'; }
+    }
+    if (what === 'secureSettings' || what === 'display' || what === 'grayscale') {
+      const D = plugin('Display');
+      if (!D || !D.requestPermissions) return 'unavailable';
+      try {
+        // Opens Accessibility; WRITE_SECURE_SETTINGS still needs adb pm grant.
+        const r = await D.requestPermissions();
+        return permStatus(r && (r.secureSettings != null ? { secureSettings: r.secureSettings } : r));
+      } catch (_) { return 'denied'; }
+    }
     const P = {
       location: 'Geolocation',
       camera: 'Camera',
@@ -225,8 +313,34 @@
   }
 
   /**
+   * Hard doors: open the grant screen if needed, then fail closed unless granted.
+   * HTML tools should call this before usage / overlay / launch / notifyPolicy /
+   * secureSettings — never assume the permission is already on.
+   *
+   *   await Phone.requireDoor('overlay')
+   *   await Phone.grayscaleLevel(0.5)
+   */
+  async function requireDoor(what) {
+    const st = await allow(what);
+    if (st === 'granted' || st === 'limited') return st;
+    const hints = {
+      usage: 'Set up → Usage access (or Phone.allow(\'usage\')).',
+      notifyPolicy: 'Set up → Notification access.',
+      overlay: 'Set up → Overlay (Display over other apps).',
+      launch: 'Set up → Launch intercept (Accessibility).',
+      secureSettings:
+        'System grayscale write needs: adb shell pm grant com.rohan.shelf android.permission.WRITE_SECURE_SETTINGS — or use grayscaleLevel for a variable wash.',
+    };
+    throw new Error(
+      (what || 'permission') + ' is ' + st + '. Grant it directly, then retry. ' +
+      (hints[what] || 'Open Set up and enable the door.')
+    );
+  }
+
+  /**
    * Opens Android Settings → Apps → Shelf so the user can flip a denied
    * permission. After Deny once, the system often will not re-prompt.
+   * For usage / notify policy / overlay, prefer Phone.allow for those doors.
    */
   async function openAppSettings() {
     Audit.write({ kind: 'phone', action: 'open-settings', target: 'settings', dir: 'local' });
@@ -240,11 +354,337 @@
     warn('openAppSettings');
   }
 
+  /* ---------- usage stats (PACKAGE_USAGE_STATS) ----------
+     Special settings permission — not a normal runtime dialog.
+     User enables Shelf under Settings → Usage access. */
+
+  /**
+   * Per-app foreground time in a window.
+   *
+   *   await Phone.allow('usage')   // opens Usage access if needed
+   *   await Phone.usage()          // last 24h, top apps
+   *   await Phone.usage({ since: Date.now() - 7*864e5, limit: 20 })
+   *
+   * → [{ packageName, label, totalTimeForegroundMs, lastTimeUsed }, ...]
+   */
+  async function usage({ since = null, until = null, limit = 40 } = {}) {
+    const U = plugin('Usage');
+    if (!U || !U.query) {
+      warn('usage');
+      if (isNative) {
+        throw new Error('This build has no Usage plugin. Update Shelf, then try again.');
+      }
+      return [];
+    }
+
+    await requireDoor('usage');
+
+    const opts = { limit };
+    if (since != null) opts.since = when(since).getTime();
+    if (until != null) opts.until = when(until).getTime();
+
+    const r = await U.query(opts);
+    const apps = (r && r.apps) || [];
+    Audit.write({
+      kind: 'phone', action: 'usage', target: 'usage-stats', dir: 'in',
+      note: `${apps.length} apps` +
+        (r && r.since != null ? ` · ${new Date(r.since).toLocaleDateString()}` : '') +
+        (r && r.until != null ? `–${new Date(r.until).toLocaleDateString()}` : ''),
+    });
+    return apps;
+  }
+
+  /**
+   * Best-effort package currently in the foreground.
+   *   await Phone.usageActive() → { packageName, label } | null
+   */
+  async function usageActive() {
+    const U = plugin('Usage');
+    if (!U || !U.foreground) {
+      warn('usageActive');
+      return null;
+    }
+
+    await requireDoor('usage');
+
+    const r = await U.foreground();
+    const pkg = r && r.packageName;
+    Audit.write({
+      kind: 'phone', action: 'usage-active', target: 'usage-stats', dir: 'in',
+      note: pkg ? 'foreground' : 'unknown',
+    });
+    if (!pkg) return null;
+    return { packageName: pkg, label: (r && r.label) || pkg };
+  }
+
+  /* ---------- notification policy (NotificationListenerService) ----------
+     Special settings permission — enable Shelf under Notification access.
+     Mute cancels other apps' posts; Activity never logs titles or bodies. */
+
+  /**
+   * Mute / block notifications from other apps.
+   *
+   *   await Phone.allow('notifyPolicy')
+   *   await Phone.notifyMute()                          // all other apps
+   *   await Phone.notifyMute({ packages: ['com.x'] })   // listed only
+   *
+   * → { enabled, packageCount, listening, policyAccess, cancelled }
+   */
+  async function notifyMute({ packages = null } = {}) {
+    const N = plugin('NotifyPolicy');
+    if (!N || !N.setMute) {
+      warn('notifyMute');
+      if (isNative) {
+        throw new Error('This build has no NotifyPolicy plugin. Update Shelf, then try again.');
+      }
+      return { enabled: false, packageCount: 0, listening: false };
+    }
+
+    await requireDoor('notifyPolicy');
+
+    const opts = { enabled: true };
+    if (Array.isArray(packages)) opts.packages = packages.map(String);
+
+    const r = await N.setMute(opts);
+    const count = (r && r.packageCount) || 0;
+    Audit.write({
+      kind: 'phone', action: 'notify-mute', target: 'notify-policy', dir: 'local',
+      note: count > 0 ? `${count} packages` : 'all',
+    });
+    return r || { enabled: true, packageCount: count };
+  }
+
+  /** Stop muting. Returns mute snapshot. */
+  async function notifyUnmute() {
+    const N = plugin('NotifyPolicy');
+    if (!N || !N.setMute) {
+      warn('notifyUnmute');
+      return { enabled: false, packageCount: 0, listening: false };
+    }
+    const r = await N.setMute({ enabled: false });
+    Audit.write({
+      kind: 'phone', action: 'notify-unmute', target: 'notify-policy', dir: 'local',
+    });
+    return r || { enabled: false };
+  }
+
+  /* ---------- overlay (SYSTEM_ALERT_WINDOW) ----------
+     Special settings permission — Display over other apps. */
+
+  /**
+   * Show a full-screen overlay over other apps.
+   *
+   *   await Phone.allow('overlay')
+   *   await Phone.overlayShow({ title: 'Focus', body: 'Stay on task' })
+   *
+   * Activity logs show/hide only — never title/body text.
+   */
+  async function overlayShow({ title = '', body = '', opacity = 0.92, dismissible = true } = {}) {
+    const O = plugin('Overlay');
+    if (!O || !O.show) {
+      warn('overlayShow');
+      if (isNative) {
+        throw new Error('This build has no Overlay plugin. Update Shelf, then try again.');
+      }
+      return { shown: false };
+    }
+
+    await requireDoor('overlay');
+
+    const r = await O.show({ title, body, opacity, dismissible });
+    Audit.write({
+      kind: 'phone', action: 'overlay-show', target: 'overlay', dir: 'local',
+      note: 'shown',
+    });
+    return r || { shown: true };
+  }
+
+  /** Hide the overlay if showing. */
+  async function overlayHide() {
+    const O = plugin('Overlay');
+    if (!O || !O.hide) {
+      warn('overlayHide');
+      return { shown: false };
+    }
+    const r = await O.hide();
+    Audit.write({
+      kind: 'phone', action: 'overlay-hide', target: 'overlay', dir: 'local',
+    });
+    return r || { shown: false };
+  }
+
+  /* ---------- launch intercept (AccessibilityService) ----------
+     User enables Shelf under Settings → Accessibility. Policy persists
+     in native prefs so it still runs with no WebView alive. */
+
+  /**
+   * Arm launch intercept. Sends Home when a listed package comes to the front.
+   *
+   *   await Phone.allow('launch')
+   *   await Phone.launchArm({ packages: ['com.instagram.android'] })
+   *   await Phone.launchDisarm()
+   *
+   * launchIntercept(opts) is an alias for launchArm (kept for older call sites).
+   */
+  async function launchArm({ packages = [], action = 'home' } = {}) {
+    const L = plugin('Launch');
+    if (!L || !L.arm) {
+      warn('launchArm');
+      if (isNative) {
+        throw new Error('This build has no Launch plugin. Update Shelf, then try again.');
+      }
+      return null;
+    }
+    await requireDoor('launch');
+    const list = Array.isArray(packages) ? packages.filter(Boolean) : [];
+    const r = await L.arm({ packages: list, action: action || 'home' });
+    Audit.write({
+      kind: 'phone', action: 'launch-arm', target: 'launch', dir: 'local',
+      out: list.length,
+      note: action || 'home',
+    });
+    return r || { ok: true, packageCount: list.length };
+  }
+
+  async function launchDisarm() {
+    const L = plugin('Launch');
+    if (!L || !L.disarm) {
+      warn('launchDisarm');
+      return { ok: true, armed: false };
+    }
+    const r = await L.disarm();
+    Audit.write({
+      kind: 'phone', action: 'launch-disarm', target: 'launch', dir: 'local',
+    });
+    return r || { ok: true, armed: false };
+  }
+
+  async function launchStatus() {
+    const L = plugin('Launch');
+    if (!L || !L.status) {
+      warn('launchStatus');
+      return { serviceEnabled: false, armed: false, packageCount: 0 };
+    }
+    return L.status();
+  }
+
+  /** Alias: arm intercept. Pass { packages } or call launchDisarm to clear. */
+  async function launchIntercept(opts) {
+    if (opts == null || (Array.isArray(opts.packages) && opts.packages.length === 0)) {
+      return launchDisarm();
+    }
+    return launchArm(opts);
+  }
+
+  /* ---------- display / settings (grayscale + open screens) ----------
+     Opening a settings screen needs no special grant.
+     System grayscale write needs WRITE_SECURE_SETTINGS (adb pm grant). */
+
+  /**
+   * Open a system settings screen.
+   * which: accessibility | display | daltonizer | writeSettings | app | wireless | sound | date
+   */
+  async function settingsOpen(which = 'accessibility') {
+    const D = plugin('Display');
+    if (!D || !D.openSettings) {
+      warn('settingsOpen');
+      if (isNative) {
+        throw new Error('This build has no Display plugin. Update Shelf, then try again.');
+      }
+      return null;
+    }
+    const r = await D.openSettings({ which: which || 'accessibility' });
+    Audit.write({
+      kind: 'phone', action: 'settings-open', target: 'settings', dir: 'local',
+      note: String(which || 'accessibility'),
+    });
+    return r || { ok: true, which };
+  }
+
+  /**
+   * System grayscale (color correction → monochrome). On/off only.
+   *
+   *   await Phone.grayscale()           // → { on, canWrite }
+   *   await Phone.grayscale(true)       // needs WRITE_SECURE_SETTINGS
+   *   await Phone.grayscale(false)
+   *
+   * For a *slider* (0–1), use Phone.grayscaleLevel — overlay wash, no adb.
+   * Without the adb grant, set throws — use Phone.settingsOpen('daltonizer')
+   * and toggle Color correction by hand.
+   */
+  async function grayscale(on) {
+    const D = plugin('Display');
+    if (!D) {
+      warn('grayscale');
+      if (isNative) {
+        throw new Error('This build has no Display plugin. Update Shelf, then try again.');
+      }
+      return null;
+    }
+    if (on === undefined || on === null) {
+      if (!D.grayscaleGet) return null;
+      return D.grayscaleGet();
+    }
+    // Hard door: must have WRITE_SECURE_SETTINGS (adb). requireDoor opens the
+    // hint screen; set still fails closed without the grant.
+    await requireDoor('secureSettings');
+    if (!D.grayscaleSet) {
+      throw new Error('Grayscale set is unavailable in this build.');
+    }
+    const r = await D.grayscaleSet({ on: !!on });
+    Audit.write({
+      kind: 'phone', action: 'grayscale', target: 'display', dir: 'local',
+      note: on ? 'on' : 'off',
+    });
+    return r || { on: !!on, ok: true };
+  }
+
+  /**
+   * Variable screen wash (0–1) for HTML tools. Needs overlay permission.
+   * Taps pass through. This is a gray veil over other apps — Android does not
+   * allow third-party apps to apply true system desaturation at a partial level.
+   * For full OS monochrome, use Phone.grayscale(true) (+ adb grant).
+   *
+   *   await Phone.allow('overlay')
+   *   await Phone.grayscaleLevel(0.5)   // half wash
+   *   await Phone.grayscaleLevel()      // → { level, shown }
+   *   await Phone.grayscaleLevel(0)     // off
+   */
+  async function grayscaleLevel(level) {
+    const O = plugin('Overlay');
+    if (!O || !O.setWash) {
+      warn('grayscaleLevel');
+      if (isNative) {
+        throw new Error('This build cannot set screen wash. Update Shelf, then try again.');
+      }
+      return null;
+    }
+    if (level === undefined || level === null) {
+      if (!O.getWash) return { level: 0, shown: false };
+      return O.getWash();
+    }
+    const n = Number(level);
+    if (Number.isNaN(n)) throw new Error('grayscaleLevel needs a number 0–1.');
+    const clamped = Math.max(0, Math.min(1, n));
+    if (clamped > 0) {
+      await requireDoor('overlay');
+    }
+    const r = await O.setWash({ level: clamped });
+    Audit.write({
+      kind: 'phone', action: 'grayscale-level', target: 'overlay', dir: 'local',
+      note: String(Math.round(clamped * 100) / 100),
+    });
+    return r || { level: clamped, shown: clamped > 0 };
+  }
+
   /* ---------- notifications ---------- */
 
   /** Right now. Phone.notify('Saved', 'Backup written to Downloads') */
   async function notify(title, body = '') {
-    Audit.write({ kind: 'phone', action: 'notify', target: 'notifications', dir: 'local' });
+    // __ShelfAudit survives ToolAPI.lockParent (window.Audit is sealed for tools).
+    (window.__ShelfAudit || Audit).write({
+      kind: 'phone', action: 'notify', target: 'notifications', dir: 'local',
+    });
     const LN = plugin('LocalNotifications');
     if (LN) {
       return LN.schedule({ notifications: [{ id: id(), title, body }] });
@@ -1418,12 +1858,17 @@
   window.Phone = {
     isNative,
     PERM_ORDER,
-    ask, allow, status, openAppSettings,
+    ask, allow, requireDoor, status, openAppSettings,
     notify, remind, cancelReminder, reminders, alarm, openAlarms,
     addEvent, listEvents, listCalendars,
     where, metresBetween, directions, showOnMap,
     photo, capture, camera, scan, ocr, contacts,
     messages, messagesDirty, consumeMessagesDirty, onSms,
+    usage, usageActive,
+    notifyMute, notifyUnmute,
+    overlayShow, overlayHide,
+    launchArm, launchDisarm, launchStatus, launchIntercept,
+    settingsOpen, grayscale, grayscaleLevel,
     saveFile, pickFile, fs, secure, onAppUrl,
     share, shareFile, tap, open, dial, text,
     copy, paste, online, device, keepAwake, allowSleep, speak, listen,

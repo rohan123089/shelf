@@ -87,6 +87,60 @@
       needs: 'another tool listening with Store.on, if you want a reply',
     },
     {
+      id: 'publish',
+      group: 'Data',
+      title: 'Publish durable shared data',
+      plain: 'Write a value other tools may read later via Store.shared. Lives under a shell-owned _shared prefix — never mixes with your own Store.ns pocket. Requires a publish grant from application/shelf-manifest. Payload objects should include v (version).',
+      call: "await Store.publish('weather', 'current', { tempF: 72, v: 1 })",
+      returns: 'the value saved (with v if missing)',
+      needs: 'application/shelf-manifest publish list; My files save',
+    },
+    {
+      id: 'shared',
+      group: 'Data',
+      title: 'Read another tool\'s published data',
+      plain: 'Read a durable value another tool published. Without a consume grant it fails closed. If nothing has been published yet, you get the fallback (empty bus — your tool still runs).',
+      call: "await Store.shared('weather', 'current')",
+      returns: 'the published value, or null / fallback',
+      needs: 'application/shelf-manifest consume list; My files save',
+    },
+    {
+      id: 'bus-publish',
+      group: 'Data',
+      title: 'Publish on the cross-tool bus',
+      plain: 'Push a topic payload. Last value is retained so a tool opened later still sees current state. Tools that opted into bus.wake for a matching topic are headless-woken. Activity logs the door (sizes only). Requires bus.publish in the manifest.',
+      call: "await Bus.publish('garden/moisture', { pct: 40, v: 1 })",
+      returns: 'the payload (with v)',
+      needs: 'application/shelf-manifest bus.publish; My files save',
+    },
+    {
+      id: 'bus-on',
+      group: 'Data',
+      title: 'Listen on the cross-tool bus',
+      plain: 'Subscribe to a topic or pattern like garden/*. Retained last values arrive immediately when you subscribe. Empty bus degrades — no crash, just nothing yet. Requires bus.consume in the manifest.',
+      call: "const off = await Bus.on('garden/*', (topic, payload) => { })",
+      returns: 'unsubscribe function',
+      needs: 'application/shelf-manifest bus.consume; My files save',
+    },
+    {
+      id: 'bus-wake',
+      group: 'Data',
+      title: 'Opt into headless wake on bus publish',
+      plain: 'In application/shelf-manifest, set bus.wake: true (same patterns as bus.consume) or bus.wake: ["session/*"]. When another tool Bus.publishes a match, Shelf loads your My files HTML hidden with __shelfBackgroundMode and __shelfWake. Always call Jobs.backgroundCheckComplete(). Same catch-up rules as background tasks if Shelf is not open.',
+      call: '<script type="application/shelf-manifest">\n{\n  "bus": {\n    "consume": ["session/*"],\n    "wake": true\n  }\n}\n<\/script>\n\nif (window.__shelfBackgroundMode) {\n  try {\n    const w = window.__shelfWake; /* { type, topic, from, at } */\n  } finally {\n    Jobs.backgroundCheckComplete();\n  }\n}',
+      returns: 'one-shot headless wake queued on matching Bus.publish',
+      needs: 'My files save; tool HTML under My files',
+    },
+    {
+      id: 'shelf-manifest',
+      group: 'Data',
+      title: 'Declare cross-tool doors in the HTML',
+      plain: 'Put publish / consume (Store), bus.publish / bus.consume, and optional bus.wake / wake lists in application/shelf-manifest. Saving under My files grants those doors once for that file. Tools with no manifest keep working exactly as before.',
+      call: '<script type="application/shelf-manifest">\n{\n  "publish": ["weather:current"],\n  "consume": ["weather:current"],\n  "bus": { "publish": ["garden/moisture"], "consume": ["garden/*"], "wake": true }\n}\n<\/script>',
+      returns: 'grants recorded on My files save',
+      needs: 'My files add or update',
+    },
+    {
       id: 'shelf-api',
       group: 'Data',
       title: 'One Shelf bridge',
@@ -101,16 +155,16 @@
       id: 'ask',
       group: 'Phone',
       title: 'Set up phone permissions',
-      plain: 'Asks for every permission tools need — notifications, calendar, location, camera, contacts, messages, microphone, barcode scanning. The Set up screen runs this. Safe to run again. Calendar and contacts are phone sync, not Google login.',
+      plain: 'Asks for every permission tools need — notifications, calendar, location, camera, contacts, messages, microphone, barcode scanning. Usage access, Notification access, and Overlay are reported but not opened during batch ask (tools call Phone.allow(\'usage\'|\'notifyPolicy\'|\'overlay\') when needed). The Set up screen runs this. Safe to run again. Calendar and contacts are phone sync, not Google login.',
       call: 'await Phone.ask()',
-      returns: '{ notifications, calendar, location, camera, contacts, messages, microphone, scan } status strings',
+      returns: '{ notifications, calendar, location, camera, contacts, messages, microphone, scan, usage, notifyPolicy, overlay } status strings',
       needs: 'the installed app',
     },
     {
       id: 'status',
       group: 'Phone',
       title: 'Check permission status',
-      plain: 'Reads current allow/deny state without prompting. The Set up checklist uses this.',
+      plain: 'Reads current allow/deny state without prompting. The Set up checklist uses this. Includes usage access, notification access, and overlay (system settings screens).',
       call: 'await Phone.status()',
       returns: 'same shape as Phone.ask()',
       needs: 'the installed app',
@@ -119,10 +173,149 @@
       id: 'openAppSettings',
       group: 'Phone',
       title: 'Open app settings',
-      plain: 'Opens Android App info for Shelf so you can flip a denied permission. Use when Ask will not re-prompt.',
+      plain: 'Opens Android App info for Shelf so you can flip a denied permission. Use when Ask will not re-prompt. For usage / notify policy / overlay, use Phone.allow(\'usage\'|\'notifyPolicy\'|\'overlay\') instead.',
       call: 'await Phone.openAppSettings()',
       returns: '{ ok: true }',
       needs: 'the installed app',
+    },
+    {
+      id: 'usage',
+      group: 'Phone',
+      title: 'App usage / foreground time',
+      plain: 'Reads how long each app was in the foreground in a time window (Android Usage access). You must enable Shelf under system Settings → Usage access — not a normal permission dialog. Activity logs the count, never package lists.',
+      call: "await Phone.allow('usage')\nawait Phone.usage()\nawait Phone.usage({ since: Date.now() - 7*864e5, limit: 20 })\nawait Phone.usageActive()",
+      returns: 'usage → [{ packageName, label, totalTimeForegroundMs, lastTimeUsed }]; usageActive → { packageName, label } or null',
+      needs: 'Usage access enabled for Shelf (Set up → Usage access, or Phone.allow(\'usage\'))',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        const st = await Phone.allow('usage');
+        if (st !== 'granted') return 'Enable Shelf under Usage access, then try again. Status: ' + st;
+        const apps = await Phone.usage({ limit: 5 });
+        const fg = await Phone.usageActive();
+        return `${apps.length} apps · top ${apps[0] ? apps[0].label || apps[0].packageName : '—'} · fg ${fg ? fg.label || fg.packageName : 'unknown'}`;
+      },
+    },
+    {
+      id: 'notifyMute',
+      group: 'Phone',
+      title: 'Mute / block other apps’ notifications',
+      plain: 'While armed, Shelf cancels notifications from other apps (Notification access listener). Pass packages to limit the filter, or omit to mute all others. Activity logs counts only — never titles, bodies, or package names.',
+      call: "await Phone.allow('notifyPolicy')\nawait Phone.notifyMute()\nawait Phone.notifyMute({ packages: ['com.example.app'] })\nawait Phone.notifyUnmute()",
+      returns: '{ enabled, packageCount, listening, … }',
+      needs: 'Notification access enabled for Shelf (Set up → Notification access, or Phone.allow(\'notifyPolicy\'))',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        const st = await Phone.allow('notifyPolicy');
+        if (st !== 'granted') return 'Enable Shelf under Notification access, then try again. Status: ' + st;
+        await Phone.notifyMute();
+        await Phone.notifyUnmute();
+        return 'Mute armed briefly, then cleared. Check Activity for notify-mute / notify-unmute (no contents).';
+      },
+    },
+    {
+      id: 'overlayShow',
+      group: 'Phone',
+      title: 'Draw over other apps',
+      plain: 'Shows a full-screen overlay above other apps (Display over other apps). Activity logs show/hide only — never the overlay text.',
+      call: "await Phone.allow('overlay')\nawait Phone.overlayShow({ title: 'Focus', body: 'Stay on task' })\nawait Phone.overlayHide()",
+      returns: '{ shown: true|false }',
+      needs: 'Display over other apps enabled for Shelf (Set up → Overlay, or Phone.allow(\'overlay\'))',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        const st = await Phone.allow('overlay');
+        if (st !== 'granted') return 'Allow Display over other apps, then try again. Status: ' + st;
+        await Phone.overlayShow({ title: 'Shelf', body: 'Overlay test — tap to dismiss', dismissible: true });
+        return 'Overlay shown. Tap it to dismiss, or call Phone.overlayHide().';
+      },
+    },
+    {
+      id: 'launchIntercept',
+      group: 'Phone',
+      title: 'Launch intercept',
+      plain: 'When armed, Shelf sends you Home if a listed app comes to the front (AccessibilityService). Policy survives with the tool closed. Activity logs package counts only — never names.',
+      call: "await Phone.allow('launch')\nawait Phone.launchArm({ packages: ['com.instagram.android'] })\nawait Phone.launchStatus()\nawait Phone.launchDisarm()\n// alias: await Phone.launchIntercept({ packages: [...] })",
+      returns: '{ armed, serviceEnabled, packageCount, action }',
+      needs: 'Accessibility → enable Shelf launch intercept (Set up → Launch intercept)',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        const st = await Phone.allow('launch');
+        if (st !== 'granted') return 'Enable Shelf under Accessibility, then try again. Status: ' + st;
+        const before = await Phone.launchStatus();
+        await Phone.launchArm({ packages: ['com.android.chrome'] });
+        await Phone.launchDisarm();
+        return 'Armed briefly for Chrome then disarmed. service was ' + (before.serviceEnabled ? 'on' : 'off') + '. Check Activity for launch-arm / launch-disarm (counts only).';
+      },
+    },
+    {
+      id: 'settingsOpen',
+      group: 'Phone',
+      title: 'Open a settings screen',
+      plain: 'Opens a system Settings page (accessibility, display, daltonizer/color correction, writeSettings, app, …). No special grant. Use this when you cannot write Secure settings yourself.',
+      call: "await Phone.settingsOpen('daltonizer')\nawait Phone.settingsOpen('display')\nawait Phone.settingsOpen('accessibility')",
+      returns: '{ ok, which }',
+      needs: 'installed app',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        await Phone.settingsOpen('accessibility');
+        return 'Opened Accessibility settings.';
+      },
+    },
+    {
+      id: 'grayscale',
+      group: 'Phone',
+      title: 'System grayscale (on/off)',
+      plain: 'Turns Android color correction to full monochrome. Writing needs WRITE_SECURE_SETTINGS via adb. For a slider 0–1, use grayscaleLevel instead.',
+      call: "await Phone.grayscale()              // { on, canWrite }\nawait Phone.grayscale(true)         // needs adb grant\nawait Phone.grayscale(false)",
+      returns: '{ on, canWrite? } or { on, ok }',
+      needs: 'WRITE_SECURE_SETTINGS for set; optional for get',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        const cur = await Phone.grayscale();
+        if (!cur) return 'Display plugin missing.';
+        if (!cur.canWrite) {
+          await Phone.settingsOpen('daltonizer');
+          return 'canWrite is false — opened Accessibility. For automatic set: adb shell pm grant com.rohan.shelf android.permission.WRITE_SECURE_SETTINGS — or use Phone.grayscaleLevel(0.5) for a variable wash (no adb).';
+        }
+        await Phone.grayscale(!cur.on);
+        await Phone.grayscale(!!cur.on);
+        return 'Toggled system grayscale and restored. was on=' + cur.on;
+      },
+    },
+    {
+      id: 'grayscaleLevel',
+      group: 'Phone',
+      title: 'Variable screen wash (0–1)',
+      plain: 'Gray veil over other apps at a strength you choose. Taps pass through. Needs Display over other apps. This is not true OS desaturation (Android blocks that for apps) — it washes color. For full system mono use grayscale(true).',
+      call: "await Phone.allow('overlay')\nawait Phone.grayscaleLevel(0.45)\nawait Phone.grayscaleLevel()       // { level, shown }\nawait Phone.grayscaleLevel(0)     // off",
+      returns: '{ level, shown }',
+      needs: 'Display over other apps (Set up → Overlay)',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        const st = await Phone.allow('overlay');
+        if (st !== 'granted') return 'Allow Display over other apps, then try again. Status: ' + st;
+        await Phone.grayscaleLevel(0.4);
+        const cur = await Phone.grayscaleLevel();
+        await Phone.grayscaleLevel(0);
+        return 'Set wash to 0.4 (level now ' + (cur && cur.level) + '), then cleared. Check Activity for grayscale-level.';
+      },
+    },
+    {
+      id: 'requireDoor',
+      group: 'Phone',
+      title: 'Require a hard door grant',
+      plain: 'Opens the system grant screen if needed, then throws unless the door is granted. Use before hard Phone APIs (or call the API — usage/overlay/launch/notifyPolicy/grayscaleLevel already require it).',
+      call: "await Phone.requireDoor('overlay')\nawait Phone.requireDoor('launch')\nawait Phone.requireDoor('notifyPolicy')",
+      returns: "'granted' (or throws)",
+      needs: 'installed app',
+    },
+    {
+      id: 'homeassistant',
+      group: 'APIs',
+      title: 'Home Assistant / smart home',
+      plain: 'Google Home is not a Phone door. Reach lights/Nest via Home Assistant HTTPS: declare application/shelf-need, paste a Long-Lived token under Connect → Advanced, then Net.call. See examples/home-assistant.html.',
+      call: "await Net.call('homeassistant', '/services/homeassistant/turn_on', {\n  method: 'POST', body: { entity_id: 'light.living_room' }\n})",
+      returns: 'HA JSON',
+      needs: 'shelf-need connection + token (examples/home-assistant.html)',
     },
     {
       id: 'notify',
@@ -536,8 +729,8 @@
       id: 'net',
       group: 'APIs',
       title: 'Call an API',
-      plain: 'One door only: name a service, Shelf attaches the key or sign-in token. Never fetch(). Never put a key in the HTML. Built-in names include pubmed, openai, gemini, youtube, instagram, traderjoes, gmail, tasks, outlook, github, and more. List what is registered with Net.services() or gate with Net.has("gemini").',
-      call: "await Net.call('pubmed', '/esearch.fcgi', { params: { db: 'pubmed', term: 'ayahuasca', retmode: 'json' } })\nconst names = Net.services();\nif (Net.has('youtube')) { /* … */ }",
+      plain: 'One door only: name a service, Shelf attaches the key or sign-in token. Never fetch(). Never put a key in the HTML. Built-in names include pubmed, weather, openai, gemini, youtube, instagram, traderjoes, gmail, tasks, outlook, github, and more. List what is registered with Net.services() or gate with Net.has("gemini"). Net sends a default Shelf User-Agent unless the service or call already set one.',
+      call: "await Net.call('pubmed', '/esearch.fcgi', { params: { db: 'pubmed', term: 'ayahuasca', retmode: 'json' } })\nconst pt = await Net.call('weather', '/points/41.7900,-88.0100');\nconst names = Net.services();\nif (Net.has('youtube')) { /* … */ }",
       returns: 'the parsed response',
       needs: 'a known service (built-in or Connections); a key under Connect → Advanced if the service needs one; or Sign in under Connect for gmail/tasks/outlook/github',
       try: async () => {
@@ -917,11 +1110,38 @@
       },
     },
     {
+      id: 'jobs-bg-register',
+      group: 'Jobs',
+      title: 'Register a headless background check',
+      plain: 'When the tool must re-run its own logic (not fixed Jobs.arm steps), register a background task. Shelf wakes the My files HTML hidden with window.__shelfBackgroundMode === true. Interval floor is about 15 minutes. Pass tool as the My files name or id, or omit it when calling from that open tool. Does not change existing Jobs.arm entries.',
+      call: "await Jobs.registerBackgroundTask({\n  id: 'weather-check',\n  intervalMinutes: 360,\n  tool: 'grove.html',\n})",
+      returns: 'the registered task (includes nextRun)',
+      needs: 'tool already saved under My files',
+    },
+    {
+      id: 'jobs-bg-complete',
+      group: 'Jobs',
+      title: 'Finish a headless background check',
+      plain: 'In the tool HTML, branch on __shelfBackgroundMode. Do Net.call / Store work, Phone.notify only when worth saying, then always call Jobs.backgroundCheckComplete() so Shelf tears down the hidden load. If you never call it, Shelf times out and tears down anyway.',
+      call: "if (window.__shelfBackgroundMode) {\n  try {\n    /* check… */\n    await Phone.notify('Heads up', 'Something changed.');\n  } finally {\n    Jobs.backgroundCheckComplete();\n  }\n} else {\n  /* normal UI */\n}",
+      returns: 'nothing',
+      needs: '',
+    },
+    {
+      id: 'jobs-bg-cancel',
+      group: 'Jobs',
+      title: 'Cancel a background task',
+      plain: 'Stops a registerBackgroundTask schedule by id. Separate from Jobs.cancel (which only removes Jobs.arm entries).',
+      call: "await Jobs.cancelBackgroundTask('weather-check')",
+      returns: 'nothing',
+      needs: '',
+    },
+    {
       id: 'jobs-limits',
       group: 'Jobs',
       title: 'Background limits',
-      plain: 'Android will not keep your tool\'s WebView alive. Shelf uses a background runner (~15 minute floor) for notify steps, plus a reminder notification at nextRun. Full steps (store, net, speak, alarm, remind) catch up when Shelf opens. Intervals shorter than about 15 minutes are raised to that floor. Tools never reach outside on their own — net steps still go through Net.call and the audit log.',
-      call: '/* automatic — open Shelf to catch up; bg tick ≈ notify only */',
+      plain: 'Android will not keep your tool\'s WebView alive. Shelf uses a background runner (~15 minute floor) for Jobs.arm notify steps and to mark due background tasks; headless HTML wake + full Jobs.arm steps (store, net, …) catch up when Shelf opens or returns. Cross-tool bus.wake / wake uses the same headless path as one-shot tasks. Intervals shorter than about 15 minutes are raised to that floor. Tools never reach outside on their own — net still goes through Net.call and the audit log. Activity lines for headless wakes use kind jobs, action background — id and ok/fail only.',
+      call: '/* automatic — open Shelf to catch up; bg tick ≈ notify + pendingWake */',
       returns: '',
       needs: '',
     },
@@ -987,6 +1207,10 @@
             .replace(/\bJobs\.cancel\b/g, 'Shelf.jobsCancel')
             .replace(/\bJobs\.list\b/g, 'Shelf.jobsList')
             .replace(/\bJobs\.run\b/g, 'Shelf.jobsRun')
+            .replace(/\bJobs\.registerBackgroundTask\b/g, 'Shelf.jobsRegisterBackgroundTask')
+            .replace(/\bJobs\.cancelBackgroundTask\b/g, 'Shelf.jobsCancelBackgroundTask')
+            .replace(/\bJobs\.backgroundCheckComplete\b/g, 'Shelf.jobsBackgroundCheckComplete')
+            .replace(/\bJobs\.listBackgroundTasks\b/g, 'Shelf.jobsListBackgroundTasks')
             .replace(/\bOutbox\.push\b/g, 'Shelf.outboxPush')
             .replace(/\bOutbox\.attach\b/g, 'Shelf.outboxAttach')
             .replace(/\bOutbox\.flush\b/g, 'Shelf.outboxFlush')
@@ -1027,18 +1251,27 @@
         'RULES (keep it simple)',
         '1. Classic scripts only — no modules, no npm, no CDN, no framework.',
         '2. Every path relative; never start with "/".',
-        '3. Do NOT re-load store/phone/net/jobs/inbox — Shelf injects window.Shelf plus the older Store, Phone, Net, Jobs, Outbox, Hub, and Inbox compatibility globals.',
+        '3. Do NOT re-load store/phone/net/jobs/inbox/bus — Shelf injects window.Shelf plus Store, Phone, Net, Bus, Jobs, Outbox, Hub, Inbox, Incoming, Keys, Accounts, Audit, SERVICES, Connections, guard, and shell.css.',
         '4. One Store namespace: const db = Store.ns(\'<name>\'); call db.report() when useful.',
-        '5. Outside world: ONLY Net.call(service, path, opts). Never fetch / XHR / WebSocket. Guard blocks those on purpose.',
-        '6. Never put an API key or OAuth token in the code.',
-        '7. Prefer window.Shelf for phone/hub calls. Older Phone.* / Outbox.* / Hub.* calls remain supported.',
-        '8. Background: Jobs.arm(...) or <script type="application/shelf-job">. No setInterval / service workers after leave.',
-        '9. Optional: application/shelf-share, application/shelf-source, application/shelf-need, application/shelf-inbox.',
-        '10. Calendar / contacts / SMS = phone permissions. Cloud mail/GitHub = Connect sign-in. AI keys = Connect → Advanced. Inbound wake = Inbox / shelf_fn.',
+        '5. Outside world: ONLY Net.call(service, path, opts). Never fetch / XHR / WebSocket. Guard blocks those on purpose (may hang with no error in a loaded tool — that is design, not Capacitor/CORS).',
+        '6. Never put an API key or OAuth token in the code. Name a service; Net attaches it.',
+        '7. Prefer window.Shelf for phone/hub calls. Older Phone.* / Outbox.* / Hub.* remain supported. Gate phone-only UI on Phone.isNative when useful.',
+        '8. Background — tools cannot keep a WebView alive. Use one of:',
+        '   a) Jobs.arm(...) or <script type="application/shelf-job"> — fixed steps (notify/remind/alarm/speak/store.*/net/…).',
+        '      While Shelf is backgrounded, ~15m+ ticks can fire notify steps; store/net catch up when Shelf opens.',
+        '   b) Jobs.registerBackgroundTask({ id, intervalMinutes, tool? }) — re-run THIS file\'s logic headless.',
+        '      Interval floor ~15 minutes. On wake: window.__shelfBackgroundMode === true; do Net.call / Store / maybe Phone.notify; ALWAYS finally Jobs.backgroundCheckComplete().',
+        '      Headless HTML (weather check → maybe notify) mainly runs when Shelf is open or returns — OS tick marks pendingWake; runner has no WebView/Net.',
+        '   c) Cross-tool wake (opt-in): application/shelf-manifest bus.wake / wake. Another tool Bus.publish / Store.publish → Shelf headless-wakes matching consumers with window.__shelfWake = { type, topic|channel, from, at }. Same complete() contract. Do NOT hardcode other tool names — agree on topics/channels only.',
+        '   Never setInterval / service workers after the user leaves.',
+        '9. Optional blocks: application/shelf-share, shelf-source, shelf-need, shelf-inbox, shelf-manifest, shelf-job.',
+        '10. Calendar / contacts / SMS = phone permissions. Cloud mail/GitHub = Connect sign-in. AI keys = Connect → Advanced. Inbound wake from outside = Inbox / shelf_fn (not a tool WebView).',
+        '11. Hard Phone doors (usage, notifyPolicy, overlay, launch, secureSettings): await Phone.requireDoor(name) or allow() before use — fail closed until granted.',
         '',
         'APIs — THE RECIPE',
-        'A) Built-in service (pubmed, openai, gemini, gmail, tasks, outlook, github, shelf_fn, …):',
+        'A) Built-in service (pubmed, weather, openai, gemini, gmail, tasks, outlook, github, shelf_fn, …):',
         '   await Net.call(\'pubmed\', \'/esearch.fcgi\', { params: { db: \'pubmed\', term: \'x\', retmode: \'json\' } });',
+        '   await Net.call(\'weather\', \'/points/41.7900,-88.0100\');  // NWS; no key; Shelf UA default',
         'B) New https API the phone does not know yet — declare it IN THE HTML (do NOT call Connections.add):',
         '   <script type="application/shelf-need">',
         '   { "id": "myservice", "label": "My API", "base": "https://api.example.com",',
@@ -1046,10 +1279,29 @@
         '     "help": "Where the user gets the key" }',
         '   </script>',
         '   Then: await Net.call(\'myservice\', \'/path\', { … });',
-        '   Saving the file under My files opens that connection. If auth is not "none", tell the user to paste the key under Connect → Advanced.',
+        '   Saving under My files opens that connection. If auth is not "none", tell the user to paste the key under Connect → Advanced.',
         'C) Always catch errors and show err.message. Optionally gate with await Keys.has(\'…\') or await Accounts.has(\'…\'). For Google/Microsoft/GitHub, a tool may call await Accounts.ensure(\'google\') to open sign-in.',
+        'D) Cross-tool data — declare doors, fail closed without grant; empty bus degrades (fallback / no crash):',
+        '   <script type="application/shelf-manifest">',
+        '   {',
+        '     "publish": ["weather:current"],',
+        '     "consume": ["weather:current"],',
+        '     "bus": { "publish": ["session/pomodoro"], "consume": ["session/*"], "wake": true },',
+        '     "wake": ["pomodoro:session"]',
+        '   }',
+        '   </script>',
+        '   Store.publish / Store.shared for durable ns:key; Bus.publish / Bus.on / Bus.get for topics (no colon).',
+        '   bus.wake: true → same patterns as bus.consume; or bus.wake: ["session/*"]. Top-level wake / sharedWake for Store.publish channels.',
+        'E) Conditional background check example (Grove-style weather → maybe notify):',
+        '   await Jobs.registerBackgroundTask({ id: \'weather-check\', intervalMinutes: 360 });',
+        '   if (window.__shelfBackgroundMode) {',
+        '     try {',
+        '       const w = await Net.call(\'weather\', \'/points/…\');',
+        '       /* decide */ await Phone.notify(\'Frost risk\', \'Bring plants in.\');',
+        '     } finally { Jobs.backgroundCheckComplete(); }',
+        '   }',
         '',
-        'DOORS: window.Shelf (preferred) · Net.call · Store.ns · Jobs / shelf-job · Inbox / shelf-inbox.',
+        'DOORS: window.Shelf (preferred) · Net.call · Store.ns · Store.publish/shared · Bus · Jobs / shelf-job / registerBackgroundTask · Inbox / shelf-inbox · Phone.* (requireDoor for hard doors).',
         'Unknown host without shelf-need → STOP and add the block (or tell the user Connect → Connections).',
         '',
         'Build one self-contained HTML tool that does: <what I want>.',
@@ -1078,7 +1330,8 @@
         'NOTIFICATIONS (priority)',
         '   if ((await Shelf.ready()).embedded) await Shelf.notify(title, body);',
         'Scheduled: await Shelf.remind(title, when, opts);',
-        'Background: await Shelf.jobsArm({ id, when, repeat, steps: [{ do: "notify", title, body }] });',
+        'Background fixed notify: await Shelf.jobsArm({ id, when, repeat, steps: [{ do: "notify", title, body }] });',
+        'Live re-eval (HTML My files tools, not this live site): Jobs.registerBackgroundTask — live sites use jobsArm notify steps or open the My files tool.',
         'Add a "Test Shelf notification" control visible only when embedded.',
         'In a normal browser, skip native notify (in-app banner is fine).',
         '',
@@ -1086,6 +1339,7 @@
         '- Shared / multi-user data → keep Firebase (or your cloud). Do not move class sync into Shelf Store.',
         '- Phone-local prefs / reminders → Shelf.store(\'ns\') or Jobs when embedded.',
         '- Store.update() cannot cross the bridge (no functions) — use get/set.',
+        '- Cross-tool Bus / Store.publish / shelf-manifest / bus.wake are HTML-file-tool features (same-origin My files), not live-site bridge doors.',
         '',
         'SHELF API (when embedded)',
         '- Shelf.notify / remind / cancelReminder / reminders / alarm',
@@ -1093,11 +1347,15 @@
         '- Shelf.copy / paste / where / online / device / keepAwake / allowSleep',
         '- Shelf.open / dial / text / contacts / messages / addEvent / listEvents',
         '- Shelf.saveFile / pickFile / directions / showOnMap',
+        '- Shelf.usage / usageActive / notifyMute / notifyUnmute / overlayShow / overlayHide',
+        '- Shelf.launchArm / launchDisarm / launchStatus / launchIntercept / settingsOpen / grayscale',
+        '- Shelf.grayscaleLevel (0–1 overlay wash)',
+        '- Shelf.requireDoor(name) for hard doors before use',
         '- Shelf.store(ns) → get, set, del, keys, all, report, send',
         '- Shelf.net(service, path, opts) — same as Net.call; needs Connections/services on the phone',
         '- Shelf.accountsHas / accountsEnsure / accountsConnect / accountsDisconnect / accountsProfile',
         '- Shelf.authCredential(\'google\') — for Firebase Google sign-in inside Shelf (popups/redirects fail in the iframe)',
-        '- Shelf.jobsArm / jobsCancel / jobsList / jobsRun',
+        '- Shelf.jobsArm / jobsCancel / jobsList / jobsRun / jobsRegisterBackgroundTask / jobsCancelBackgroundTask / jobsBackgroundCheckComplete',
         '- Shelf.inboxSubscribe / inboxUnsubscribe / inboxList / inboxRecent',
         '- Shelf.call(\'Phone.scan\', []) for any bridged op if a helper is missing',
         '',
@@ -1141,9 +1399,10 @@
         'If fetch hangs forever or says Blocked — that is Guard working, not a Capacitor/CORS/Android bug.',
         'Do NOT edit capacitor.config.json, AndroidManifest, CSP, or network_security_config.',
         'Fix the HTML: replace external fetch with Net.call(service, path, opts).',
-        'Globals Store, Phone, Net, Keys, Accounts, Jobs are already injected — do not re-load them.',
+        'Globals Store, Bus, Phone, Net, Keys, Accounts, Jobs, Inbox are already injected — do not re-load them.',
         'Never put keys/tokens in code.',
         'Unknown host → add <script type="application/shelf-need"> in the HTML (or user adds Connect → Connections). Do not call Connections.add from the tool.',
+        'Background / cross-tool: Jobs.arm or registerBackgroundTask + __shelfBackgroundMode; opt-in bus.wake in shelf-manifest — not setInterval.',
         '',
         'Rewrite my tool to follow this. Change nothing outside the HTML file.',
         capabilityAppendix(false),

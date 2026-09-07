@@ -1,6 +1,7 @@
 package com.rohan.shelf.incoming;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
@@ -17,12 +18,17 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Receives ACTION_VIEW (open an HTML file), ACTION_SEND / SEND_MULTIPLE
  * (share into Shelf), and ACTION_PROCESS_TEXT (select text → Shelf) from
  * other Android apps. JS reads the payload once via consume() or the
  * "incoming" listener, then routes it to a tool or the share picker.
+ *
+ * Intents must land on MainActivity (see plugin AndroidManifest) so
+ * singleTask + configChanges keep an open tool alive across share / rotate.
  */
 @CapacitorPlugin(name = "Incoming")
 public class IncomingPlugin extends Plugin {
@@ -31,6 +37,8 @@ public class IncomingPlugin extends Plugin {
     private static final String EXTRA_HOME_PATH = "shelf_home_path";
 
     private static final int MAX_BYTES = 2 * 1024 * 1024;
+
+    private static final Pattern URL_IN_TEXT = Pattern.compile("(?i)https?://[^\\s<>\"']+");
 
     private JSObject pending = null;
 
@@ -102,6 +110,8 @@ public class IncomingPlugin extends Plugin {
         out.put("mime", "text/plain");
         out.put("text", text);
         out.put("source", "selection");
+        String url = firstUrl(text);
+        if (url != null) out.put("url", url);
         return out;
     }
 
@@ -123,31 +133,64 @@ public class IncomingPlugin extends Plugin {
     }
 
     private JSObject parseSend(Intent intent) {
-        String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+        String text = extraText(intent);
         String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
         Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
 
+        // IG / YT / some OEMs put the link or URI only in ClipData.
+        ClipData clip = intent.getClipData();
+        if (clip != null) {
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                ClipData.Item item = clip.getItemAt(i);
+                if (item == null) continue;
+                if (text == null || text.trim().isEmpty()) {
+                    CharSequence cs = item.getText();
+                    if (cs != null && cs.length() > 0) {
+                        text = cs.toString();
+                    } else {
+                        try {
+                            CharSequence coerced = item.coerceToText(getContext());
+                            if (coerced != null && coerced.length() > 0) {
+                                String s = coerced.toString().trim();
+                                if (!s.isEmpty() && !s.equals(String.valueOf(item.getUri()))) {
+                                    text = s;
+                                }
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+                if (stream == null && item.getUri() != null) {
+                    stream = item.getUri();
+                }
+            }
+        }
+
+        String url = firstUrl(text);
+        String type = intent.getType();
+
+        // Image (+ optional caption) shares: prefer the URL in EXTRA_TEXT /
+        // ClipData over reading the bitmap as fake "text".
+        if (stream != null && isImageMime(type, stream) && url != null) {
+            return shareFromText(text, subject, url);
+        }
+
         if (stream != null) {
-            return shareFromStream(stream, intent.getType(), subject, text, "share");
+            return shareFromStream(stream, type, subject, text, "share");
         }
 
         if (text == null || text.trim().isEmpty()) return null;
+        return shareFromText(text, subject, url);
+    }
 
+    private JSObject shareFromText(String text, String subject, String url) {
         JSObject out = new JSObject();
         out.put("kind", "share");
         out.put("mime", "text/plain");
         out.put("text", text);
         out.put("source", "share");
         if (subject != null && !subject.isEmpty()) out.put("title", subject);
-        String trimmed = text.trim();
-        if (trimmed.matches("(?i)https?://\\S+") && !trimmed.contains(" ") && !trimmed.contains("\n")) {
-            out.put("url", trimmed);
-        } else {
-            java.util.regex.Matcher m = java.util.regex.Pattern
-                .compile("(?i)https?://[^\\s<>\"']+")
-                .matcher(trimmed);
-            if (m.find()) out.put("url", m.group());
-        }
+        if (url != null) out.put("url", url);
         return out;
     }
 
@@ -155,6 +198,12 @@ public class IncomingPlugin extends Plugin {
         ArrayList<Uri> streams = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
         if (streams == null || streams.isEmpty()) {
             return parseSend(intent);
+        }
+
+        String text = extraText(intent);
+        String url = firstUrl(text);
+        if (url != null && allImageStreams(streams, intent.getType())) {
+            return shareFromText(text, intent.getStringExtra(Intent.EXTRA_SUBJECT), url);
         }
 
         StringBuilder joined = new StringBuilder();
@@ -199,15 +248,28 @@ public class IncomingPlugin extends Plugin {
         out.put("source", "share");
         String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
         if (subject != null && !subject.isEmpty()) out.put("title", subject);
+        if (url != null) out.put("url", url);
         return out;
     }
 
     private JSObject shareFromStream(Uri stream, String hintMime, String subject, String text, String source) {
         ReadResult rr = readUri(stream, hintMime);
-        if (rr == null) return null;
+        if (rr == null) {
+            // Stream unreadable — still salvage a URL / caption if present.
+            String url = firstUrl(text);
+            if (url != null || (text != null && !text.trim().isEmpty())) {
+                return shareFromText(text != null ? text : url, subject, url);
+            }
+            return null;
+        }
 
         String mime = rr.mime != null ? rr.mime : (hintMime != null ? hintMime : "*/*");
         String name = rr.name != null ? rr.name : "shared";
+        String url = firstUrl(text);
+
+        if (isImageMime(mime, null) && url != null) {
+            return shareFromText(text, subject, url);
+        }
 
         if (isHtml(mime, name, rr.text)) {
             JSObject out = new JSObject();
@@ -233,9 +295,63 @@ public class IncomingPlugin extends Plugin {
         out.put("mime", mime);
         out.put("source", source);
         if (rr.text != null) out.put("text", rr.text);
+        else if (text != null && !text.isEmpty()) out.put("text", text);
         if (subject != null && !subject.isEmpty()) out.put("title", subject);
-        if (text != null && !text.isEmpty()) out.put("url", text);
+        if (url != null) out.put("url", url);
         return out;
+    }
+
+    private static String extraText(Intent intent) {
+        String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+        if (text != null) return text;
+        CharSequence cs = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        return cs != null ? cs.toString() : null;
+    }
+
+    private static String firstUrl(String text) {
+        if (text == null) return null;
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return null;
+        if (trimmed.matches("(?i)https?://\\S+") && !trimmed.contains(" ") && !trimmed.contains("\n")) {
+            return trimmed;
+        }
+        Matcher m = URL_IN_TEXT.matcher(trimmed);
+        return m.find() ? m.group() : null;
+    }
+
+    private boolean isImageMime(String mime, Uri uri) {
+        if (mime != null) {
+            String m = mime.toLowerCase();
+            if (m.startsWith("image/")) return true;
+        }
+        if (uri != null) {
+            try {
+                String resolved = getContext().getContentResolver().getType(uri);
+                if (resolved != null && resolved.toLowerCase().startsWith("image/")) return true;
+            } catch (Exception ignored) {
+            }
+            String name = queryName(uri);
+            if (name != null) {
+                String n = name.toLowerCase();
+                if (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png")
+                    || n.endsWith(".gif") || n.endsWith(".webp") || n.endsWith(".heic")
+                    || n.endsWith(".heif") || n.endsWith(".bmp")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean allImageStreams(ArrayList<Uri> streams, String hintMime) {
+        if (isImageMime(hintMime, null)) return true;
+        boolean any = false;
+        for (Uri u : streams) {
+            if (u == null) continue;
+            any = true;
+            if (!isImageMime(null, u)) return false;
+        }
+        return any;
     }
 
     private boolean isHtml(String mime, String name, String text) {

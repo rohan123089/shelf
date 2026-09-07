@@ -24,6 +24,11 @@
   const CAP = 500;                        // oldest lines fall off the end
   const KEY = '_audit:entries';
 
+  // Capture before ToolAPI.lockParent replaces window.Store (no __ns on the seal).
+  const shellNs = (window.Store && (Store.__ns || Store.ns))
+    ? (Store.__ns || Store.ns).bind(Store)
+    : null;
+
   const page = () =>
     window.__app ||
     ((location.pathname || location.href || 'index.html').split('/').pop() || 'index.html').replace(/\.html$/, '');
@@ -38,6 +43,12 @@
 
   function host(url) {
     try { return new URL(url).host; } catch (_) { return String(url).slice(0, 60); }
+  }
+
+  function auditDb() {
+    if (shellNs) return shellNs('_audit');
+    const S = window.Store;
+    return S && (S.__ns || S.ns)('_audit');
   }
 
   const Audit = {
@@ -68,7 +79,7 @@
 
       queue = queue.then(async () => {
         try {
-          const db = window.Store && (Store.__ns || Store.ns)('_audit');
+          const db = auditDb();
           if (!db) return;
           const all = await db.get('entries', []);
           all.unshift(line);
@@ -94,12 +105,12 @@
     },
 
     async entries() {
-      const db = window.Store && (Store.__ns || Store.ns)('_audit');
+      const db = auditDb();
       return db ? db.get('entries', []) : [];
     },
 
     async clear() {
-      const db = window.Store && (Store.__ns || Store.ns)('_audit');
+      const db = auditDb();
       if (db) await db.set('entries', []);
     },
 

@@ -102,6 +102,23 @@ window.SERVICES = {
   },
 
   /*
+     National Weather Service — free, no key. Needs a User-Agent (Net sends a
+     Shelf default on every request). Typical flow: /points/{lat},{lon} then
+     follow properties.forecast / forecastHourly.
+  */
+  weather: {
+    label: 'NWS Weather',
+    base: 'https://api.weather.gov',
+    auth: { in: 'none' },
+    headers: { Accept: 'application/geo+json' },
+    test: {
+      path: '/points/41.7900,-88.0100',
+      method: 'GET',
+    },
+    help: 'No key. Round lat/lon to four decimals. Net.call("weather", "/points/…") then follow the forecast URL path on the same service.',
+  },
+
+  /*
      Instagram oEmbed via Meta Graph. Needs a user access token (Connect → Advanced).
      Tools often probe /oembed — Net rewrites that to /instagram_oembed.
   */

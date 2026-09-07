@@ -59,6 +59,9 @@
     try {
       const saved = await db().get('list', {});
       for (const [id, conn] of Object.entries(saved)) {
+        // Built-ins win. Leave a conflicting Store entry alone (no wipe) so
+        // remove() can clean it up later without deleting the built-in.
+        if (window.SERVICES[id] && !window.SERVICES[id].userAdded) continue;
         window.SERVICES[id] = { ...conn, userAdded: true };
       }
     } catch (_) { /* an empty registry is a fine registry */ }
@@ -104,7 +107,11 @@
 
       delete saved[id];
       await db().set('list', saved);
-      delete window.SERVICES[id];
+
+      // Only drop a user overlay — never wipe a built-in that won at load.
+      if (window.SERVICES[id] && window.SERVICES[id].userAdded) {
+        delete window.SERVICES[id];
+      }
 
       if (window.__ShelfKeyVault) await __ShelfKeyVault.clear(id);
       else if (window.Keys) await Keys.clear(id);   // the key goes with it

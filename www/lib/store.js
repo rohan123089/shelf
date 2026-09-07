@@ -146,6 +146,201 @@
     return makeNs(name);
   }
 
+  /* ---------- cross-tool shared (shell-owned _shared:… only) ---------- */
+  // Additive. Never remaps tool namespaces or existing shell keys.
+  // Raw IndexedDB keys look like `_shared:weather:current`.
+  const SHARED_NS = '_shared';
+  const GRANTS_KEY = '__grants';
+
+  function sharedDb() { return makeNs(SHARED_NS); }
+
+  function callerApp() {
+    return (typeof window !== 'undefined' && window.__app) ? String(window.__app) : '';
+  }
+
+  function channelId(ns, key) {
+    return String(ns) + ':' + String(key);
+  }
+
+  function checkNsKey(ns, key) {
+    if (!ns || typeof ns !== 'string' || /:/.test(ns) || ns.charAt(0) === '_') {
+      throw new Error('Shared namespace must be a tool name (no colon, no leading underscore).');
+    }
+    if (!key || typeof key !== 'string' || /:/.test(key)) {
+      throw new Error('Shared key must be a name with no colon.');
+    }
+  }
+
+  function withVersion(value) {
+    if (value != null && typeof value === 'object' && !Array.isArray(value)) {
+      if (value.v == null) return Object.assign({}, value, { v: 1 });
+      return value;
+    }
+    return value;
+  }
+
+  async function readGrants() {
+    return (await sharedDb().get(GRANTS_KEY, {})) || {};
+  }
+
+  async function writeGrants(all) {
+    await sharedDb().set(GRANTS_KEY, all);
+  }
+
+  /**
+   * Grant publish/consume for one tool (from application/shelf-manifest).
+   * Idempotent — replaces that tool's grants, leaves others alone.
+   */
+  async function grantManifest(toolId, manifest) {
+    const id = String(toolId || '').trim();
+    if (!id) throw new Error('grantManifest needs a tool id (e.g. file:demo.html).');
+    const m = manifest && typeof manifest === 'object' ? manifest : {};
+    const publish = Array.isArray(m.publish) ? m.publish.map(String) : [];
+    const consume = Array.isArray(m.consume) ? m.consume.map(String) : [];
+    const bus = m.bus && typeof m.bus === 'object' ? m.bus : {};
+    const busPublish = Array.isArray(bus.publish) ? bus.publish.map(String) : [];
+    const busConsume = Array.isArray(bus.consume) ? bus.consume.map(String) : [];
+    let busWake = [];
+    if (bus.wake === true) busWake = busConsume.slice();
+    else if (Array.isArray(bus.wake)) busWake = bus.wake.map(String);
+    let sharedWake = [];
+    if (m.wake === true || m.sharedWake === true) sharedWake = consume.slice();
+    else if (Array.isArray(m.wake)) sharedWake = m.wake.map(String);
+    else if (Array.isArray(m.sharedWake)) sharedWake = m.sharedWake.map(String);
+    const all = await readGrants();
+    all[id] = {
+      publish,
+      consume,
+      busPublish,
+      busConsume,
+      busWake,
+      sharedWake,
+      at: Date.now(),
+    };
+    await writeGrants(all);
+    return all[id];
+  }
+
+  /**
+   * Tools that opted into wakeOn for this bus topic or shared channel.
+   * Returns [{ toolId, toolName }] — excludes the publishing app.
+   */
+  async function findWakeTargets({ busTopic, sharedChannel, fromApp } = {}) {
+    const all = await readGrants();
+    const out = [];
+    const from = fromApp != null ? String(fromApp) : (callerApp() || '');
+    for (const [toolId, g] of Object.entries(all || {})) {
+      if (!g || toolId === from) continue;
+      let hit = false;
+      if (busTopic && Array.isArray(g.busWake)) {
+        hit = g.busWake.some(p => patternMatches(p, busTopic));
+      }
+      if (!hit && sharedChannel && Array.isArray(g.sharedWake)) {
+        hit = g.sharedWake.some(p => patternMatches(p, sharedChannel) || p === sharedChannel);
+      }
+      if (!hit) continue;
+      const name = String(toolId).replace(/^file:/, '');
+      out.push({ toolId, toolName: name });
+    }
+    return out;
+  }
+
+  function listHas(list, needle) {
+    return Array.isArray(list) && list.indexOf(needle) >= 0;
+  }
+
+  function patternMatches(pattern, topic) {
+    const p = String(pattern || '');
+    const t = String(topic || '');
+    if (p === '*' || p === t) return true;
+    if (p.endsWith('/*')) return t === p.slice(0, -2) || t.startsWith(p.slice(0, -1));
+    return false;
+  }
+
+  async function assertGrant(kind, channel) {
+    const app = callerApp();
+    if (!app) {
+      throw new Error(
+        'Store.' + (kind === 'publish' ? 'publish' : 'shared') +
+        ' needs a loaded tool (window.__app). Declare application/shelf-manifest.'
+      );
+    }
+    const all = await readGrants();
+    const g = all[app];
+    if (!g || !listHas(g[kind], channel)) {
+      throw new Error(
+        'No ' + kind + ' grant for ' + channel + '. ' +
+        'Add it to application/shelf-manifest and save under My files.'
+      );
+    }
+  }
+
+  /** True when a consume grant authorizes listening with this pattern. */
+  function grantCoversListen(grant, listenPattern) {
+    const g = String(grant || '');
+    const listen = String(listenPattern || '');
+    if (g === '*' || g === listen) return true;
+    if (g.endsWith('/*')) {
+      const prefix = g.slice(0, -1); // 'garden/'
+      if (listen.indexOf('*') < 0) return listen.startsWith(prefix);
+      if (listen.endsWith('/*')) {
+        const gRoot = g.slice(0, -2);
+        const lRoot = listen.slice(0, -2);
+        return lRoot === gRoot || lRoot.indexOf(gRoot + '/') === 0;
+      }
+    }
+    return false;
+  }
+
+  async function assertBusGrant(kind, topicOrPattern) {
+    const app = callerApp();
+    if (!app) {
+      throw new Error(
+        'Bus needs a loaded tool (window.__app). Declare application/shelf-manifest.'
+      );
+    }
+    const all = await readGrants();
+    const g = all[app];
+    const list = g && (kind === 'publish' ? g.busPublish : g.busConsume);
+    if (!Array.isArray(list) || !list.length) {
+      throw new Error(
+        'No bus ' + kind + ' grant for ' + topicOrPattern + '. ' +
+        'Add bus.publish / bus.consume to application/shelf-manifest and save under My files.'
+      );
+    }
+    if (kind === 'publish') {
+      if (!listHas(list, topicOrPattern)) {
+        throw new Error(
+          'No bus publish grant for ' + topicOrPattern + '. ' +
+          'Add it under bus.publish in application/shelf-manifest.'
+        );
+      }
+      return;
+    }
+    if (!list.some(p => grantCoversListen(p, topicOrPattern))) {
+      throw new Error(
+        'No bus consume grant for ' + topicOrPattern + '. ' +
+        'Add it under bus.consume in application/shelf-manifest.'
+      );
+    }
+  }
+
+  function auditShared(action, target, size, ok, note) {
+    if (!window.Audit || !Audit.write) return;
+    try {
+      Audit.write({
+        kind: 'shared',
+        action,
+        target: String(target || ''),
+        dir: 'local',
+        out: action === 'publish' ? (size || 0) : 0,
+        in: action === 'read' ? (size || 0) : 0,
+        ok: ok !== false,
+        note: note || '',
+      });
+    } catch (_) {}
+  }
+
   /* ---------- shell-level ---------- */
   const Store = {
     ns,
@@ -156,6 +351,63 @@
     /** ToolAPI turns this on while a loaded tool iframe is open. */
     setToolFence(on) { toolFence = !!on; },
     toolFence() { return toolFence; },
+
+    /**
+     * Publish a durable value other tools may read via Store.shared.
+     * Lives under shell prefix `_shared:ns:key` — never touches tool namespaces.
+     * Requires a publish grant from application/shelf-manifest.
+     */
+    async publish(nsName, key, value) {
+      checkNsKey(nsName, key);
+      const ch = channelId(nsName, key);
+      await assertGrant('publish', ch);
+      const payload = withVersion(value);
+      await sharedDb().set(ch, payload);
+      const size = window.Audit && Audit.bytes ? Audit.bytes(payload) : 0;
+      auditShared('publish', ch, size, true);
+      announce({ type: 'shared', ns: nsName, key });
+      if (window.Jobs && Jobs.wakeConsumers) {
+        try {
+          await Jobs.wakeConsumers({
+            type: 'shared',
+            channel: ch,
+            from: callerApp(),
+          });
+        } catch (_) {}
+      }
+      return payload;
+    },
+
+    /**
+     * Read a value another tool published. Fail-closed without a consume grant.
+     * Empty bus degrades: returns fallback (default null) when nothing published.
+     */
+    async shared(nsName, key, fallback = null) {
+      checkNsKey(nsName, key);
+      const ch = channelId(nsName, key);
+      await assertGrant('consume', ch);
+      // Do not pass undefined as get's fallback — default params would turn it into null.
+      const missing = {};
+      const v = await sharedDb().get(ch, missing);
+      if (v === missing) {
+        auditShared('read', ch, 0, true, 'empty');
+        return fallback;
+      }
+      const size = window.Audit && Audit.bytes ? Audit.bytes(v) : 0;
+      auditShared('read', ch, size, true);
+      return v;
+    },
+
+    /** Shell / Incoming: record grants from a shelf-manifest block. */
+    grantManifest,
+    /** Shell / tests: read current grants map. */
+    async grants() { return readGrants(); },
+    findWakeTargets,
+    /** Used by Bus — same grant table, busPublish / busConsume lists. */
+    __assertBusGrant: assertBusGrant,
+    __busPatternMatches: patternMatches,
+    __sharedDb: sharedDb,
+    __callerApp: callerApp,
 
     /** Listen to everything. cb({type, ns, key|payload}) */
     on(cb) {

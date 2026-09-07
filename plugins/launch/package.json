@@ -1,0 +1,14 @@
+{
+  "name": "@shelf/launch",
+  "version": "1.0.0",
+  "description": "AccessibilityService door — intercept app launches while a policy is armed",
+  "files": ["android"],
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=7.0.0"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "@shelf/notify-policy",
+  "version": "1.0.0",
+  "description": "Mute/block other apps' notifications via NotificationListenerService",
+  "files": ["android"],
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=7.0.0"
+  }
+}

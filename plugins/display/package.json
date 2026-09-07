@@ -1,0 +1,14 @@
+{
+  "name": "@shelf/display",
+  "version": "1.0.0",
+  "description": "Open system settings screens; optional Secure Settings grayscale (ADB grant)",
+  "files": ["android"],
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=7.0.0"
+  }
+}

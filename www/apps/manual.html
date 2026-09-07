@@ -81,6 +81,7 @@
 
 <script src="../lib/guard.js"></script>
 <script src="../lib/store.js"></script>
+<script src="../lib/bus.js"></script>
 <script src="../lib/audit.js"></script>
 <script src="../lib/services.js"></script>
 <script src="../lib/connections.js"></script>
@@ -170,6 +171,7 @@ document.querySelectorAll('.mode').forEach(btn => {
 
 const HEADER = `<script src="../lib/guard.js"><\/script>
 <script src="../lib/store.js"><\/script>
+<script src="../lib/bus.js"><\/script>
 <script src="../lib/audit.js"><\/script>
 <script src="../lib/services.js"><\/script>
 <script src="../lib/connections.js"><\/script>
@@ -205,15 +207,19 @@ function buildBrief() {
   lines.push('5. Never fetch()/XMLHttpRequest/WebSocket an outside host — use Net.call(). Guard blocks it; in a loaded tool it may HANG with no error, not throw. This is by design, NOT a Capacitor/CORS/Android bug — never edit native config to "fix" it.');
   lines.push('6. Never touch a key or OAuth token. Name a service; Net attaches it. Cloud mail/GitHub use Connect sign-in (google, microsoft, github).');
   lines.push('7. Phone.* degrades in a browser. Gate phone-only UI on Phone.isNative.');
-  lines.push('8. Background work: declare Jobs.arm or <script type="application/shelf-job"> — do not keep a WebView alive.');
+  lines.push('8. Background — cannot keep a WebView alive:');
+  lines.push('   a) Jobs.arm / <script type="application/shelf-job"> — fixed steps; ~15m+ tick can fire notify while backgrounded; store/net catch up on open.');
+  lines.push('   b) Jobs.registerBackgroundTask + __shelfBackgroundMode + backgroundCheckComplete — re-run this HTML (Net.call / maybe notify). Interval floor ~15m; headless mainly when Shelf open/returns.');
+  lines.push('   c) Opt-in cross-tool: shelf-manifest bus.wake / wake → __shelfWake on Bus.publish / Store.publish. Topics only — never hardcode other tool names.');
   lines.push('9. Do not add OAuth for calendar/contacts/SMS — those are phone permissions. OAuth is only for cloud-only APIs via Accounts.');
+  lines.push('10. Hard Phone doors (usage, notifyPolicy, overlay, launch, secureSettings): Phone.requireDoor(name) or allow() before use.');
   lines.push('');
   lines.push('BARRIERS (HTML FILE TOOLS — Shelf enforces these at runtime)');
   lines.push('- guard.js replaces fetch / XMLHttpRequest / WebSocket / EventSource / sendBeacon. Any call to a host that is not a known service is refused.');
   lines.push('- A refused call in a loaded tool can HANG forever with no error, or throw "Blocked". Either way it is Shelf working as designed.');
   lines.push('- It is NOT a Capacitor plugin, CORS, AndroidManifest, or network_security_config problem. The fix is always Net.call.');
   lines.push('- Keys and OAuth tokens are never visible to a tool.');
-  lines.push('- A tool cannot run JS after the user leaves. Declare Jobs instead.');
+  lines.push('- A tool cannot run JS after the user leaves. Declare Jobs / registerBackgroundTask / bus.wake instead.');
   lines.push('');
   lines.push('LIVE WEBSITES (different barriers)');
   lines.push('- No injected Phone/Store — only window.Shelf from shelf-bridge.js when opened in Shelf.');
@@ -221,15 +227,16 @@ function buildBrief() {
   lines.push('- Always gate: const info = await Shelf.ready(); if (info.embedded) …');
   lines.push('- Shared data stays in Firebase; Shelf.store is phone-local only.');
   lines.push('- Notifications: await Shelf.notify(title, body) when embedded.');
+  lines.push('- bus.wake / shelf-manifest / registerBackgroundTask headless HTML are My files HTML-tool features, not live-site bridge doors.');
   lines.push('');
   lines.push('DOORS');
-  lines.push('- HTML tools — internet: Net.call; phone: Phone.*; data: Store.ns; jobs: Jobs.arm / shelf-job.');
+  lines.push('- HTML tools — internet: Net.call; phone: Phone.* (requireDoor for hard doors); data: Store.ns + Store.publish/shared + Bus; jobs: Jobs.arm / shelf-job / registerBackgroundTask; cross-wake: bus.wake.');
   lines.push('- Live sites — phone/data/net/jobs: Shelf.* after shelf-bridge.js; cloud: your Firebase/backend.');
-  lines.push('- Need a host that is not a known service (for Net.call / Shelf.net): STOP. User adds Connections.');
+  lines.push('- Need a host that is not a known service (for Net.call / Shelf.net): STOP. User adds Connections or shelf-need in HTML.');
   lines.push('');
   lines.push('LOADED HTML TOOLS = BUILT-IN TOOLS');
   lines.push('An HTML file loaded through My files gets the same globals');
-  lines.push('(Store, Phone, Net, Keys, Accounts, Jobs, Incoming, Audit, SERVICES, Connections), the same guard.js,');
+  lines.push('(Store, Bus, Phone, Net, Keys, Accounts, Jobs, Incoming, Audit, SERVICES, Connections), the same guard.js,');
   lines.push('and the same Activity log. There is no separate API for loaded tools.');
   lines.push('Hosted single-file pull: Incoming.pullHttp or My files → Add from link.');
   lines.push('Live multi-page/Firebase app: Incoming.addHostedSite or My files → Open live site + shelf-bridge.js.');
@@ -242,10 +249,10 @@ function buildBrief() {
   lines.push(HEADER);
   lines.push('');
   lines.push('When the file is loaded through My files, the runner injects the shim, guard,');
-  lines.push('and shell.css — do not re-load store.js / phone.js / net.js / jobs.js inside that file.');
+  lines.push('and shell.css — do not re-load store.js / phone.js / net.js / jobs.js / bus.js inside that file.');
   lines.push('');
   lines.push('AUTOMATIC / BACKGROUND WORK (HTML tools)');
-  lines.push('Preferred — schedule in the HTML (Shelf arms it when My files saves):');
+  lines.push('Preferred fixed schedule — in the HTML (Shelf arms it when My files saves):');
   lines.push('<script type="application/shelf-job">');
   lines.push('{ "id": "morning", "when": "08:00", "repeat": "day",');
   lines.push('  "steps": [');
@@ -257,7 +264,22 @@ function buildBrief() {
   lines.push('Or from code: await Jobs.arm({ ... });  On live sites: await Shelf.jobsArm({ ... });');
   lines.push('when: "HH:MM" | ISO/Date | { everyMinutes: N }  (N floored ~15 on Android)');
   lines.push('repeat: day | week | hour | month | year | omit for one-shot');
-  lines.push('steps.do: notify | remind | alarm | speak | store.set | store.update | net');
+  lines.push('steps.do: notify | remind | alarm | speak | store.set | store.update | net | messages.collect | outbox.push | outbox.flush');
+  lines.push('');
+  lines.push('Live re-eval (Grove weather → maybe notify):');
+  lines.push('await Jobs.registerBackgroundTask({ id: "weather-check", intervalMinutes: 360 });');
+  lines.push('if (window.__shelfBackgroundMode) {');
+  lines.push('  try { /* Net.call weather; maybe Phone.notify */ }');
+  lines.push('  finally { Jobs.backgroundCheckComplete(); }');
+  lines.push('}');
+  lines.push('OS background tick marks pendingWake; headless HTML + Net mainly run when Shelf opens/returns.');
+  lines.push('');
+  lines.push('Cross-tool headless wake (opt-in manifest):');
+  lines.push('<script type="application/shelf-manifest">');
+  lines.push('{ "bus": { "consume": ["session/*"], "wake": true } }');
+  lines.push('<\/script>');
+  lines.push('Publisher: await Bus.publish("session/pomodoro", { on: true, v: 1 });');
+  lines.push('Consumer sees __shelfWake = { type, topic, from, at } in headless mode.');
   lines.push('');
   lines.push('CAPABILITIES');
 

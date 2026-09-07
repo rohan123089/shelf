@@ -8,11 +8,15 @@ const { ROOT, baseWindow, loadLibs } = require('./helpers/load');
 
 /** Public Phone methods tools / shell may call. */
 const PHONE_ACTIONS = [
-  'ask', 'allow', 'status', 'openAppSettings',
+  'ask', 'allow', 'requireDoor', 'status', 'openAppSettings',
   'notify', 'remind', 'cancelReminder', 'reminders', 'alarm', 'openAlarms',
   'addEvent', 'listEvents',
   'where', 'metresBetween', 'directions', 'showOnMap',
   'photo', 'capture', 'scan', 'contacts', 'messages', 'messagesDirty', 'consumeMessagesDirty', 'onSms',
+  'usage', 'usageActive',
+  'notifyMute', 'notifyUnmute', 'overlayShow', 'overlayHide',
+  'launchArm', 'launchDisarm', 'launchStatus', 'launchIntercept',
+  'settingsOpen', 'grayscale', 'grayscaleLevel',
   'saveFile', 'pickFile', 'onAppUrl',
   'share', 'shareFile', 'tap', 'open', 'dial', 'text',
   'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep', 'speak', 'listen',
@@ -106,11 +110,13 @@ describe('actions audit', () => {
       'shelf-api', 'notify', 'remind', 'cancelReminder', 'reminders', 'alarm', 'openAlarms',
       'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep',
       'pickFile', 'speak', 'listen', 'updateShell', 'shareFile', 'showOnMap', 'open', 'metresBetween',
-      'messages', 'contacts', 'ocr', 'fs', 'secure', 'onAppUrl',
-      'status', 'openAppSettings', 'gmail', 'tasks',
+      'messages', 'contacts', 'ocr', 'fs', 'secure', 'onAppUrl', 'usage',
+      'requireDoor', 'notifyMute', 'overlayShow', 'launchIntercept', 'settingsOpen', 'grayscale', 'grayscaleLevel',
+      'status', 'openAppSettings', 'gmail', 'tasks', 'homeassistant',
       'account-has', 'account-ensure', 'account-connect',
       'net', 'net-services', 'addHostedSite', 'shelf-bridge', 'authCredential', 'shelf-need', 'api-recipe',
       'shelf-share', 'incomingShare', 'share-take', 'bring-in', 'bring-in-map',
+      'publish', 'shared', 'bus-publish', 'bus-on', 'bus-wake', 'shelf-manifest',
       'jobs-arm', 'jobs-when', 'jobs-html', 'jobs-steps', 'jobs-list', 'jobs-run', 'jobs-cancel', 'jobs-limits',
       'outbox-push', 'outbox-attach', 'outbox-flush',
       'hub-digest', 'hub-snapshot', 'hub-refresh',
@@ -132,12 +138,19 @@ describe('actions audit', () => {
     assert.ok(html.includes('Net.call'));
     assert.ok(html.includes('application/shelf-need'));
     assert.ok(html.includes('APIs — THE RECIPE'));
+    assert.ok(html.includes('registerBackgroundTask'));
+    assert.ok(html.includes('__shelfBackgroundMode'));
+    assert.ok(html.includes('bus.wake'));
+    assert.ok(html.includes('__shelfWake'));
+    assert.ok(html.includes('requireDoor'));
     assert.ok(html.includes('Phone.notify') || html.includes('notify'));
     assert.ok(live.includes('LIVE HOSTED WEBPAGE'));
     assert.ok(live.includes('shelf-bridge.js'));
     assert.ok(live.includes('Shelf.notify'));
     assert.ok(live.includes('Open live site'));
     assert.ok(live.includes('authCredential'));
+    assert.ok(live.includes('requireDoor'));
+    assert.ok(live.includes('bus.wake'));
     assert.ok(!live.includes('no CDN') || live.includes('Do NOT follow the HTML-file rules'));
   });
 
@@ -155,6 +168,7 @@ describe('actions audit', () => {
     for (const rel of ['www/index.html', 'www/apps/run.html', 'www/apps/loader.html', 'www/apps/manual.html']) {
       const html = fs.readFileSync(path.join(ROOT, rel), 'utf8');
       assert.ok(html.includes('jobs.js'), rel + ' should load jobs.js');
+      assert.ok(html.includes('bus.js'), rel + ' should load bus.js');
       assert.ok(html.includes('outbox.js'), rel + ' should load outbox.js');
       assert.ok(html.includes('hub.js'), rel + ' should load hub.js');
       assert.ok(html.includes('accounts.js'), rel + ' should load accounts.js');

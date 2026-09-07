@@ -47,9 +47,26 @@
     'Phone.pickFile': 'pickFile',
     'Phone.directions': 'directions',
     'Phone.showOnMap': 'showOnMap',
+    'Phone.usage': 'usage',
+    'Phone.usageActive': 'usageActive',
+    'Phone.notifyMute': 'notifyMute',
+    'Phone.notifyUnmute': 'notifyUnmute',
+    'Phone.overlayShow': 'overlayShow',
+    'Phone.overlayHide': 'overlayHide',
+    'Phone.launchArm': 'launchArm',
+    'Phone.launchDisarm': 'launchDisarm',
+    'Phone.launchStatus': 'launchStatus',
+    'Phone.launchIntercept': 'launchIntercept',
+    'Phone.settingsOpen': 'settingsOpen',
+    'Phone.grayscale': 'grayscale',
+    'Phone.grayscaleLevel': 'grayscaleLevel',
+    'Phone.allow': 'allow',
+    'Phone.requireDoor': 'requireDoor',
+    'Phone.status': 'status',
   };
 
   const STORE_METHODS = new Set(['get', 'set', 'del', 'update', 'keys', 'all', 'report', 'send']);
+  const BUS_OPS = new Set(['Bus.publish', 'Bus.on', 'Bus.get']);
   const ACCOUNT_OPS = new Set([
     'Accounts.has',
     'Accounts.connect',
@@ -58,7 +75,11 @@
     'Accounts.profile',
     'Accounts.authCredential',
   ]);
-  const JOB_OPS = new Set(['Jobs.arm', 'Jobs.cancel', 'Jobs.list', 'Jobs.run']);
+  const JOB_OPS = new Set([
+    'Jobs.arm', 'Jobs.cancel', 'Jobs.list', 'Jobs.run',
+    'Jobs.registerBackgroundTask', 'Jobs.cancelBackgroundTask',
+    'Jobs.backgroundCheckComplete', 'Jobs.listBackgroundTasks',
+  ]);
   const INBOX_OPS = new Set([
     'Inbox.subscribe', 'Inbox.unsubscribe', 'Inbox.list', 'Inbox.recent', 'Inbox.status',
   ]);
@@ -138,8 +159,14 @@
 
     if (op.indexOf('Store.') === 0 || op.indexOf('store.') === 0) {
       if (!window.Store) throw new Error('Store is not available.');
-      // Store.ns.get | Store.get with ns in args[0]
       const parts = op.replace(/^store\./i, 'Store.').split('.');
+      if (parts[1] === 'publish') {
+        return await Store.publish(args[0], args[1], args[2]);
+      }
+      if (parts[1] === 'shared') {
+        return await Store.shared(args[0], args[1], args[2]);
+      }
+      // Store.ns.get | Store.get with ns in args[0]
       if (parts[1] === 'ns' && parts[2] && STORE_METHODS.has(parts[2])) {
         const ns = args[0];
         if (!ns || typeof ns !== 'string') throw new Error('Store.ns needs a namespace string.');
@@ -154,7 +181,19 @@
         }
         return await db[method].apply(db, args.slice(1));
       }
-      throw new Error('Use Store.ns.get / Store.ns.set / … with the namespace as the first argument.');
+      throw new Error('Use Store.ns.get / Store.ns.set / Store.publish / Store.shared / …');
+    }
+
+    if (BUS_OPS.has(op) || op.indexOf('Bus.') === 0) {
+      if (!window.Bus) throw new Error('Bus is not available.');
+      const name = op.split('.')[1];
+      if (name === 'on') {
+        throw new Error('Bus.on cannot cross the bridge (no functions). Use Bus.get for last value.');
+      }
+      if (name !== 'publish' && name !== 'get') {
+        throw new Error('Bridge refused Bus.' + name);
+      }
+      return await Bus[name].apply(Bus, args);
     }
 
     if (ACCOUNT_OPS.has(op)) {

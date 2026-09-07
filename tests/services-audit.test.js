@@ -37,6 +37,7 @@ describe('SERVICES audit', () => {
       'traderjoes',
       'trials',
       'unpaywall',
+      'weather',
       'youtube',
     ].sort());
   });

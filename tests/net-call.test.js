@@ -41,10 +41,117 @@ describe('Net.call wiring (mocked HTTP)', () => {
     assert.ok(ids.includes('youtube'));
     assert.ok(ids.includes('traderjoes'));
     assert.ok(ids.includes('instagram'));
+    assert.ok(ids.includes('weather'));
     assert.equal(ids.includes('google_oauth'), false);
     assert.equal(win.Net.has('gemini'), true);
+    assert.equal(win.Net.has('weather'), true);
     assert.equal(win.Net.has('google_oauth'), false);
     assert.equal(win.Net.has('nope'), false);
+  });
+
+  it('sends a default Shelf User-Agent when none is set', async () => {
+    const { win, calls, waitConnections } = loadNetHarness();
+    await waitConnections();
+    await win.Net.call('crossref', '/works', { method: 'GET', params: { rows: 1 } });
+    assert.equal(calls[0].headers['User-Agent'], 'Shelf (local HTML tool shell)');
+  });
+
+  it('keeps a service User-Agent (github) and does not replace it', async () => {
+    const { win, calls, waitConnections } = loadNetHarness();
+    await waitConnections();
+    win.Accounts.has = async () => false;
+    await win.Keys.set('github', 'ghp_test_token');
+    await win.Net.call('github', '/rate_limit', { method: 'GET' });
+    assert.equal(calls[0].headers['User-Agent'], 'Shelf');
+  });
+
+  it('keeps an opts User-Agent over the default', async () => {
+    const { win, calls, waitConnections } = loadNetHarness();
+    await waitConnections();
+    await win.Net.call('weather', '/points/41.7900,-88.0100', {
+      method: 'GET',
+      headers: { 'User-Agent': 'GroveTest/1.0' },
+    });
+    assert.equal(calls[0].headers['User-Agent'], 'GroveTest/1.0');
+    assert.equal(calls[0].headers.Accept, 'application/geo+json');
+  });
+
+  it('weather calls NWS with Accept + default Shelf UA', async () => {
+    const { win, calls, waitConnections } = loadNetHarness();
+    await waitConnections();
+    await win.Net.call('weather', '/points/41.7900,-88.0100', { method: 'GET' });
+    assert.equal(calls[0].url, 'https://api.weather.gov/points/41.7900,-88.0100');
+    assert.equal(calls[0].headers.Accept, 'application/geo+json');
+    assert.equal(calls[0].headers['User-Agent'], 'Shelf (local HTML tool shell)');
+  });
+
+  it('does not let a saved Connections id overwrite a built-in (weather)', async () => {
+    const { baseWindow, loadLibs } = require('./helpers/load');
+    const win = baseWindow();
+    win.location = {
+      href: 'https://shelf.local/apps/keys.html',
+      origin: 'https://shelf.local',
+      pathname: '/apps/keys.html',
+      protocol: 'https:',
+      hostname: 'shelf.local',
+    };
+    win.navigator = { sendBeacon: () => true };
+    win.XMLHttpRequest = function () {};
+    win.XMLHttpRequest.prototype.open = function () {};
+    win.XMLHttpRequest.prototype.send = function () {};
+    win.WebSocket = function () {};
+    win.WebSocket.prototype = {};
+    win.EventSource = function () {};
+    win.EventSource.prototype = {};
+    win.performance = { now: () => Date.now() };
+    win.Proxy = Proxy;
+    win.Capacitor = { isNativePlatform: () => false, Plugins: {} };
+    win.fetch = async () => ({ ok: true, text: async () => '{}', json: async () => ({}) });
+
+    await win.Store.ns('_connections').set('list', {
+      weather: {
+        label: 'My old weather',
+        base: 'https://example.com/old-weather',
+        auth: { in: 'none' },
+        added: 1,
+      },
+    });
+
+    loadLibs(win, [
+      'www/lib/guard.js',
+      'www/lib/audit.js',
+      'www/lib/services.js',
+      'www/lib/connections.js',
+      'www/lib/keys.js',
+      'www/lib/accounts.js',
+      'www/lib/net.js',
+    ]);
+    await win.Connections.ready;
+
+    assert.equal(win.SERVICES.weather.base, 'https://api.weather.gov');
+    assert.equal(win.SERVICES.weather.userAdded, undefined);
+    // Store entry kept (no wipe) — user can remove the stale Connections row.
+    const saved = await win.Connections.list();
+    assert.equal(saved.some(c => c.id === 'weather'), true);
+
+    await win.Connections.remove('weather');
+    assert.equal(win.SERVICES.weather.base, 'https://api.weather.gov');
+    const after = await win.Connections.list();
+    assert.equal(after.some(c => c.id === 'weather'), false);
+  });
+
+  it('rejects Connections.add for a built-in id', async () => {
+    const { win, waitConnections } = loadNetHarness();
+    await waitConnections();
+    await assert.rejects(
+      () => win.Connections.add({
+        id: 'weather',
+        label: 'Dup',
+        base: 'https://example.com',
+        auth: { in: 'none' },
+      }),
+      /already built in/
+    );
   });
 
   it('rewrites Instagram /oembed to /instagram_oembed', async () => {

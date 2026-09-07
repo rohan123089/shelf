@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Deep focus</title>
+<!--
+  Example TOOL — hard phone doors with explicit grants.
+  Load via My files. Each action calls Phone.allow / requireDoor first.
+  Rebuild Shelf after Agent D plugins so overlay / launch / notifyPolicy exist.
+-->
+<script type="application/shelf-manifest">
+{
+  "bus": {
+    "consume": ["session/*"],
+    "wake": true
+  },
+  "publish": [{ "ns": "focus", "key": "session", "v": 1 }]
+}
+</script>
+</head>
+<body>
+<header class="mast"><h1>Deep focus</h1></header>
+<p class="note">
+  Hard doors need a direct grant. <code>bus.wake: true</code> means Shelf headless-wakes
+  this file when another tool publishes <code>session/*</code> (e.g. Pomodoro) — no hardcode
+  of that tool’s name. In background mode check <code>__shelfWake</code>.
+</p>
+<div class="strip" style="border:0; padding:0; margin-top:12px; gap:8px; display:flex; flex-wrap:wrap">
+  <button class="btn" id="wash">Wash 0.45</button>
+  <button class="btn" id="washOff">Wash off</button>
+  <button class="btn" id="mute">Mute notifications</button>
+  <button class="btn" id="unmute">Unmute</button>
+  <button class="btn" id="arm">Arm Instagram block</button>
+  <button class="btn" id="disarm">Disarm launch</button>
+  <button class="btn" id="pub">Publish session</button>
+</div>
+<p class="note" id="note"></p>
+<script>
+const db = Store.ns('focus');
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+async function door(name) {
+  if (Phone.requireDoor) return Phone.requireDoor(name);
+  const st = await Phone.allow(name);
+  if (st !== 'granted') throw new Error(name + ' is ' + st + '. Grant it in Set up, then retry.');
+  return st;
+}
+
+async function runFocusProtocol(why) {
+  await door('overlay');
+  await Phone.grayscaleLevel(0.4);
+  await door('notifyPolicy');
+  await Phone.notifyMute();
+  say('Focus protocol on (' + (why || 'manual') + ').');
+}
+
+/* Headless wake from another tool’s Bus.publish — Shelf mediates. */
+if (window.__shelfBackgroundMode) {
+  (async () => {
+    try {
+      const w = window.__shelfWake;
+      if (w && w.type === 'bus' && w.topic) {
+        const payload = await Bus.get(w.topic, null);
+        if (payload && payload.on) await runFocusProtocol('wake:' + w.topic);
+      }
+    } catch (e) {
+      say(e.message || String(e));
+    } finally {
+      if (Jobs.backgroundCheckComplete) Jobs.backgroundCheckComplete();
+    }
+  })();
+}
+
+document.getElementById('wash').onclick = async () => {
+  try {
+    await door('overlay');
+    await Phone.grayscaleLevel(0.45);
+    say('Wash at 0.45. Taps pass through.');
+  } catch (e) { say(e.message || String(e)); }
+};
+
+document.getElementById('washOff').onclick = async () => {
+  try {
+    await Phone.grayscaleLevel(0);
+    say('Wash cleared.');
+  } catch (e) { say(e.message || String(e)); }
+};
+
+document.getElementById('mute').onclick = async () => {
+  try {
+    await door('notifyPolicy');
+    await Phone.notifyMute();
+    say('Notifications muted (other apps).');
+  } catch (e) { say(e.message || String(e)); }
+};
+
+document.getElementById('unmute').onclick = async () => {
+  try {
+    await Phone.notifyUnmute();
+    say('Unmuted.');
+  } catch (e) { say(e.message || String(e)); }
+};
+
+document.getElementById('arm').onclick = async () => {
+  try {
+    await door('launch');
+    await Phone.launchArm({ packages: ['com.instagram.android'] });
+    say('Launch intercept armed for Instagram.');
+  } catch (e) { say(e.message || String(e)); }
+};
+
+document.getElementById('disarm').onclick = async () => {
+  try {
+    await Phone.launchDisarm();
+    say('Launch intercept disarmed.');
+  } catch (e) { say(e.message || String(e)); }
+};
+
+document.getElementById('pub').onclick = async () => {
+  try {
+    const payload = { v: 1, on: true, at: Date.now() };
+    await Store.publish('focus', 'session', payload);
+    if (window.Bus) await Bus.publish('focus.session', payload);
+    await db.set('last', payload);
+    say('Published focus session (needs shelf-manifest grant on save).');
+  } catch (e) { say(e.message || String(e)); }
+};
+</script>
+</body>
+</html>

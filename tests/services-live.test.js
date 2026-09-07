@@ -102,6 +102,7 @@ const FREE = [
   { id: 'openfda', check: (r) => r && (r.results || r.meta) },
   { id: 'npi', check: (r) => r && (r.results || r.result_count != null) },
   { id: 'github', check: (r) => r && (r.resources || r.rate) },
+  { id: 'weather', check: (r) => r && r.properties && r.properties.forecast },
 ];
 
 describe('Live API smoke (public / free)', () => {

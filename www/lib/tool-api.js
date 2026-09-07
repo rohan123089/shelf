@@ -14,7 +14,7 @@
     return function () {
       throw new Error(
         what + ' is not available to tools. ' +
-        'Use Net.call, Phone.*, Store.ns("yourtool"), Jobs, Outbox, Hub, or Inbox.'
+        'Use Net.call, Phone.*, Store.ns("yourtool"), Store.publish/shared, Bus, Jobs, Outbox, Hub, or Inbox.'
       );
     };
   }
@@ -43,6 +43,18 @@
         return Store.ns(name);
       },
       on: Store.on ? Store.on.bind(Store) : undefined,
+      publish: Store.publish ? (...a) => Store.publish(...a) : undefined,
+      shared: Store.shared ? (...a) => Store.shared(...a) : undefined,
+      // grantManifest / grants / __* stay on the shell
+    };
+  }
+
+  function busForTool(Bus) {
+    if (!Bus) return undefined;
+    return {
+      publish: (...a) => Bus.publish(...a),
+      on: (...a) => Bus.on(...a),
+      get: (...a) => Bus.get(...a),
     };
   }
 
@@ -53,7 +65,18 @@
       cancel: (...a) => Jobs.cancel(...a),
       list: (...a) => Jobs.list(...a),
       run: (...a) => Jobs.run(...a),
-      // fromHtml is shell/loader — keep off tools
+      registerBackgroundTask: Jobs.registerBackgroundTask
+        ? (...a) => Jobs.registerBackgroundTask(...a) : undefined,
+      cancelBackgroundTask: Jobs.cancelBackgroundTask
+        ? (...a) => Jobs.cancelBackgroundTask(...a) : undefined,
+      backgroundCheckComplete: Jobs.backgroundCheckComplete
+        ? (...a) => Jobs.backgroundCheckComplete(...a) : undefined,
+      listBackgroundTasks: Jobs.listBackgroundTasks
+        ? (...a) => Jobs.listBackgroundTasks(...a) : undefined,
+      // wakeConsumers is shell-only (triggered by Bus/Store.publish) — not on tool seal.
+      listBackgroundTasks: Jobs.listBackgroundTasks
+        ? (...a) => Jobs.listBackgroundTasks(...a) : undefined,
+      // fromHtml / runDue / runDueBackgroundTasks are shell — keep off tools
     };
   }
 
@@ -115,6 +138,8 @@
     return {
       parseShelfShare: Incoming.parseShelfShare,
       parseShelfSource: Incoming.parseShelfSource,
+      parseShelfNeed: Incoming.parseShelfNeed,
+      parseShelfManifest: Incoming.parseShelfManifest,
       parseGithubUrl: Incoming.parseGithubUrl,
       parseHttpUrl: Incoming.parseHttpUrl,
       pullGithub: (...a) => Incoming.pullGithub(...a),
@@ -364,9 +389,11 @@
     const Hub = hubForTool(from.Hub);
     const Shelf = shelfForTool({ Phone, Incoming, Outbox, Hub });
     const Share = shareForTool(Incoming);
+    const Bus = busForTool(from.Bus);
 
     return {
       Store: storeForTool(from.Store),
+      Bus,
       Net,
       Keys,
       Accounts,
@@ -392,13 +419,19 @@
   }
 
   /** Build the iframe shim that assigns sealed APIs (and never parent.*). */
-  function shimScript(safeAppName) {
+  function shimScript(safeAppName, opts) {
+    opts = opts || {};
     const nameLit = JSON.stringify(String(safeAppName || 'tool'));
+    const bgLit = opts.background ? 'true' : 'false';
+    const wakeLit = JSON.stringify(opts.wake && typeof opts.wake === 'object' ? opts.wake : null);
     return (
       '<script>(function(){' +
       'var api = parent.ToolAPI.seal(parent);' +
       'window.__app = "file:" + ' + nameLit + ';' +
+      'window.__shelfBackgroundMode = ' + bgLit + ';' +
+      'window.__shelfWake = ' + wakeLit + ';' +
       'window.Store = api.Store;' +
+      'window.Bus = api.Bus;' +
       'window.Phone = api.Phone;' +
       'window.Net = api.Net;' +
       'window.Keys = api.Keys;' +
@@ -433,6 +466,7 @@
     const api = seal(window);
     locked = {
       Store: window.Store,
+      Bus: window.Bus,
       Phone: window.Phone,
       Net: window.Net,
       Keys: window.Keys,
@@ -452,6 +486,7 @@
     };
     if (window.Store && Store.setToolFence) Store.setToolFence(true);
     window.Store = api.Store;
+    window.Bus = api.Bus;
     window.Phone = api.Phone;
     window.Net = api.Net;
     window.Keys = api.Keys;
@@ -473,6 +508,7 @@
   function unlockParent() {
     if (!locked) return;
     window.Store = locked.Store;
+    window.Bus = locked.Bus;
     window.Phone = locked.Phone;
     window.Net = locked.Net;
     window.Keys = locked.Keys;

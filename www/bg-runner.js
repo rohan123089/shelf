@@ -2,8 +2,11 @@
  * Shelf background runner — runs outside the WebView.
  * Configured in capacitor.config.json. Min interval ~15 minutes on Android.
  *
- * Event `tick`: run due jobs' notify steps (and advance schedule).
- * Event `syncJobs`: main app pushes the job list into CapacitorKV.
+ * Event `tick`: run due jobs' notify steps (and advance schedule);
+ *   mark due background tasks pendingWake for headless catch-up on open.
+ * Event `syncJobs` / `pullJobs`: main app ↔ CapacitorKV for Jobs.arm list.
+ * Event `syncBgTasks` / `pullBgTasks`: same for registerBackgroundTask list
+ *   (separate KV key — does not touch armed jobs).
  */
 addEventListener('syncJobs', (resolve, reject, args) => {
   try {
@@ -22,6 +25,27 @@ addEventListener('pullJobs', (resolve, reject) => {
     let jobs = [];
     try { jobs = JSON.parse(raw); } catch (_) { jobs = []; }
     resolve({ jobs });
+  } catch (e) {
+    reject(e);
+  }
+});
+
+addEventListener('syncBgTasks', (resolve, reject, args) => {
+  try {
+    const bgTasks = (args && args.bgTasks) || [];
+    CapacitorKV.set('bgTasks', JSON.stringify(bgTasks));
+    resolve();
+  } catch (e) {
+    reject(e);
+  }
+});
+
+addEventListener('pullBgTasks', (resolve, reject) => {
+  try {
+    const raw = CapacitorKV.get('bgTasks') || '[]';
+    let bgTasks = [];
+    try { bgTasks = JSON.parse(raw); } catch (_) { bgTasks = []; }
+    resolve({ bgTasks });
   } catch (e) {
     reject(e);
   }
@@ -72,6 +96,23 @@ addEventListener('tick', (resolve, reject, args) => {
 
     jobs = jobs.filter(j => j.nextRun != null || j.repeat || j.everyMinutes);
     if (changed) CapacitorKV.set('jobs', JSON.stringify(jobs));
+
+    // Background tasks: mark due for headless HTML wake on next app open.
+    // Do not load tool HTML here — runner has no WebView / Store / Net.
+    let bgRaw = CapacitorKV.get('bgTasks') || '[]';
+    let bgTasks = [];
+    try { bgTasks = JSON.parse(bgRaw); } catch (_) { bgTasks = []; }
+    let bgChanged = false;
+    for (const t of bgTasks) {
+      if (!t || !t.nextRun || t.nextRun > now) continue;
+      t.pendingWake = true;
+      t.lastTick = now;
+      const mins = Math.max(15, Number(t.intervalMinutes) || 15);
+      t.nextRun = now + mins * 60 * 1000;
+      bgChanged = true;
+    }
+    if (bgChanged) CapacitorKV.set('bgTasks', JSON.stringify(bgTasks));
+
     CapacitorKV.set('jobsLastTick', String(now));
     resolve();
   } catch (e) {

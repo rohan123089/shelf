@@ -277,7 +277,62 @@ describe('ToolAPI seal', () => {
     const shim = win.ToolAPI.shimScript('demo.html');
     assert.ok(shim.includes('ToolAPI.seal'));
     assert.ok(shim.includes('window.Shelf = api.Shelf'));
+    assert.ok(shim.includes('window.Bus = api.Bus'));
     assert.ok(!shim.includes('parent.Keys'));
     assert.ok(!shim.includes('parent.Net'));
+  });
+
+  it('seal exposes Jobs background task APIs', () => {
+    const win = baseWindow();
+    loadShell(win);
+    win.Jobs = {
+      arm() {}, cancel() {}, list() {}, run() {},
+      registerBackgroundTask() {},
+      cancelBackgroundTask() {},
+      backgroundCheckComplete() {},
+      listBackgroundTasks() {},
+      fromHtml() {},
+      runDue() {},
+    };
+    const api = win.ToolAPI.seal(win);
+    assert.equal(typeof api.Jobs.registerBackgroundTask, 'function');
+    assert.equal(typeof api.Jobs.cancelBackgroundTask, 'function');
+    assert.equal(typeof api.Jobs.backgroundCheckComplete, 'function');
+    assert.equal(typeof api.Jobs.listBackgroundTasks, 'function');
+    assert.equal(typeof api.Jobs.fromHtml, 'undefined');
+    assert.equal(typeof api.Jobs.runDue, 'undefined');
+  });
+
+  it('shimScript sets __shelfBackgroundMode only when requested', () => {
+    const win = baseWindow();
+    loadShell(win);
+    const normal = win.ToolAPI.shimScript('demo.html');
+    assert.ok(normal.includes('__shelfBackgroundMode = false'));
+    assert.ok(normal.includes('__shelfWake = null'));
+    const bg = win.ToolAPI.shimScript('demo.html', { background: true });
+    assert.ok(bg.includes('__shelfBackgroundMode = true'));
+    const wake = win.ToolAPI.shimScript('demo.html', {
+      background: true,
+      wake: { type: 'bus', topic: 'session/pomodoro' },
+    });
+    assert.ok(wake.includes('__shelfWake = '));
+    assert.ok(wake.includes('session/pomodoro'));
+  });
+
+  it('seal exposes Store.publish/shared and Bus, not grantManifest', () => {
+    const win = baseWindow();
+    loadShell(win);
+    win.Bus = { publish() {}, on() {}, get() {} };
+    win.Store.publish = async () => {};
+    win.Store.shared = async () => {};
+    win.Store.grantManifest = async () => {};
+    win.Jobs = { wakeConsumers: async () => {} };
+    const api = win.ToolAPI.seal(win);
+    assert.equal(typeof api.Store.publish, 'function');
+    assert.equal(typeof api.Store.shared, 'function');
+    assert.equal(typeof api.Store.grantManifest, 'undefined');
+    assert.equal(typeof api.Jobs.wakeConsumers, 'undefined');
+    assert.equal(typeof api.Bus.publish, 'function');
+    assert.equal(typeof api.Bus.on, 'function');
   });
 });

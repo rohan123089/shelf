@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pomodoro (bus demo)</title>
+<!--
+  Publishes session/pomodoro on the Shelf bus. Does NOT name Focus.
+  Focus opts into wake via bus.wake in its own manifest.
+-->
+<script type="application/shelf-manifest">
+{
+  "bus": { "publish": ["session/pomodoro"] },
+  "publish": ["pomodoro:session"]
+}
+</script>
+</head>
+<body>
+<header class="mast"><h1>Pomodoro</h1></header>
+<p class="note">
+  Start publishes <code>session/pomodoro</code>. Any tool with
+  <code>bus.wake</code> matching that topic is headless-woken by Shelf.
+</p>
+<div class="strip" style="border:0; padding:0; gap:8px; display:flex; flex-wrap:wrap">
+  <button class="btn" id="start">Start session</button>
+  <button class="btn" id="stop">Stop session</button>
+</div>
+<p class="note" id="note"></p>
+<script>
+const db = Store.ns('pomodoro');
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+document.getElementById('start').onclick = async () => {
+  try {
+    const payload = { v: 1, on: true, at: Date.now(), mins: 25 };
+    await Bus.publish('session/pomodoro', payload);
+    await Store.publish('pomodoro', 'session', payload);
+    await db.set('session', payload);
+    say('Published session/pomodoro. Focus wakes if it opted in (bus.wake).');
+  } catch (e) { say(e.message || String(e)); }
+};
+
+document.getElementById('stop').onclick = async () => {
+  try {
+    const payload = { v: 1, on: false, at: Date.now() };
+    await Bus.publish('session/pomodoro', payload);
+    await Store.publish('pomodoro', 'session', payload);
+    say('Published session stop.');
+  } catch (e) { say(e.message || String(e)); }
+};
+</script>
+</body>
+</html>

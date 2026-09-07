@@ -1,0 +1,14 @@
+{
+  "name": "@shelf/overlay",
+  "version": "1.0.0",
+  "description": "Draw over other apps (SYSTEM_ALERT_WINDOW) show/hide overlay",
+  "files": ["android"],
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=7.0.0"
+  }
+}

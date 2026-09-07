@@ -256,6 +256,22 @@
     pickFile: phone('pickFile'),
     directions: phone('directions'),
     showOnMap: phone('showOnMap'),
+    usage: phone('usage'),
+    usageActive: phone('usageActive'),
+    notifyMute: phone('notifyMute'),
+    notifyUnmute: phone('notifyUnmute'),
+    overlayShow: phone('overlayShow'),
+    overlayHide: phone('overlayHide'),
+    launchArm: phone('launchArm'),
+    launchDisarm: phone('launchDisarm'),
+    launchStatus: phone('launchStatus'),
+    launchIntercept: phone('launchIntercept'),
+    settingsOpen: phone('settingsOpen'),
+    grayscale: phone('grayscale'),
+    grayscaleLevel: phone('grayscaleLevel'),
+    allow: phone('allow'),
+    requireDoor: phone('requireDoor'),
+    status: phone('status'),
 
     fsRead: function (path, opts) {
       return call('Phone.fs.read', [path, opts]);
@@ -344,6 +360,18 @@
     },
     jobsRun: function (id) {
       return call('Jobs.run', [id]);
+    },
+    jobsRegisterBackgroundTask: function (spec) {
+      return call('Jobs.registerBackgroundTask', [spec]);
+    },
+    jobsCancelBackgroundTask: function (id) {
+      return call('Jobs.cancelBackgroundTask', [id]);
+    },
+    jobsBackgroundCheckComplete: function () {
+      return call('Jobs.backgroundCheckComplete', []);
+    },
+    jobsListBackgroundTasks: function () {
+      return call('Jobs.listBackgroundTasks', []);
     },
 
     inboxSubscribe: function (channel) {

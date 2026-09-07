@@ -26,12 +26,29 @@
      { "id": "morning-ping", "when": "08:00", "repeat": "day",
        "steps": [{ "do": "notify", "title": "Morning", "body": "Check in" }] }
      </script>
+
+   Headless re-eval (tool HTML, not a step DSL):
+
+     await Jobs.registerBackgroundTask({
+       id: 'weather-check', intervalMinutes: 360, tool: 'grove.html',
+     });
+     // On wake: window.__shelfBackgroundMode === true
+     // Phone.notify when worth saying; then Jobs.backgroundCheckComplete()
    ============================================================ */
 (function () {
   'use strict';
 
-  const db = () => (Store.__ns || Store.ns)('_jobs');
+  // Capture before ToolAPI.lockParent replaces window.Store (sealed Store has no __ns).
+  const shellNs = (window.Store && (Store.__ns || Store.ns))
+    ? (Store.__ns || Store.ns).bind(Store)
+    : (name) => Store.ns(name);
+  const db = () => shellNs('_jobs');
+  const appsDb = () => shellNs('_apps');
   const KEY = 'list';
+  /** Additive key under `_jobs` — does not touch armed Jobs.arm `list`. */
+  const BG_KEY = 'bgTasks';
+  const BG_MIN_MINUTES = 15;
+  const BG_TIMEOUT_MS = 45000;
 
   const STEPS = new Set([
     'notify', 'remind', 'alarm', 'speak',
@@ -356,7 +373,359 @@
         results.push({ id: j.id, ok: false, error: err.message });
       }
     }
+    try {
+      const bg = await runDueBackgroundTasks();
+      for (const r of bg) results.push(r);
+    } catch (_) { /* headless wake is best-effort */ }
     return results;
+  }
+
+  /* ---------- Background tasks (headless tool HTML) ---------- */
+
+  async function allBg() {
+    return await db().get(BG_KEY, []);
+  }
+
+  async function saveBg(list) {
+    await db().set(BG_KEY, list);
+    await mirrorBg(list);
+  }
+
+  async function mirrorBg(list) {
+    try {
+      const BR = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.BackgroundRunner;
+      if (BR && BR.dispatchEvent) {
+        await BR.dispatchEvent({
+          label: 'com.rohan.shelf.jobs',
+          event: 'syncBgTasks',
+          details: { bgTasks: list },
+        });
+      }
+    } catch (_) { /* runner optional */ }
+  }
+
+  /** Merge pendingWake / advanced nextRun from the background runner. */
+  async function mergeBgFromRunner() {
+    try {
+      const BR = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.BackgroundRunner;
+      if (!BR || !BR.dispatchEvent) return;
+      const out = await BR.dispatchEvent({
+        label: 'com.rohan.shelf.jobs',
+        event: 'pullBgTasks',
+        details: {},
+      });
+      const bg = (out && out.bgTasks) || (out && out.result && out.result.bgTasks) || [];
+      if (!Array.isArray(bg) || !bg.length) return;
+      const list = await allBg();
+      let changed = false;
+      for (const b of bg) {
+        if (!b || !b.id) continue;
+        const t = list.find(x => x.id === b.id);
+        if (!t) continue;
+        if (b.pendingWake) {
+          t.pendingWake = true;
+          if (b.lastTick) t.lastTick = b.lastTick;
+          if (b.nextRun != null) t.nextRun = b.nextRun;
+          changed = true;
+        }
+      }
+      if (changed) await saveBg(list);
+    } catch (_) { /* runner optional */ }
+  }
+
+  function toolHintFromApp() {
+    const a = window.__app;
+    if (typeof a === 'string' && a.indexOf('file:') === 0) return a.slice(5);
+    return null;
+  }
+
+  async function resolveToolApp(tool) {
+    let hint = tool != null && String(tool).trim() ? String(tool).trim() : toolHintFromApp();
+    if (!hint) {
+      throw new Error(
+        'Jobs.registerBackgroundTask needs a tool (My files name or id), ' +
+        'or call it from an open loaded tool.'
+      );
+    }
+    // Grants / wake targets use file:name; My files rows use id or name.
+    const bare = hint.indexOf('file:') === 0 ? hint.slice(5) : hint;
+    const files = await appsDb().get('files', []);
+    const app = (files || []).find(f =>
+      f && (f.id === hint || f.name === hint || f.id === bare || f.name === bare ||
+        ('file:' + (f.name || '')) === hint || ('file:' + (f.id || '')) === hint)
+    );
+    if (!app) {
+      throw new Error('No My files tool matching "' + hint + '". Add the HTML under My files first.');
+    }
+    if (app.type === 'hosted') {
+      throw new Error('Background tasks need a local HTML tool, not a live site.');
+    }
+    if (!app.html) {
+      throw new Error('Tool "' + (app.name || hint) + '" has no HTML to wake.');
+    }
+    return app;
+  }
+
+  function nextBgRun(intervalMinutes, from) {
+    const n = Math.max(BG_MIN_MINUTES, Number(intervalMinutes) || BG_MIN_MINUTES);
+    return (from || Date.now()) + n * 60 * 1000;
+  }
+
+  async function scheduleBgWake(task) {
+    if (!task.nextRun || !window.Phone || !Phone.remind) return;
+    try {
+      const at = new Date(task.nextRun);
+      await Phone.remind(task.title || task.id || 'Shelf check', at, {
+        body: 'Background check for ' + (task.toolName || task.toolId || 'a tool'),
+      });
+    } catch (_) {}
+  }
+
+  function shellLibHref(file) {
+    try {
+      const path = String(location.pathname || location.href || '');
+      if (/\/apps\//.test(path) || /apps\/[^/?#]+\.html/i.test(path)) {
+        return '../lib/' + file;
+      }
+    } catch (_) {}
+    return 'lib/' + file;
+  }
+
+  let activeWake = null;
+  let wakePumpRunning = false;
+
+  function finishWake(wake, result) {
+    if (!wake || activeWake !== wake) return;
+    activeWake = null;
+    try { clearTimeout(wake.timer); } catch (_) {}
+    try {
+      if (wake.iframe && wake.iframe.parentNode) {
+        wake.iframe.parentNode.removeChild(wake.iframe);
+      }
+    } catch (_) {}
+    wake.iframe = null;
+    if (wake.locked && window.ToolAPI && ToolAPI.unlockParent) {
+      try { ToolAPI.unlockParent(); } catch (_) {}
+    }
+    wake.locked = false;
+    try { wake.resolve(result); } catch (_) {}
+  }
+
+  /**
+   * Called from headless tool HTML when the check is done.
+   * Tears down the hidden iframe; safe no-op if nothing is waking.
+   */
+  function backgroundCheckComplete() {
+    if (!activeWake) return;
+    finishWake(activeWake, { ok: true, reason: 'complete' });
+  }
+
+  function auditBg(id, ok, note) {
+    if (window.__ShelfAudit || window.Audit) {
+      (window.__ShelfAudit || Audit).write({
+        kind: 'jobs',
+        action: 'background',
+        target: id,
+        dir: 'local',
+        ok: ok !== false,
+        note: (note || '').slice(0, 160),
+      });
+    }
+  }
+
+  async function wakeOne(task) {
+    if (!window.ToolAPI || !ToolAPI.shimScript) {
+      auditBg(task.id, false, 'ToolAPI missing');
+      return { ok: false, error: 'ToolAPI is not loaded.' };
+    }
+    if (typeof document === 'undefined' || !document.body) {
+      auditBg(task.id, false, 'no document');
+      return { ok: false, error: 'No document for headless wake.' };
+    }
+
+    const app = await resolveToolApp(task.toolId || task.toolName);
+    const prevApp = window.__app;
+    window.__app = 'file:' + app.name;
+
+    let locked = false;
+    try {
+      if (ToolAPI.lockParent) {
+        ToolAPI.lockParent();
+        locked = true;
+      }
+    } catch (_) { locked = false; }
+
+    const shim = ToolAPI.shimScript(app.name, {
+      background: true,
+      wake: task.wake || null,
+    });
+    const guard = '<script src="' + shellLibHref('guard.js') + '"><\/script>';
+    const csp = ToolAPI.cspMeta ? ToolAPI.cspMeta() : '';
+    const css =
+      '<link rel="stylesheet" href="' + shellLibHref('shell.css') + '">' +
+      '<style>html,body{margin:0!important;padding:0!important;}</style>';
+
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('title', 'Shelf background');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.cssText =
+      'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;' +
+      'left:-9999px;bottom:0;border:0;';
+
+    let result;
+    try {
+      result = await new Promise((resolve) => {
+        const wake = {
+          id: task.id,
+          iframe,
+          locked,
+          timer: null,
+          resolve,
+        };
+        activeWake = wake;
+        wake.timer = setTimeout(() => {
+          finishWake(wake, { ok: false, reason: 'timeout' });
+        }, BG_TIMEOUT_MS);
+
+        try {
+          document.body.appendChild(iframe);
+          iframe.srcdoc = csp + shim + guard + css + (app.html || '');
+        } catch (err) {
+          finishWake(wake, {
+            ok: false,
+            reason: 'error',
+            error: (err && err.message) || String(err),
+          });
+        }
+      });
+    } finally {
+      try { window.__app = prevApp; } catch (_) {}
+      // If finishWake never ran (should not happen), unlock.
+      if (locked && activeWake && activeWake.id === task.id) {
+        finishWake(activeWake, { ok: false, reason: 'error' });
+      }
+    }
+
+    auditBg(
+      task.id,
+      result && result.ok,
+      (result && result.reason) || (result && result.error) || ''
+    );
+    return result || { ok: false, reason: 'error' };
+  }
+
+  async function runDueBackgroundTasks() {
+    await mergeBgFromRunner();
+    const list = await allBg();
+    const now = Date.now();
+    const due = list.filter(t =>
+      (t.nextRun && t.nextRun <= now) || t.pendingWake
+    );
+    const results = [];
+    for (const t of due) {
+      let outcome;
+      try {
+        outcome = await wakeOne(t);
+      } catch (err) {
+        outcome = { ok: false, error: (err && err.message) || String(err) };
+        auditBg(t.id, false, outcome.error);
+      }
+      let fresh = await allBg();
+      if (t.oneShot) {
+        fresh = fresh.filter(x => x.id !== t.id);
+        await saveBg(fresh);
+      } else {
+        const cur = fresh.find(x => x.id === t.id);
+        if (cur) {
+          cur.lastRun = Date.now();
+          cur.lastError = outcome && outcome.ok ? null : ((outcome && (outcome.error || outcome.reason)) || 'fail');
+          cur.pendingWake = false;
+          cur.nextRun = nextBgRun(cur.intervalMinutes, cur.lastRun);
+          cur.wake = null;
+          await saveBg(fresh);
+          await scheduleBgWake(cur);
+        }
+      }
+      results.push({
+        id: t.id,
+        background: true,
+        ok: !!(outcome && outcome.ok),
+        reason: outcome && outcome.reason,
+        error: outcome && outcome.error,
+        nextRun: t.oneShot ? null : (fresh.find(x => x.id === t.id) || {}).nextRun,
+      });
+    }
+    return results;
+  }
+
+  /**
+   * After Bus.publish / Store.publish: headless-wake tools that opted in
+   * (manifest bus.wake / wake). Does not name tools — only grant matches.
+   * Runs immediately if Shelf's UI document is alive; else pendingWake until open.
+   */
+  async function wakeConsumers({ type, topic, channel, from } = {}) {
+    if (!window.Store || !Store.findWakeTargets) return [];
+    const targets = await Store.findWakeTargets({
+      busTopic: type === 'bus' ? topic : null,
+      sharedChannel: type === 'shared' ? channel : null,
+      fromApp: from,
+    });
+    if (!targets.length) return [];
+
+    const list = await allBg();
+    const queued = [];
+    for (const t of targets) {
+      const id = 'wake:' + t.toolId;
+      const wake = {
+        type: type || 'bus',
+        topic: topic || null,
+        channel: channel || null,
+        from: from || null,
+        at: Date.now(),
+      };
+      const i = list.findIndex(x => x.id === id);
+      if (i >= 0) {
+        list[i].pendingWake = true;
+        list[i].nextRun = Date.now();
+        list[i].wake = wake;
+        list[i].oneShot = true;
+        list[i].toolId = t.toolId;
+        list[i].toolName = t.toolName;
+      } else {
+        list.push({
+          id,
+          title: 'wake ' + (t.toolName || t.toolId),
+          toolId: t.toolId,
+          toolName: t.toolName,
+          intervalMinutes: BG_MIN_MINUTES,
+          nextRun: Date.now(),
+          lastRun: null,
+          lastError: null,
+          pendingWake: true,
+          oneShot: true,
+          wake,
+          from: from || 'bus',
+          registeredAt: Date.now(),
+        });
+      }
+      queued.push(t.toolId);
+      auditBg(id, true, 'queue · ' + (type || '') + ' · ' + (topic || channel || ''));
+    }
+    await saveBg(list);
+
+    if (typeof document !== 'undefined' && document.body) {
+      pumpWakes();
+    }
+    return queued;
+  }
+
+  function pumpWakes() {
+    if (wakePumpRunning) return;
+    wakePumpRunning = true;
+    Promise.resolve()
+      .then(() => runDueBackgroundTasks())
+      .catch(() => {})
+      .then(() => { wakePumpRunning = false; });
   }
 
   const Jobs = {
@@ -408,6 +777,59 @@
     list: all,
     run,
     runDue,
+
+    /**
+     * Register a periodic headless wake of a My files tool's HTML.
+     * Does not change Jobs.arm entries. Interval floor ~15 minutes.
+     */
+    async registerBackgroundTask(spec) {
+      if (!spec || !spec.id) throw new Error('Jobs.registerBackgroundTask needs an id.');
+      const intervalMinutes = Math.max(
+        BG_MIN_MINUTES,
+        Number(spec.intervalMinutes != null ? spec.intervalMinutes : spec.everyMinutes) || BG_MIN_MINUTES
+      );
+      const app = await resolveToolApp(spec.tool);
+      const task = {
+        id: String(spec.id),
+        title: spec.title || spec.id,
+        toolId: app.id,
+        toolName: app.name,
+        intervalMinutes,
+        nextRun: nextBgRun(intervalMinutes),
+        lastRun: null,
+        lastError: null,
+        pendingWake: false,
+        from: spec.from || (window.__app || 'tool'),
+        registeredAt: Date.now(),
+      };
+      const list = await allBg();
+      const i = list.findIndex(t => t.id === task.id);
+      if (i >= 0) list[i] = task;
+      else list.push(task);
+      await saveBg(list);
+      await scheduleBgWake(task);
+      auditBg(task.id, true, 'register · ' + (task.toolName || '') + ' · every ' + intervalMinutes + 'm');
+      return task;
+    },
+
+    async cancelBackgroundTask(id) {
+      const list = (await allBg()).filter(t => t.id !== id);
+      await saveBg(list);
+      if (activeWake && activeWake.id === id) {
+        finishWake(activeWake, { ok: false, reason: 'cancelled' });
+      }
+      auditBg(id, true, 'cancel');
+    },
+
+    backgroundCheckComplete,
+
+    /** After Bus/Store.publish — wake tools with matching wake grants (headless). */
+    wakeConsumers,
+
+    /** Test / shell: run due headless wakes now. */
+    runDueBackgroundTasks,
+
+    listBackgroundTasks: allBg,
 
     /** Pull <script type="application/shelf-job"> blocks out of HTML and arm them. */
     async fromHtml(html, { from } = {}) {

@@ -1,3 +1,40 @@
+## Status: 🟢 live
+_Last updated: 2026-09-07_
+
+**One-line:** Shelf is the bridge and the ledger — HTML tools reach phone powers they'd never get alone; every door is tracked.
+
+**Built / working:**
+- Core shell: `Store`, `Phone`, `Net`, network allow-list (`guard.js`), Activity log for all network calls
+- Cross-tool: `Bus`, `Store.shared` / `Store.publish`, `application/shelf-manifest` (shell `_shared:…` only; existing tool Store untouched); opt-in `bus.wake` / `wake` → `__shelfWake`
+- Net: default User-Agent on outbound HTTP; built-in `weather` (NWS, no key)
+- Jobs: `Jobs.registerBackgroundTask` + headless wake (`__shelfBackgroundMode`) alongside notify-only `Jobs.arm`
+- Share → `MainActivity` + ClipData (share sheet / select-text / PROCESS_TEXT)
+- Phone doors: `Phone.usage` / `usageActive`; `Phone.notifyMute` / `notifyUnmute`; `Phone.overlayShow` / `overlayHide`; `Phone.launchArm` / `launchDisarm` (`@shelf/launch`); `Phone.settingsOpen` / `Phone.grayscale` (`@shelf/display`)
+- CI builds the Android APK via `.github/workflows/build.yml` (no-computer install path)
+- Local dev install path via Capacitor + Android Studio
+- Hosts Mise, Sift, Monthly Question (via `shelf-bridge.js`), QR generator, "My Summer" tracker
+- `.cursor/rules/second-brain.mdc` — Cursor logs sessions to `SESSION_LOG.md`
+
+**Not built / known issues:**
+- Automatic grayscale write needs one-time `adb shell pm grant … WRITE_SECURE_SETTINGS` (or toggle Color correction by hand via `settingsOpen`)
+- Laptop ↔ phone bridge (not Shelf's job; planned separately)
+- Home screen redesign ("shelf of objects on planks" metaphor) in progress
+- Money + Digest Hub phone-side collector role still being extended
+- Landscape↔portrait may still remount some tools in edge cases
+
+**Current focus:**
+- HTML tools using hard doors via `Phone.requireDoor` / examples (`deep-focus`, `home-assistant`)
+- Keep storage upgrades additive — no wipe of existing tool / `_apps` / `_jobs` data
+
+**Next steps:**
+- [ ] Wire Nest/Google Home devices through Home Assistant (or laptop Matter hub)
+- [ ] Roll Cursor↔vault bridge to other `C:\Projects` folders
+- [ ] Laptop↔phone bridge — planned separately (not Shelf's job)
+
+---
+
+<!-- Existing README/setup content goes below this line -->
+
 # Shelf
 
 A shell that lends your HTML tools real phone powers — notify, calendar, location,
@@ -261,3 +298,50 @@ is closed. Activity logs each receive.
 4. Load `examples/inbox-pi.html` under My files, or call `Inbox.subscribe` / `Net.call('shelf_fn', …)` from a tool.
 
 Details: `www/AGENTS.md` → Inbox.
+
+---
+
+## Future development
+_Updated 2026-09-07. First-wave platform doors (Bus / shared Store, Net UA + weather, share→MainActivity, headless Jobs) are in the tree — see Status. What remains:_
+
+**Name clash (still true):** `www/lib/guard.js` is the **network allow-list**, not a FocusGate product. If a future HTML tool named Guard lands, rename one before APIs collide.
+
+---
+
+### Native phone doors (Agent D — complete for this plan)
+
+**Shipped:** usage stats; notification policy mute/block; overlay; launch intercept
+(`Phone.launchArm` / `launchDisarm`, `@shelf/launch`, AccessibilityService); settings
+open + grayscale (`Phone.settingsOpen` / `Phone.grayscale`, `@shelf/display`).
+Grayscale *write* needs `adb shell pm grant com.rohan.shelf android.permission.WRITE_SECURE_SETTINGS`
+(Android will not grant that via a dialog). Without it, `settingsOpen('daltonizer')`
+opens Accessibility for a manual Color correction toggle.
+
+Pattern stays: HTML tools **ask** → Shelf **grants** → Activity **logs**. No Guard/FocusGate product
+in the shell.
+
+---
+
+### Still open — laptop ↔ phone bridge
+
+**Not Shelf's job to own.** Shelf is Android-only (phone / Android tablet). Shape: laptop hub ↔
+transport (Tailscale or small relay) ↔ clients; Shelf is the phone client. Planning happens
+separately. Device-connection / BLE ideas stay deliberate — one transport should serve Shelf,
+Sprint, Organizer, Capture.
+
+**Also not Shelf:** tools with a different interaction model (e.g. Bench — always-visible dashboard).
+
+---
+
+### Shipped (do not re-list as gaps)
+
+- **Cross-tool:** `Bus`, `Store.publish` / `Store.shared`, `application/shelf-manifest`; opt-in `bus.wake` / `wake`
+- **Background re-eval:** `Jobs.registerBackgroundTask`, `__shelfBackgroundMode`, `backgroundCheckComplete`; publish-driven one-shot wakes via `__shelfWake`
+- **Net:** default User-Agent; built-in `weather` (NWS)
+- **Share-in:** filters on `MainActivity` + ClipData fallback
+- **Usage stats:** `Phone.usage` / `Phone.usageActive` (`@shelf/usage`)
+- **Notify policy:** `Phone.notifyMute` / `notifyUnmute` (`@shelf/notify-policy`)
+- **Overlay:** `Phone.overlayShow` / `overlayHide` (`@shelf/overlay`)
+
+Minor polish still possible (share edge cases, orientation remounts). Contract details live in
+`www/AGENTS.md` / `www/lib/manual.js`.

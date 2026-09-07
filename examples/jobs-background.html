@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Background check</title>
+<!--
+  Example TOOL — headless re-eval via Jobs.registerBackgroundTask.
+  Load via My files. Open once, tap Register. Shelf wakes this HTML
+  hidden with __shelfBackgroundMode === true on the interval.
+-->
+</head>
+<body>
+<header class="mast"><h1>Background check</h1></header>
+<p class="note">
+  Registers a headless wake of <em>this</em> file. In background mode the tool
+  writes a Store stamp and may notify; then it must call
+  <code>Jobs.backgroundCheckComplete()</code>.
+</p>
+<div class="strip" style="border:0; padding:0; margin-top:16px">
+  <button class="btn" id="reg">Register (every 15+ min)</button>
+  <button class="btn" id="cancel">Cancel</button>
+  <button class="btn" id="list">List</button>
+</div>
+<p class="note" id="note"></p>
+<script>
+const db = Store.ns('example');
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+async function runCheck() {
+  const at = Date.now();
+  await db.set('lastBgCheck', at);
+  // Only notify when something is worth saying — demo always fires once.
+  await Phone.notify('Shelf background', 'Headless check ran.');
+}
+
+if (window.__shelfBackgroundMode) {
+  (async () => {
+    try {
+      await runCheck();
+    } catch (err) {
+      try { await db.set('lastBgError', (err && err.message) || String(err)); } catch (_) {}
+    } finally {
+      Jobs.backgroundCheckComplete();
+    }
+  })();
+} else {
+  document.getElementById('reg').onclick = async () => {
+    const task = await Jobs.registerBackgroundTask({
+      id: 'example-bg-check',
+      intervalMinutes: 15,
+      // tool omitted — inferred from this open file
+    });
+    say('Registered. Next ~' + new Date(task.nextRun).toLocaleString());
+  };
+  document.getElementById('cancel').onclick = async () => {
+    await Jobs.cancelBackgroundTask('example-bg-check');
+    say('Cancelled example-bg-check.');
+  };
+  document.getElementById('list').onclick = async () => {
+    const all = await Jobs.listBackgroundTasks();
+    say(all.length
+      ? all.map(t => t.id + ' → ' + (t.nextRun ? new Date(t.nextRun).toLocaleString() : '?')).join(' · ')
+      : 'No background tasks.');
+  };
+  (async () => {
+    const last = await db.get('lastBgCheck', null);
+    if (last) say('Last headless check: ' + new Date(last).toLocaleString());
+  })();
+}
+</script>
+</body>
+</html>

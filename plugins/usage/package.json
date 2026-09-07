@@ -1,0 +1,14 @@
+{
+  "name": "@shelf/usage",
+  "version": "1.0.0",
+  "description": "Query Android PACKAGE_USAGE_STATS for per-app foreground time",
+  "files": ["android"],
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=7.0.0"
+  }
+}

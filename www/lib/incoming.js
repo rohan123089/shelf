@@ -112,6 +112,69 @@
   }
 
   /**
+   * Cross-tool doors this HTML asks Shelf to open.
+   * publish / consume — Store.publish / Store.shared channels ("ns:key").
+   * bus.publish / bus.consume — Bus topics (and patterns like "garden/*").
+   */
+  function parseShelfManifest(html) {
+    const blocks = parseScriptBlocks(html, 'application/shelf-manifest');
+    if (!blocks.length) return null;
+    const raw = blocks[0];
+    if (!raw || typeof raw !== 'object') return null;
+    const publish = Array.isArray(raw.publish)
+      ? raw.publish.map(s => String(s).trim()).filter(Boolean)
+      : [];
+    const consume = Array.isArray(raw.consume)
+      ? raw.consume.map(s => String(s).trim()).filter(Boolean)
+      : [];
+    const busRaw = raw.bus && typeof raw.bus === 'object' ? raw.bus : {};
+    const busPublish = Array.isArray(busRaw.publish)
+      ? busRaw.publish.map(s => String(s).trim()).filter(Boolean)
+      : [];
+    const busConsume = Array.isArray(busRaw.consume)
+      ? busRaw.consume.map(s => String(s).trim()).filter(Boolean)
+      : [];
+    // Opt-in headless wake when someone publishes a matching bus topic / shared channel.
+    // bus.wake: true → wake on all bus.consume patterns; or string[] of patterns.
+    // wake / sharedWake: true → all consume channels; or string[] of "ns:key".
+    let busWake = [];
+    if (busRaw.wake === true) busWake = busConsume.slice();
+    else if (Array.isArray(busRaw.wake)) {
+      busWake = busRaw.wake.map(s => String(s).trim()).filter(Boolean);
+    }
+    let sharedWake = [];
+    if (raw.wake === true || raw.sharedWake === true) sharedWake = consume.slice();
+    else if (Array.isArray(raw.wake)) {
+      sharedWake = raw.wake.map(s => String(s).trim()).filter(Boolean);
+    } else if (Array.isArray(raw.sharedWake)) {
+      sharedWake = raw.sharedWake.map(s => String(s).trim()).filter(Boolean);
+    }
+    if (!publish.length && !consume.length && !busPublish.length && !busConsume.length &&
+        !busWake.length && !sharedWake.length) {
+      return null;
+    }
+    return {
+      publish,
+      consume,
+      bus: { publish: busPublish, consume: busConsume, wake: busWake },
+      wake: sharedWake,
+    };
+  }
+
+  /**
+   * Record grants from shelf-manifest when a file is saved under My files.
+   * Existing tools with no manifest keep working — this is additive only.
+   */
+  async function applyShelfManifest(html, { from } = {}) {
+    const manifest = parseShelfManifest(html);
+    if (!manifest) return null;
+    if (!window.Store || !Store.grantManifest) return null;
+    const toolId = from || (window.__app ? String(window.__app) : '');
+    if (!toolId) return null;
+    return Store.grantManifest(toolId, manifest);
+  }
+
+  /**
    * Add any shelf-need connections that are not already present.
    * Never overwrites a built-in service. Skips ids the user already added.
    */
@@ -550,6 +613,11 @@
       needs = await applyShelfNeeds(html);
     } catch (_) {}
 
+    let manifest = null;
+    try {
+      manifest = await applyShelfManifest(html, { from: 'file:' + name });
+    } catch (_) {}
+
     return {
       id,
       name,
@@ -560,6 +628,7 @@
       needsAdded: needs.added,
       needsSkipped: needs.skipped,
       needsMissingKey: needs.missingKey,
+      manifestGranted: !!manifest,
     };
   }
 
@@ -672,6 +741,8 @@
     parseShelfSource,
     parseShelfNeed,
     applyShelfNeeds,
+    parseShelfManifest,
+    applyShelfManifest,
     parseGithubUrl,
     parseHttpUrl,
     fetchGithubFile,

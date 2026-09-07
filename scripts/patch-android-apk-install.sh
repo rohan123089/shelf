@@ -98,4 +98,10 @@ if [[ -f "$INSTALL_JAVA" ]]; then
   python3 scripts/patch-app-install-intent.py "$INSTALL_JAVA"
 fi
 
-echo "Patched Android for permissions + APK install + background jobs + OAuth redirect + CI signing."
+# --- Share / PROCESS_TEXT / HTML VIEW → MainActivity (not bare BridgeActivity) ---
+# Incoming plugin declares filters on com.rohan.shelf.MainActivity; this patch
+# keeps singleTask + configChanges, injects filters if missing, and tools:node
+# removes any leftover BridgeActivity share target. No WebView / Store wipe.
+python3 scripts/patch-android-share-mainactivity.py "$MANIFEST"
+
+echo "Patched Android for permissions + APK install + background jobs + OAuth redirect + CI signing + share→MainActivity."

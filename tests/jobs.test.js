@@ -70,6 +70,221 @@ describe('Jobs', () => {
     assert.equal(job.everyMinutes, 15);
   });
 
+  it('registerBackgroundTask is additive and floors interval', async () => {
+    const { win } = loadJobs();
+    // Seed a My files tool the wake can resolve.
+    await win.Store.ns('_apps').set('files', [{
+      id: 'app1', name: 'demo.html', html: '<p>hi</p>',
+    }]);
+    // Keep an armed job — bg registry must not wipe it.
+    await win.Jobs.arm({
+      id: 'keep-me',
+      when: Date.now() + 999999,
+      steps: [{ do: 'notify', title: 'Keep', body: 'yes' }],
+    });
+    const task = await win.Jobs.registerBackgroundTask({
+      id: 'bg1',
+      intervalMinutes: 2,
+      tool: 'demo.html',
+    });
+    assert.equal(task.id, 'bg1');
+    assert.equal(task.intervalMinutes, 15);
+    assert.equal(task.toolName, 'demo.html');
+    assert.ok(task.nextRun > Date.now());
+    assert.equal((await win.Jobs.list()).length, 1);
+    assert.equal((await win.Jobs.list())[0].id, 'keep-me');
+    assert.equal((await win.Jobs.listBackgroundTasks()).length, 1);
+  });
+
+  it('cancelBackgroundTask leaves Jobs.arm list alone', async () => {
+    const { win } = loadJobs();
+    await win.Store.ns('_apps').set('files', [{
+      id: 'app1', name: 'demo.html', html: '<p>hi</p>',
+    }]);
+    await win.Jobs.arm({
+      id: 'keep-me',
+      when: Date.now() + 999999,
+      steps: [{ do: 'notify', title: 'Keep', body: 'yes' }],
+    });
+    await win.Jobs.registerBackgroundTask({
+      id: 'bg1', intervalMinutes: 30, tool: 'app1',
+    });
+    await win.Jobs.cancelBackgroundTask('bg1');
+    assert.equal((await win.Jobs.listBackgroundTasks()).length, 0);
+    assert.equal((await win.Jobs.list()).length, 1);
+  });
+
+  it('backgroundCheckComplete finishes an active wake', async () => {
+    const { win } = loadJobs();
+    const frames = [];
+    win.document = {
+      body: {
+        appendChild(el) { frames.push(el); },
+      },
+      createElement(tag) {
+        const el = {
+          tagName: tag,
+          style: {},
+          setAttribute() {},
+          parentNode: {
+            removeChild(child) {
+              const i = frames.indexOf(child);
+              if (i >= 0) frames.splice(i, 1);
+            },
+          },
+        };
+        Object.defineProperty(el, 'srcdoc', {
+          set(html) {
+            el._html = html;
+            assert.ok(html.includes('__shelfBackgroundMode = true'));
+            queueMicrotask(() => win.Jobs.backgroundCheckComplete());
+          },
+          get() { return el._html; },
+        });
+        return el;
+      },
+    };
+    win.ToolAPI = {
+      shimScript(name, opts) {
+        return '<script>window.__shelfBackgroundMode = ' +
+          (opts && opts.background ? 'true' : 'false') + ';<\/script>';
+      },
+      cspMeta: () => '',
+      lockParent() {},
+      unlockParent() {},
+    };
+    win.location = { pathname: '/index.html', href: 'https://shelf.local/index.html' };
+    await win.Store.ns('_apps').set('files', [{
+      id: 'app1',
+      name: 'demo.html',
+      html: '<script>/* tool */<\/script>',
+    }]);
+    await win.Jobs.registerBackgroundTask({
+      id: 'bg-now',
+      intervalMinutes: 15,
+      tool: 'demo.html',
+    });
+    const list = await win.Jobs.listBackgroundTasks();
+    list[0].nextRun = Date.now() - 1000;
+    await win.Store.ns('_jobs').set('bgTasks', list);
+
+    const results = await win.Jobs.runDueBackgroundTasks();
+    assert.equal(results.length, 1);
+    assert.equal(results[0].id, 'bg-now');
+    assert.equal(results[0].ok, true);
+    assert.equal(results[0].reason, 'complete');
+    assert.equal(frames.length, 0);
+  });
+
+  it('wakeConsumers one-shot resolves file: toolId and injects __shelfWake', async () => {
+    const { win } = loadJobs();
+    const frames = [];
+    let shimOpts = null;
+    win.document = {
+      body: {
+        appendChild(el) { frames.push(el); },
+      },
+      createElement(tag) {
+        const el = {
+          tagName: tag,
+          style: {},
+          setAttribute() {},
+          parentNode: {
+            removeChild(child) {
+              const i = frames.indexOf(child);
+              if (i >= 0) frames.splice(i, 1);
+            },
+          },
+        };
+        Object.defineProperty(el, 'srcdoc', {
+          set(html) {
+            el._html = html;
+            queueMicrotask(() => win.Jobs.backgroundCheckComplete());
+          },
+          get() { return el._html; },
+        });
+        return el;
+      },
+    };
+    win.ToolAPI = {
+      shimScript(name, opts) {
+        shimOpts = opts;
+        return '<script><\/script>';
+      },
+      cspMeta: () => '',
+      lockParent() {},
+      unlockParent() {},
+    };
+    win.location = { pathname: '/index.html', href: 'https://shelf.local/index.html' };
+    await win.Store.ns('_apps').set('files', [{
+      id: 'app1',
+      name: 'focus.html',
+      html: '<p>focus</p>',
+    }]);
+    win.Store.findWakeTargets = async () => [{
+      toolId: 'file:focus.html',
+      toolName: 'focus.html',
+    }];
+
+    const queued = await win.Jobs.wakeConsumers({
+      type: 'bus',
+      topic: 'session/pomodoro',
+      from: 'file:pomodoro.html',
+    });
+    assert.equal(queued.length, 1);
+    assert.equal(String(queued[0]), 'file:focus.html');
+
+    // pumpWakes is async — wait for runDue
+    await new Promise(r => setTimeout(r, 30));
+    assert.ok(shimOpts);
+    assert.equal(shimOpts.background, true);
+    assert.equal(String(shimOpts.wake.topic), 'session/pomodoro');
+    assert.equal(String(shimOpts.wake.type), 'bus');
+    const left = await win.Jobs.listBackgroundTasks();
+    assert.equal(left.filter(t => String(t.id) === 'wake:file:focus.html').length, 0);
+  });
+
+  it('headless wake times out if complete never called', async () => {
+    const { win } = loadJobs();
+    win.document = {
+      body: { appendChild() {} },
+      createElement() {
+        const el = {
+          style: {},
+          setAttribute() {},
+          parentNode: { removeChild() {} },
+        };
+        Object.defineProperty(el, 'srcdoc', {
+          set() { /* never calls backgroundCheckComplete */ },
+        });
+        return el;
+      },
+    };
+    win.ToolAPI = {
+      shimScript: () => '<script><\/script>',
+      cspMeta: () => '',
+      lockParent() {},
+      unlockParent() {},
+    };
+    win.location = { pathname: '/index.html', href: 'https://shelf.local/index.html' };
+    // Shorten timeout via monkeypatch: re-register with pending and patch
+    // by making runDueBackgroundTasks use a due task; override setTimeout.
+    const realSetTimeout = win.setTimeout;
+    win.setTimeout = (fn, ms) => realSetTimeout(fn, ms === 45000 ? 20 : ms);
+    await win.Store.ns('_apps').set('files', [{
+      id: 'app1', name: 'demo.html', html: '<p>x</p>',
+    }]);
+    await win.Jobs.registerBackgroundTask({
+      id: 'bg-to', intervalMinutes: 15, tool: 'demo.html',
+    });
+    const list = await win.Jobs.listBackgroundTasks();
+    list[0].nextRun = Date.now() - 1;
+    await win.Store.ns('_jobs').set('bgTasks', list);
+    const results = await win.Jobs.runDueBackgroundTasks();
+    assert.equal(results[0].ok, false);
+    assert.equal(results[0].reason, 'timeout');
+  });
+
   it('fromHtml reads application/shelf-job blocks', async () => {
     const { win } = loadJobs();
     const html = `

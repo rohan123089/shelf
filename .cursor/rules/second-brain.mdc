@@ -1,0 +1,27 @@
+---
+description: Second-brain bridge — Rohan's Obsidian vault + Claude context for this project
+alwaysApply: true
+---
+
+# Shelf ↔ Rohan's second brain
+
+This project has a pointer note in Rohan's Obsidian vault at `Projects/Shelf.md` — current focus,
+decisions, and history are meant to live there, not scattered across chat history. Cursor can't
+reach the vault directly (no filesystem connection to it from here), so the bridge is a shared
+log file instead.
+
+## Scope
+Stay inside this project folder (`C:\Projects\Shelf`). Don't reach into sibling folders under
+`C:\Projects`, or anywhere else, unless Rohan explicitly asks.
+
+## Session log
+When you finish a session with meaningful changes (not tiny tweaks), append an entry to
+`SESSION_LOG.md` at the project root — what changed, decisions made, open questions. Keep it
+under ~150 words, newest entry on top. A Claude session with vault access periodically reads this
+and files it into `Projects/Shelf.md` and the vault's `ClaudeCursor Bridge/Outputs/`, then it can
+be trimmed.
+
+## Tool contract (unchanged, still the source of truth)
+This is Shelf, not a generic web app — the actual contract for building **tools** inside it lives
+in `AGENTS.md` / `www/AGENTS.md`. Read those in full before writing or changing anything under
+`www/`. This file is about *project bookkeeping*; that one is about *what Shelf lets a tool do*.

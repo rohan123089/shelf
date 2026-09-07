@@ -33,21 +33,39 @@
   // Capture before ToolAPI hides the global adapter from same-origin tools.
   const keyVault = window.__ShelfKeyVault || window.Keys;
 
+  // CapacitorHttp / Guard.rawFetch can omit a browser-like UA; some hosts (NWS)
+  // refuse those. Only fill in when the service or caller did not already set one.
+  const DEFAULT_UA = 'Shelf (local HTML tool shell)';
+
   function qs(params) {
     const p = new URLSearchParams(params || {}).toString();
     return p ? '?' + p : '';
+  }
+
+  function hasHeader(headers, name) {
+    const want = name.toLowerCase();
+    return Object.keys(headers || {}).some(k => k.toLowerCase() === want);
+  }
+
+  function withDefaultUserAgent(headers) {
+    const h = { ...(headers || {}) };
+    if (!hasHeader(h, 'User-Agent')) h['User-Agent'] = DEFAULT_UA;
+    return h;
   }
 
   /** Raw request. No key, no service. Shell only — tools never get this. */
   async function raw(url, { method = 'GET', headers = {}, body = null, params = null } = {}) {
     const H = http();
     const full = url + qs(params);
+    const reqHeaders = withDefaultUserAgent(
+      body ? { 'Content-Type': 'application/json', ...headers } : headers
+    );
 
     if (H) {
       const res = await H.request({
         url: full,
         method,
-        headers: body ? { 'Content-Type': 'application/json', ...headers } : headers,
+        headers: reqHeaders,
         data: body || undefined,
       });
       if (res.status >= 400) throw httpError(res.status, res.data, full);
@@ -57,7 +75,7 @@
     const f = browserFetch();
     const res = await f(full, {
       method,
-      headers: body ? { 'Content-Type': 'application/json', ...headers } : headers,
+      headers: reqHeaders,
       body: body ? JSON.stringify(body) : undefined,
     });
     const text = await res.text();

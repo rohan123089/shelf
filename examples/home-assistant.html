@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Home Assistant</title>
+<!--
+  Smart home via Net.call — not Phone.*. Google Home / Nest are cloud devices;
+  the practical Shelf door is Home Assistant (or any HTTPS webhook).
+
+  1. Edit the shelf-need base URL to your HA / Nabu Casa URL.
+  2. My files → add this file (Shelf opens the connection).
+  3. Connect → Advanced → paste a Long-Lived Access Token for homeassistant.
+  4. Tap Test / Toggle.
+
+  Direct Google Home API (Smart Device Management) is not built into Shelf —
+  Device Access is gated. Expose Nest in HA, or call HA from a laptop hub.
+-->
+<script type="application/shelf-need">
+{
+  "id": "homeassistant",
+  "label": "Home Assistant",
+  "base": "https://YOUR.ui.nabu.casa/api",
+  "auth": { "in": "header", "name": "Authorization", "prefix": "Bearer " },
+  "help": "HA → Profile → Long-Lived Access Tokens. Paste under Connect → Advanced after My files save opens the connection. Change base to your real URL in Connect → Connections if needed (remove + re-add with correct base).",
+  "test": { "path": "/", "method": "GET" }
+}
+</script>
+</head>
+<body>
+<header class="mast"><h1>Home Assistant</h1></header>
+<p class="note">
+  Uses <code>Net.call('homeassistant', …)</code> after you grant the connection and token.
+  No Accessibility / Phone door — this is cloud/LAN HTTPS.
+</p>
+<label class="note" for="eid">Entity id</label>
+<input id="eid" type="text" value="light.living_room" style="width:100%; margin:8px 0; padding:10px; font-family:monospace">
+<div class="strip" style="border:0; padding:0; gap:8px; display:flex; flex-wrap:wrap">
+  <button class="btn" id="test">Test API</button>
+  <button class="btn" id="on">Turn on</button>
+  <button class="btn" id="off">Turn off</button>
+  <button class="btn" id="states">List lights (sample)</button>
+</div>
+<p class="note" id="note"></p>
+<script>
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+const entity = () => document.getElementById('eid').value.trim();
+
+document.getElementById('test').onclick = async () => {
+  try {
+    if (!(await Keys.has('homeassistant'))) {
+      say('Add the Home Assistant token under Connect → Advanced (service homeassistant).');
+      return;
+    }
+    const r = await Net.call('homeassistant', '/', { method: 'GET' });
+    say('OK — API reachable. ' + (r && r.message ? r.message : JSON.stringify(r).slice(0, 120)));
+  } catch (e) { say(e.message || String(e)); }
+};
+
+async function callService(service, data) {
+  if (!(await Keys.has('homeassistant'))) {
+    throw new Error('Paste a Long-Lived token under Connect → Advanced for homeassistant.');
+  }
+  return Net.call('homeassistant', '/services/homeassistant/' + service, {
+    method: 'POST',
+    body: data,
+  });
+}
+
+document.getElementById('on').onclick = async () => {
+  try {
+    await callService('turn_on', { entity_id: entity() });
+    say('turn_on → ' + entity());
+  } catch (e) { say(e.message || String(e)); }
+};
+
+document.getElementById('off').onclick = async () => {
+  try {
+    await callService('turn_off', { entity_id: entity() });
+    say('turn_off → ' + entity());
+  } catch (e) { say(e.message || String(e)); }
+};
+
+document.getElementById('states').onclick = async () => {
+  try {
+    if (!(await Keys.has('homeassistant'))) {
+      say('Token missing under Connect → Advanced.');
+      return;
+    }
+    const all = await Net.call('homeassistant', '/states', { method: 'GET' });
+    const lights = (Array.isArray(all) ? all : [])
+      .filter(s => s.entity_id && s.entity_id.startsWith('light.'))
+      .slice(0, 12)
+      .map(s => s.entity_id + '=' + s.state);
+    say(lights.length ? lights.join(', ') : 'No light.* entities (or empty response).');
+  } catch (e) { say(e.message || String(e)); }
+};
+</script>
+</body>
+</html>

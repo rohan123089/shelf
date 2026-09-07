@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Share / open / select-text filters MUST land on MainActivity (singleTask +
+  configChanges), not a bare com.getcapacitor.BridgeActivity. Capacitor merges
+  this library activity into the app's .MainActivity by name — declaring
+  BridgeActivity here used to create a second activity without configChanges,
+  which broke IG/YT shares and reloaded tools on rotate.
+-->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
-        <activity
-            android:name="com.getcapacitor.BridgeActivity"
-            android:exported="true">
+        <activity android:name="com.rohan.shelf.MainActivity">
             <!-- Open .html from Files, Downloads, Drive, … -->
             <intent-filter android:label="Shelf">
                 <action android:name="android.intent.action.VIEW" />

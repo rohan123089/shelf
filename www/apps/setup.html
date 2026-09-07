@@ -223,6 +223,7 @@
 
 <script src="../lib/guard.js"></script>
 <script src="../lib/store.js"></script>
+<script src="../lib/bus.js"></script>
 <script src="../lib/audit.js"></script>
 <script src="../lib/secrets.js"></script>
 <script src="../lib/services.js"></script>
@@ -245,6 +246,11 @@ const LABELS = {
   messages: { title: 'Messages', hint: 'Read SMS on this phone' },
   microphone: { title: 'Microphone', hint: 'Speech to text' },
   scan: { title: 'Barcode scan', hint: 'Camera for codes' },
+  usage: { title: 'Usage access', hint: 'Which apps were in the foreground (system settings)' },
+  notifyPolicy: { title: 'Notification access', hint: 'Mute or block other apps’ notifications (system settings)' },
+  overlay: { title: 'Overlay', hint: 'Draw over other apps (system settings)' },
+  launch: { title: 'Launch intercept', hint: 'Accessibility — send Home when a listed app opens' },
+  secureSettings: { title: 'Secure settings (grayscale)', hint: 'ADB grant WRITE_SECURE_SETTINGS, or open Color correction by hand' },
 };
 
 const note = document.getElementById('note');
@@ -271,7 +277,7 @@ function drawPerms(results) {
     const v = results[k] || 'unknown';
     const L = LABELS[k] || { title: k, hint: '' };
     const fix = (!ok(v) && v !== 'unavailable')
-      ? `<div class="acts"><button type="button" data-fix>Fix in settings</button></div>`
+      ? `<div class="acts"><button type="button" data-fix="${k}">Fix in settings</button></div>`
       : '';
     return `<div class="card">
       <div class="card-head">
@@ -287,9 +293,28 @@ function drawPerms(results) {
 
   document.getElementById('perms').querySelectorAll('[data-fix]').forEach(btn => {
     btn.onclick = async () => {
+      const key = btn.getAttribute('data-fix');
       try {
-        await Phone.openAppSettings();
-        say('Turn the permission on, then come back and tap Refresh.');
+        // Special settings doors open their own screens; other denials use App info.
+        if (key === 'usage' && Phone.allow) {
+          await Phone.allow('usage');
+          say('Turn on Shelf under Usage access, then come back and tap Refresh.');
+        } else if (key === 'notifyPolicy' && Phone.allow) {
+          await Phone.allow('notifyPolicy');
+          say('Turn on Shelf under Notification access, then come back and tap Refresh.');
+        } else if (key === 'overlay' && Phone.allow) {
+          await Phone.allow('overlay');
+          say('Allow Shelf to display over other apps, then come back and tap Refresh.');
+        } else if (key === 'launch' && Phone.allow) {
+          await Phone.allow('launch');
+          say('Turn on Shelf launch intercept under Accessibility, then come back and tap Refresh.');
+        } else if (key === 'secureSettings' && Phone.allow) {
+          await Phone.allow('secureSettings');
+          say('Opened Accessibility. For automatic grayscale: adb shell pm grant com.rohan.shelf android.permission.WRITE_SECURE_SETTINGS — or toggle Color correction by hand. Then Refresh.');
+        } else {
+          await Phone.openAppSettings();
+          say('Turn the permission on, then come back and tap Refresh.');
+        }
       } catch (e) {
         say(e.message || String(e));
       }
@@ -303,7 +328,9 @@ async function refreshPerms() {
     drawPerms({
       notifications: 'unavailable', calendar: 'unavailable', location: 'unavailable',
       camera: 'unavailable', contacts: 'unavailable', messages: 'unavailable',
-      microphone: 'unavailable', scan: 'unavailable',
+      microphone: 'unavailable', scan: 'unavailable', usage: 'unavailable',
+      notifyPolicy: 'unavailable', overlay: 'unavailable',
+      launch: 'unavailable', secureSettings: 'unavailable',
     });
     return;
   }
