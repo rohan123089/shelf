@@ -193,28 +193,31 @@ function baseWindow() {
   };
   win.__ShelfAudit = win.Audit;
 
-  // Minimal Store.ns used by Jobs / Keys tests
+  // Minimal Store.ns used by Jobs / Keys tests.
+  // Jobs captures Store.__ns at load (unfenced shell access under ToolAPI fence).
+  function makeNs(name) {
+    const prefix = name + ':';
+    return {
+      async get(key, fallback = null) {
+        const k = prefix + key;
+        return store.has(k) ? store.get(k) : fallback;
+      },
+      async set(key, value) {
+        store.set(prefix + key, value);
+      },
+      async update(key, fallback, fn) {
+        const cur = store.has(prefix + key) ? store.get(prefix + key) : fallback;
+        const next = fn(cur);
+        store.set(prefix + key, next);
+        return next;
+      },
+      async del(key) { store.delete(prefix + key); },
+    };
+  }
   win.Store = {
     _data: store,
-    ns(name) {
-      const prefix = name + ':';
-      return {
-        async get(key, fallback = null) {
-          const k = prefix + key;
-          return store.has(k) ? store.get(k) : fallback;
-        },
-        async set(key, value) {
-          store.set(prefix + key, value);
-        },
-        async update(key, fallback, fn) {
-          const cur = store.has(prefix + key) ? store.get(prefix + key) : fallback;
-          const next = fn(cur);
-          store.set(prefix + key, next);
-          return next;
-        },
-        async del(key) { store.delete(prefix + key); },
-      };
-    },
+    ns: makeNs,
+    __ns: makeNs,
     on(fn) { listeners.push(fn); },
   };
 

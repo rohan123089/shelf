@@ -348,6 +348,16 @@ describe('ToolAPI seal', () => {
   it('lockParent keeps Phone/Jobs working via __ShelfAudit and Store.__ns', async () => {
     const win = baseWindow();
     loadShell(win);
+    win.Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: {
+        LocalNotifications: {
+          checkPermissions: async () => ({ display: 'granted' }),
+          requestPermissions: async () => ({ display: 'granted' }),
+          schedule: async () => ({}),
+        },
+      },
+    };
     loadLibs(win, ['www/lib/phone.js', 'www/lib/jobs.js']);
     assert.ok(win.__ShelfAudit);
     assert.equal(typeof win.Store.__ns, 'function');

@@ -4,6 +4,14 @@ Newest entry on top. Cursor appends here at the end of a session with meaningful
 
 ---
 
+## 2026-09-12 — CI: fix Jobs/seal/SHELF_AI tests after door + prompt changes
+
+**Failures:** Jobs missing `Store.__ns` in test harness; seal `Phone.notify` now needs notifications door; audit still expected old `APIs — THE RECIPE` string.
+
+**Fix:** `baseWindow` exposes `Store.__ns`; seal test grants LocalNotifications; audit asserts HOW YOU RESPOND / draft / CAPABILITIES. Full suite green (179 pass).
+
+---
+
 ## 2026-09-12 — AI: Shelf drafts builder prompts (not HTML)
 
 **For an AI** now: optional **Write prompt** (problem + kind → `SHELF_AI.draft` via gemini/openai/anthropic) returns a plan + paste for Cursor/Claude/ChatGPT. Shelf does **not** generate the HTML. **Copy rules** (html/live/fix) stay always available even when a key is set. Every paste ends with full `capabilityAppendix` (Shelf-appended after the LLM). Synced AGENTS “prompts to paste”. Test: `tests/shelf-ai.test.js`.

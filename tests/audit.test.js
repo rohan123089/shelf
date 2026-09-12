@@ -133,26 +133,31 @@ describe('actions audit', () => {
     assert.equal(typeof win.SHELF_AI.htmlTool, 'function');
     assert.equal(typeof win.SHELF_AI.liveWebsite, 'function');
     assert.equal(typeof win.SHELF_AI.fixHang, 'function');
+    assert.equal(typeof win.SHELF_AI.draft, 'function');
     const html = win.SHELF_AI.htmlTool();
     const live = win.SHELF_AI.liveWebsite();
+    assert.ok(html.includes('HOW YOU RESPOND'));
     assert.ok(html.includes('HTML FILE TOOL'));
     assert.ok(html.includes('Net.call'));
     assert.ok(html.includes('application/shelf-need'));
-    assert.ok(html.includes('APIs — THE RECIPE'));
+    assert.ok(html.includes('HARD RULES'));
     assert.ok(html.includes('registerBackgroundTask'));
     assert.ok(html.includes('__shelfBackgroundMode'));
     assert.ok(html.includes('bus.wake'));
     assert.ok(html.includes('__shelfWake'));
     assert.ok(html.includes('requireDoor'));
+    assert.ok(html.includes('CAPABILITIES'));
     assert.ok(html.includes('Phone.notify') || html.includes('notify'));
+    assert.ok(live.includes('HOW YOU RESPOND'));
     assert.ok(live.includes('LIVE HOSTED WEBPAGE'));
     assert.ok(live.includes('shelf-bridge.js'));
-    assert.ok(live.includes('Shelf.notify'));
-    assert.ok(live.includes('Open live site'));
+    assert.ok(live.includes('Shelf.notify') || live.includes('NOTIFICATIONS'));
+    assert.ok(live.includes('LIVE HOSTED'));
     assert.ok(live.includes('authCredential'));
     assert.ok(live.includes('requireDoor'));
     assert.ok(live.includes('bus.wake'));
-    assert.ok(!live.includes('no CDN') || live.includes('Do NOT follow the HTML-file rules'));
+    assert.ok(live.includes('CAPABILITIES'));
+    assert.ok(live.includes('Do NOT follow the HTML-file rules'));
   });
 
   it('every MANUAL Jobs step name is an allowed job step', () => {

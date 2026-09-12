@@ -1308,7 +1308,7 @@
       '5. Outside world: ONLY Net.call(service, path, opts). Never fetch / XHR / WebSocket. Guard may hang with no error in a loaded tool — that is design.',
       '6. Never put an API key or OAuth token in the code. Name a service; Net attaches it.',
       '7. Device powers: Phone.* (full surface). window.Shelf on HTML tools is a thin helper — not a second permission system. Gate on Phone.isNative when useful.',
-      '8. Background — cannot keep a WebView alive: Jobs.arm / application/shelf-job; Jobs.registerBackgroundTask + __shelfBackgroundMode + backgroundCheckComplete; opt-in bus.wake / wake. No setInterval / service workers after leave.',
+      '8. Background — cannot keep a WebView alive: Jobs.arm / application/shelf-job; Jobs.registerBackgroundTask + __shelfBackgroundMode + backgroundCheckComplete; opt-in bus.wake / wake → __shelfWake. No setInterval / service workers after leave.',
       '9. Optional blocks: application/shelf-share, shelf-source, shelf-need, shelf-inbox, shelf-manifest, shelf-job.',
       '10. Permissions = doors under Connect → Phone (Ask) or Connect → Reach (Enable). Hard doors: requireDoor / allow. Cloud mail/GitHub = Connect sign-in. AI keys = Connect → Advanced.',
       '11. New host → application/shelf-need in the HTML (never Connections.add from the tool). Unknown host without shelf-need → STOP.',
