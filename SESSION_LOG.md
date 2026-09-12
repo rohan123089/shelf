@@ -4,6 +4,12 @@ Newest entry on top. Cursor appends here at the end of a session with meaningful
 
 ---
 
+## 2026-09-12 — AI: Shelf drafts builder prompts (not HTML)
+
+**For an AI** now: optional **Write prompt** (problem + kind → `SHELF_AI.draft` via gemini/openai/anthropic) returns a plan + paste for Cursor/Claude/ChatGPT. Shelf does **not** generate the HTML. **Copy rules** (html/live/fix) stay always available even when a key is set. Every paste ends with full `capabilityAppendix` (Shelf-appended after the LLM). Synced AGENTS “prompts to paste”. Test: `tests/shelf-ai.test.js`.
+
+---
+
 ## 2026-09-12 — AI prompts: door access corrected
 
 **Was wrong:** HTML prompt preferred `window.Shelf` for phone (thin facade has no doors); only listed Reach “hard” doors; MANUAL still said Set up →.

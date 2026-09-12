@@ -1,0 +1,72 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { baseWindow, loadScript } = require('./helpers/load');
+
+function loadManual() {
+  const win = baseWindow();
+  loadScript(win, 'www/lib/manual.js');
+  return win;
+}
+
+describe('SHELF_AI prompts', () => {
+  it('static pastes include response protocol and full capabilities', () => {
+    const { SHELF_AI } = loadManual();
+    for (const [name, fn] of [
+      ['htmlTool', SHELF_AI.htmlTool],
+      ['liveWebsite', SHELF_AI.liveWebsite],
+      ['fixHang', SHELF_AI.fixHang],
+    ]) {
+      const text = fn();
+      assert.match(text, /HOW YOU RESPOND/, name + ' protocol');
+      assert.match(text, /CAPABILITIES \(from lib\/manual\.js/, name + ' appendix');
+      assert.match(text, /if missing here, it does not exist/, name + ' ground truth');
+    }
+  });
+
+  it('draft requires a problem and an AI key', async () => {
+    const win = loadManual();
+    win.Keys = { async has() { return false; } };
+    win.Net = { async call() { throw new Error('should not call'); } };
+    await assert.rejects(
+      () => win.SHELF_AI.draft({ kind: 'html', problem: '' }),
+      /Describe the problem/,
+    );
+    await assert.rejects(
+      () => win.SHELF_AI.draft({ kind: 'html', problem: 'remind me to water plants' }),
+      /Connect → Advanced/,
+    );
+  });
+
+  it('draft appends full appendix after the LLM reply', async () => {
+    const win = loadManual();
+    win.Keys = {
+      async has(id) { return id === 'openai'; },
+    };
+    win.Net = {
+      async call(service, path, opts) {
+        assert.equal(service, 'openai');
+        return {
+          choices: [{
+            message: {
+              content: [
+                '## PLAN',
+                'Restate: water plants.',
+                '## BUILDER_PROMPT',
+                'Build a watering reminder HTML tool.',
+              ].join('\n'),
+            },
+          }],
+        };
+      },
+    };
+    const r = await win.SHELF_AI.draft({ kind: 'html', problem: 'remind me to water plants' });
+    assert.equal(r.service, 'openai');
+    assert.match(r.text, /## PLAN/);
+    assert.match(r.text, /## BUILDER_PROMPT/);
+    assert.match(r.text, /Build a watering reminder/);
+    assert.match(r.text, /CAPABILITIES \(from lib\/manual\.js/);
+    assert.ok(r.text.indexOf('CAPABILITIES') > r.text.indexOf('BUILDER_PROMPT'));
+  });
+});

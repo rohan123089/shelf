@@ -948,9 +948,22 @@ data; to wake the closed phone they call Shelf's `/push`.
 
 ## The prompts to paste
 
-**On the phone:** Shelf → **What tools can do** → **For an AI** → copy the matching
-button. Those prompts are built from `lib/manual.js` (`SHELF_AI`) and always include the
-full capability list.
+**On the phone:** Shelf → **What tools can do** → **For an AI**.
+
+Shelf does **not** generate the HTML tool. It prepares instructions for whatever AI
+you use to build (Cursor, Claude, ChatGPT, …).
+
+**Two ways (both always leave Copy rules available):**
+
+1. **Copy rules** — static buttons for HTML file tool / live website / fix hang.
+   Use these anytime, even when an AI key is set up.
+2. **Write prompt** (optional) — paste your problem, pick a kind, tap Write. Needs a
+   Gemini, OpenAI, or Claude key under Connect → Advanced. `SHELF_AI.draft({ kind, problem })`
+   returns a plan + builder paste. Shelf (not the LLM) appends the **full** capability
+   appendix to every packet.
+
+Every paste — static or drafted — includes the complete `MANUAL` list via
+`capabilityAppendix`. Problem-specific mapping highlights doors; it never replaces the list.
 
 **Three kinds.** Do not mix them up:
 
@@ -960,158 +973,52 @@ full capability list.
 | Firebase / real website + phone notify | Live website |
 | Existing HTML tool whose `fetch` hangs | Fix hang |
 
-### 1. HTML file tool
+Source of truth for paste text: `lib/manual.js` (`SHELF_AI.htmlTool` / `liveWebsite` /
+`fixHang` / `draft`). Keep this section in sync when those change.
+
+### How the builder AI should respond
+
+Every static and drafted builder prompt tells the external AI to, in order:
+
+1. Restate the problem (success on the phone).
+2. Map Shelf doors from the CAPABILITIES appendix (do not invent APIs).
+3. Anticipate Shelf pitfalls (Guard/`fetch`, keys, background WebView, doors, live vs My files).
+4. Offer 2–4 upgrades the user may not have asked for; say include vs skip.
+5. Then build / rewrite / implement.
+
+### 1. HTML file tool (static summary)
 
 > This is Shelf: a Capacitor Android shell that lends phone powers to small HTML tools.
-> Read `www/AGENTS.md` and follow it exactly. Capabilities are listed in
-> `www/lib/manual.js` — if it is not there, it does not exist.
+> Read `www/AGENTS.md`. Capabilities: `www/lib/manual.js` — if missing, it does not exist.
 >
-> KIND: HTML FILE TOOL (My files → Add a tool / Pick from GitHub / Add from link).
-> I will load one self-contained `.html` file on the phone. Do **not** add it to
-> `SHELL_SCREENS` or `www/apps/`.
+> HOW YOU RESPOND: restate → map doors → pitfalls → options → then build one `.html` file.
 >
-> RULES
-> 1. Classic scripts only — no modules, no npm, no CDN, no framework.
-> 2. Every path relative; never start with `/`.
-> 3. Do **not** re-load store/phone/net/jobs/inbox/bus — Shelf injects `window.Shelf`
->    plus Store, Phone, Net, Bus, Jobs, Outbox, Hub, Inbox, Incoming, Keys, Accounts,
->    Audit, SERVICES, Connections, guard, and shell.css.
-> 4. One Store namespace: `const db = Store.ns('<name>')`; call `db.report()` when useful.
-> 5. Never `fetch()` / XHR / WebSocket — only `Net.call(service, path, opts)`. Guard may
->    hang with no error in a loaded tool; that is design, not Capacitor/CORS.
-> 6. Never put an API key or OAuth token in the code. Name a service; Net attaches it.
-> 7. Device powers: use `Phone.*` (full surface). HTML `window.Shelf` is a thin helper
->    (notify, contacts, sms, camera, ocr, fs, outbox, schedule) — not permission doors.
->    Gate on `Phone.isNative` when useful.
-> 8. Background — cannot keep a WebView alive:
->    - `Jobs.arm` / `application/shelf-job` — fixed steps; ~15m+ tick can fire **notify**
->      while backgrounded; store/net catch up when Shelf opens.
->    - `Jobs.registerBackgroundTask` — headless re-run of this HTML with
->      `__shelfBackgroundMode`; always `Jobs.backgroundCheckComplete()`. Interval floor ~15m.
->      Weather→maybe-notify runs mainly when Shelf is open/returns (OS tick only marks pendingWake).
->    - Opt-in cross-tool: manifest `bus.wake` / `wake` → headless `__shelfWake` on
->      `Bus.publish` / `Store.publish`. Agree on topics/channels only — never hardcode other tool names.
->    No `setInterval` / service workers after leave.
-> 9. Optional: `application/shelf-share`, `shelf-source`, `shelf-need`, `shelf-inbox`,
->    `shelf-manifest`, `shelf-job`.
-> 10. Permissions = doors. User grants under Connect:
->     **Phone** (popup): notifications, calendar, location, camera, contacts, messages,
->     microphone, scan — Connect → Phone → Ask.
->     **Reach** (Settings): usage, notifyPolicy, overlay, launch, secureSettings —
->     Connect → Reach → Enable. `secureSettings` also needs adb `WRITE_SECURE_SETTINGS`
->     (or use `Phone.grayscaleLevel` wash).
-> 11. Code: call the `Phone.*` API (fail-closed via `requireDoor`), or
->     `Phone.requireDoor(name)` / `Phone.allow(name)`. `Phone.ask()` only opens Phone
->     popups. Cloud mail/GitHub = Connect sign-in. AI keys = Connect → Advanced.
->     Inbound = Inbox / `shelf_fn`.
+> KIND: HTML FILE TOOL (My files). Do **not** add to `SHELL_SCREENS` / `www/apps/`.
+> Classic scripts; relative paths; no CDN; only `Net.call`; no keys in code; `Phone.*` for
+> device; Jobs / shelf-job / `registerBackgroundTask` / bus.wake for background; optional
+> shelf-* blocks; permissions via Connect → Phone / Reach; new host → `shelf-need`.
 >
-> APIs: prefer built-in `Net.call('weather'|'pubmed'|…)`. New host → `application/shelf-need`
-> in the HTML (never `Connections.add()` from the tool). Cross-tool:
-> `application/shelf-manifest` + `Store.publish`/`shared` + `Bus.publish`/`on`/`get`
-> (`bus.wake: true` or pattern list). Grove-style: `registerBackgroundTask` + weather Net.call
-> + maybe `Phone.notify` in the `__shelfBackgroundMode` branch.
->
-> DOORS: `Phone.*` (permissions) · `Net.call` · `Store.ns` · `Store.publish`/`shared` · `Bus` ·
-> `Jobs` / shelf-job / `registerBackgroundTask` · `Inbox` · thin `Shelf` helpers.
-> Unknown host without shelf-need → STOP.
->
-> Build one self-contained HTML tool that does: \<what I want\>.
-> **On the phone, use What tools can do → For an AI → Copy HTML-tool prompt** — that
-> paste includes this contract plus the full capability appendix from `SHELF_AI.htmlTool()`.
+> Build: \<what I want\>. **Phone:** For an AI → Copy HTML-tool prompt (full capabilities).
 
-### 2. Live website (Firebase, hosted SPA, etc.)
+### 2. Live website (static summary)
 
-> This website must work TWO ways: (1) normal browser with its own cloud (Firebase
-> Auth/Firestore/CDN is fine), (2) inside Shelf via My files → **Open live site**, with
-> phone powers (notifications, etc.).
->
-> KIND: LIVE HOSTED WEBPAGE — **not** a Shelf HTML file tool.
-> Do **not** follow the HTML-file rules that ban CDN / Firebase SDK / fetch to your own
-> backend. Those rules apply only to My files `.html` tools. This is a real website in a
-> cross-origin iframe.
->
-> BRIDGE (required for phone powers)
-> 1. Copy Shelf `www/vendor/shelf-bridge.js` into this project so it is served at
->    `/shelf-bridge.js`.
-> 2. In the main HTML, BEFORE app scripts: `<script src="/shelf-bridge.js"></script>`
-> 3. Always feature-detect:
->    `const info = await Shelf.ready();`
->    `if (info.embedded) { /* Shelf.* */ } else { /* browser-only */ }`
-> 4. Never assume `window.Phone` / `Store` / `Net` exist — they are **not** injected.
->    Only `window.Shelf` exists when the bridge script is loaded.
->
-> NOTIFICATIONS (priority)
-> `if ((await Shelf.ready()).embedded) await Shelf.notify(title, body);`
-> Scheduled: `Shelf.remind` · fixed background notify: `Shelf.jobsArm({ steps: [{ do: 'notify', … }] })`.
-> Live re-eval / `bus.wake` / shelf-manifest are **HTML My files** features, not live-site bridge doors.
-> Add a “Test Shelf notification” control visible only when embedded.
->
-> PERMISSION DOORS (when embedded)
-> User grants under Shelf Connect — not inside your site:
-> **Phone** (popup): notifications, calendar, location, camera, contacts, messages,
-> microphone, scan — Connect → Phone → Ask.
-> **Reach** (Settings): usage, notifyPolicy, overlay, launch, secureSettings —
-> Connect → Reach → Enable. Code: `Shelf.requireDoor` / `Shelf.allow` / `Shelf.status`,
-> or just call `Shelf.where` / `Shelf.overlayShow` / … (fail-closed).
-> `secureSettings` needs adb `WRITE_SECURE_SETTINGS` (or `Shelf.grayscaleLevel` wash).
->
-> DATA SPLIT
-> Shared / multi-user → keep Firebase. Phone-local prefs → `Shelf.store('ns')` or Jobs.
-> `Store.update` cannot cross the bridge — use get/set.
->
-> SHELF API when embedded: notify, remind, alarm, photo, scan, listen, speak, share,
-> shareFile, tap, copy, paste, where, online, device, keepAwake, allowSleep, open, dial,
-> text, contacts, messages, addEvent, listEvents, saveFile, pickFile, directions,
-> showOnMap, usage, usageActive, notifyMute, notifyUnmute, overlayShow, overlayHide,
-> launchArm, launchDisarm, launchStatus, launchIntercept, settingsOpen, grayscale,
-> grayscaleLevel, allow, requireDoor, status,
-> store(ns), net(service, path, opts), accounts*, authCredential('google'),
-> jobsArm/Cancel/List/Run/RegisterBackgroundTask/CancelBackgroundTask/BackgroundCheckComplete,
-> inboxSubscribe/Unsubscribe/List/Recent, and `Shelf.call('Phone.scan', [])` for any bridged op.
->
-> GOOGLE AUTH: do not use signInWithPopup/Redirect when embedded. Use Shelf Connect /
-> the top-edge bar, then `Shelf.authCredential('google')` → Firebase
-> `signInWithCredential(GoogleAuthProvider.credential(idToken||null, accessToken))`.
->
-> NOT for live sites: `application/shelf-job` / share / source / inbox / manifest wake blocks
-> (those are My files HTML). Guard does not apply to your Firebase CDN on the live page.
-> To wake Shelf while closed, your backend POSTs to Shelf `/push` (see functions/README) —
-> do not register a second FCM path inside the live site for Shelf wake.
->
-> Open: Shelf → My files → Open live site → this https URL.
-> Notifications: Connect → Phone → Ask. Reach doors: Connect → Reach → Enable.
-> Do **not** register Shelf as a Firebase Android app just for local `Shelf.notify`.
-> (Shelf's own FCM inbound is separate — Connect → Inbound.)
->
-> Implement: \<what I want\>, with notifications when embedded.
-> Paste from **Copy live-website prompt** (`SHELF_AI.liveWebsite()`).
+> TWO ways: normal browser (Firebase/CDN OK) + Shelf **Open live site** with `shelf-bridge.js`
+> → `window.Shelf` only. HOW YOU RESPOND then implement. Notifications when embedded.
+> Multi-user data stays in Firebase. Paste: **Copy live-website prompt**.
 
-### 3. Fixing a tool whose API call hangs or fails
+### 3. Fix hang (static summary)
 
-> This is a Shelf **HTML FILE** tool (My files), not a live website.
-> Read `www/AGENTS.md` if you have it.
->
-> **The rule:** never reach the internet with `fetch()`/`XHR`/`WebSocket`. Only `Net.call()`.
-> If `fetch` hangs forever or says Blocked — that is Guard working, not a Capacitor/CORS/
-> Android bug. Do **not** edit `capacitor.config.json`, the manifest, CSP, or
-> `network_security_config`. Fix the HTML: replace external `fetch` with `Net.call`.
->
-> Globals `Store`, `Phone`, `Net`, `Keys`, `Accounts`, `Jobs`, `Inbox` are already injected — do not
-> re-load them. Never put keys/tokens in code. Unknown host → user adds Connections.
->
-> `Net.call(service, path, opts)`: `path` is appended to the service base; `method` defaults
-> to POST when there is a `body`, GET otherwise; response is parsed; errors throw with
-> `.message` and `.status`. Example (Gemini):
->
-> ```js
-> const r = await Net.call('gemini', '/models/gemini-3.5-flash:generateContent', {
->   method: 'POST',
->   body: { contents: [{ parts: [{ text: prompt }] }] },
-> });
-> const text = r.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-> ```
->
-> Known services include `gemini`, `openai`, `anthropic`, `gmail`, `tasks`, `outlook`, `github`, `weather`, and
-> others in `lib/services.js`. Rewrite my tool to follow all of this. Change nothing
-> outside the HTML file.
-> Prefer pasting **Copy fix-hang prompt** from the phone (includes full capabilities).
+> My files HTML only. Guard blocks `fetch` — use `Net.call`. Do not edit native config.
+> HOW YOU RESPOND then rewrite the HTML only. Paste: **Copy fix-hang prompt**.
+
+### Write prompt (AI-assisted)
+
+```js
+const { text, service, plan, builder } = await SHELF_AI.draft({
+  kind: 'html', // or 'live' | 'fix'
+  problem: 'Log volunteer hours and remind me at 8pm',
+});
+// text = plan + builder instructions + full capabilityAppendix (Shelf-appended)
+```
+
+Prefer the phone UI. First available key: gemini → openai → anthropic.

@@ -52,6 +52,25 @@
     font-family: var(--mono); font-size: 11.5px; color: var(--deep);
     margin-top: 8px; line-height: 1.45;
   }
+  .ai-field {
+    width: 100%; box-sizing: border-box;
+    font-family: var(--sans); font-size: 14px; line-height: 1.5;
+    color: var(--ink); background: var(--card);
+    border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 10px 12px; margin: 8px 0 0;
+  }
+  textarea.ai-field { resize: vertical; min-height: 88px; }
+  select.ai-field { cursor: pointer; }
+  .ai-field:focus-visible { outline: 2px solid var(--tab); outline-offset: 1px; }
+  .ai-draft-out {
+    margin-top: 12px; max-height: 320px; overflow: auto;
+    font-family: var(--mono); font-size: 11.5px; line-height: 1.55;
+    background: var(--deep); color: #DCE5E0;
+    padding: 10px 12px; border-radius: var(--radius);
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .ai-draft-out[hidden] { display: none; }
+  .ai-hint { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; line-height: 1.45; }
 </style>
 </head>
 <body>
@@ -64,7 +83,7 @@
 
 <p class="lead" style="margin-top:14px">
   <b>What Shelf will lend a tool — and what it will not.</b>
-  HTML file tools and live websites use different doors. Copy the matching AI prompt under <b>For an AI</b>.
+  Under <b>For an AI</b>, copy the rules yourself or (with a key) ask Shelf to draft a builder prompt for Cursor / Claude / ChatGPT. Shelf does not write the HTML.
 </p>
 
 <div class="modes">
@@ -299,17 +318,46 @@ function buildBrief() {
   }
 
   lines.push('');
-  lines.push('Prefer copying SHELF_AI.htmlTool() or SHELF_AI.liveWebsite() from this screen — they are tailored.');
+  lines.push('On the phone: What tools can do → For an AI. Copy rules always available; optional Write prompt drafts a plan for an external builder AI (Shelf does not write the HTML). Every paste includes the full capability list.');
   return lines.join('\n');
 }
 
-(function drawAi() {
+(async function drawAi() {
   const root = document.getElementById('p-ai');
   const brief = buildBrief();
+  let lastDraft = '';
+  const aiService = await SHELF_AI.pickAiService();
+
   let html = `
     <p class="lead" style="margin:0 0 12px">
-      Copy the prompt that matches what you are building. HTML file tools and live websites are different.
+      Shelf drafts builder prompts for your other AI — it does not generate the HTML file.
+      Every paste includes the full capability list. HTML file tools and live websites are different kinds.
     </p>
+
+    <div class="cap">
+      <h3>Write a prompt for this problem</h3>
+      <p>Describe what you want. Shelf reviews it and returns a plan plus a paste you take to Cursor, Claude, or ChatGPT.</p>
+      <label class="ai-hint" for="ai-kind">Kind</label>
+      <select class="ai-field" id="ai-kind">
+        <option value="html">HTML file tool</option>
+        <option value="live">Live website</option>
+        <option value="fix">Fix hang</option>
+      </select>
+      <label class="ai-hint" for="ai-problem">Problem</label>
+      <textarea class="ai-field" id="ai-problem" rows="4" placeholder="e.g. Log volunteer hours, remind me at 8pm, and show a total on the home strip."></textarea>
+      <div class="acts" style="margin-top:10px">
+        <button type="button" class="btn" id="ai-write"${aiService ? '' : ' disabled'}>Write prompt</button>
+        <button type="button" class="btn" id="ai-copy-draft" hidden>Copy draft</button>
+      </div>
+      <p class="ai-hint" id="ai-write-hint">${
+        aiService
+          ? 'Uses your ' + aiService + ' key (Connect → Advanced). Static Copy rules below still work if you skip this.'
+          : 'Add a Gemini, OpenAI, or Claude key under Connect → Advanced to enable Write prompt. Copy rules below always work.'
+      }</p>
+      <pre class="ai-draft-out" id="ai-draft-out" hidden></pre>
+    </div>
+
+    <div class="group">Copy rules (always available)</div>
     <div class="cap">
       <h3>1. HTML file tool</h3>
       <p>My files → Add a tool, Pick from GitHub, or Add from link. One .html file. Store / Phone / Net injected. No CDN.</p>
@@ -344,6 +392,7 @@ function buildBrief() {
     }
   }
   root.innerHTML = html;
+
   document.getElementById('copy-html').onclick = () =>
     copy(SHELF_AI.htmlTool(), 'HTML-tool prompt copied.');
   document.getElementById('copy-live').onclick = () =>
@@ -351,6 +400,39 @@ function buildBrief() {
   document.getElementById('copy-fix').onclick = () =>
     copy(SHELF_AI.fixHang(), 'Fix-hang prompt copied.');
   document.getElementById('copy-all').onclick = () => copy(brief, 'Full brief copied.');
+
+  const writeBtn = document.getElementById('ai-write');
+  const copyDraftBtn = document.getElementById('ai-copy-draft');
+  const outEl = document.getElementById('ai-draft-out');
+  const hintEl = document.getElementById('ai-write-hint');
+
+  writeBtn.onclick = async () => {
+    const kind = document.getElementById('ai-kind').value;
+    const problem = document.getElementById('ai-problem').value;
+    writeBtn.disabled = true;
+    say('Writing prompt…');
+    outEl.hidden = true;
+    copyDraftBtn.hidden = true;
+    try {
+      const r = await SHELF_AI.draft({ kind, problem });
+      lastDraft = r.text;
+      outEl.textContent = r.text;
+      outEl.hidden = false;
+      copyDraftBtn.hidden = false;
+      hintEl.textContent = 'Drafted with ' + r.service + '. Copy into your builder AI. Full capabilities are included at the end.';
+      say('Prompt ready — copy it into your builder AI.');
+    } catch (err) {
+      say(err.message || String(err));
+    } finally {
+      writeBtn.disabled = !(await SHELF_AI.pickAiService());
+    }
+  };
+
+  copyDraftBtn.onclick = () => {
+    if (!lastDraft) return say('Write a prompt first.');
+    copy(lastDraft, 'Draft copied.');
+  };
+
   root.addEventListener('click', ev => {
     const btn = ev.target.closest('[data-copy-id]');
     if (!btn) return;
