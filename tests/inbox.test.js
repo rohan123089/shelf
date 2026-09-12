@@ -56,6 +56,7 @@ describe('Inbox', () => {
     win.Audit = {
       write(e) { writes.push(e); },
     };
+    win.__ShelfAudit = win.Audit;
     const msg = await win.Inbox._handleIncoming({
       title: 'Pi online',
       body: 'secret payload',

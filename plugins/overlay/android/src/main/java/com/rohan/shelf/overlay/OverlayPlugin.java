@@ -266,7 +266,7 @@ public class OverlayPlugin extends Plugin {
      */
     @PluginMethod
     public void setWash(PluginCall call) {
-        double level = call.getDouble("level", 0);
+        double level = call.getDouble("level", 0.0);
         if (level < 0) level = 0;
         if (level > 1) level = 1;
         final float lvl = (float) level;

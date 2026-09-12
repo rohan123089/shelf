@@ -259,13 +259,19 @@ window.SERVICES = {
     base: 'https://places.googleapis.com/v1',
     auth: { in: 'header', name: 'X-Goog-Api-Key' },
     builtinKey: _S.maps,
-    headers: { 'X-Goog-FieldMask': 'places.displayName,places.id' },
+    headers: {
+      'X-Goog-FieldMask':
+        'places.displayName,places.formattedAddress,places.location,places.id',
+    },
     test: {
       path: '/places:searchText',
       method: 'POST',
       body: { textQuery: 'library Downers Grove' },
     },
-    help: 'Search and autocomplete. Restrict the key to this app first.',
+    help:
+      'Search and geocode for tools: Net.call("places","search",{query,lat,lon}) → ' +
+      '[{name,address,lat,lon}] nearest-first; Net.call("places","geocode",{address}) → ' +
+      '{lat,lon,address}. Raw Places paths still work. Restrict the key to this app first.',
     hint: 'AIza...',
   },
 

@@ -60,16 +60,19 @@
   }
 
   function refuse(url, how) {
-    const h = (window.Audit && Audit.host) ? Audit.host(url) : String(url).slice(0, 60);
-    if (window.Audit && Audit.write) {
-      Audit.write({
-        kind: 'blocked',
-        action: how,
-        target: h,
-        dir: 'out',
-        ok: false,
-        note: 'Direct call out of the app — refused.',
-      });
+    const audit = window.__ShelfAudit;
+    const h = (audit && audit.host) ? audit.host(url) : String(url).slice(0, 60);
+    if (audit && typeof audit.write === 'function') {
+      try {
+        audit.write({
+          kind: 'blocked',
+          action: how,
+          target: h,
+          dir: 'out',
+          ok: false,
+          note: 'Direct call out of the app — refused.',
+        });
+      } catch (_) { /* logging must never break the refuse path */ }
     }
     const e = new Error(
       `Blocked: this app tried to reach ${h} on its own.\n` +

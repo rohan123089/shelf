@@ -17,6 +17,10 @@
 (function () {
   'use strict';
 
+  function shelfAudit() {
+    return window.__ShelfAudit || null;
+  }
+
   const NS = '_inbox';
   const BODY_CAP = 500;
   const STASH_CAP = 100;
@@ -26,7 +30,11 @@
   let wired = false;
   let token = null;
 
+  // Capture before ToolAPI.lockParent fences Store.ns('_…').
+  const shellMakeNs =
+    window.Store && typeof Store.__ns === 'function' ? Store.__ns : null;
   function db() {
+    if (shellMakeNs) return shellMakeNs(NS);
     return Store.ns(NS);
   }
 
@@ -188,8 +196,8 @@
     const msg = envelopeFromPush(notification);
     const bytes = byteLen(JSON.stringify(msg));
 
-    if (window.Audit && Audit.write) {
-      Audit.write({
+    if (shelfAudit()) {
+      shelfAudit().write({
         kind: 'inbox',
         action: fromTap ? 'tap' : 'receive',
         target: msg.channel,
@@ -213,14 +221,15 @@
       try { fn(msg); } catch (_) {}
     }
 
-    if (window.Store && Store.on) {
+    if (window.Store) {
       try {
-        Store.ns(NS); /* ensure ns exists */
+        db(); /* ensure ns exists */
       } catch (_) {}
     }
     try {
-      if (window.Store && typeof Store.ns(NS).send === 'function') {
-        await Store.ns(NS).send({ kind: 'inbox', payload: msg });
+      const inboxDb = db();
+      if (typeof inboxDb.send === 'function') {
+        await inboxDb.send({ kind: 'inbox', payload: msg });
       }
     } catch (_) {}
 
@@ -237,8 +246,8 @@
       const t = ev && ev.value;
       if (!t) return;
       await setToken(t);
-      if (window.Audit && Audit.write) {
-        Audit.write({
+      if (shelfAudit()) {
+        shelfAudit().write({
           kind: 'inbox',
           action: 'register',
           target: 'fcm',
@@ -250,8 +259,8 @@
     });
 
     PN.addListener('registrationError', (err) => {
-      if (window.Audit && Audit.write) {
-        Audit.write({
+      if (shelfAudit()) {
+        shelfAudit().write({
           kind: 'inbox',
           action: 'register',
           target: 'fcm',
@@ -292,8 +301,8 @@
       await setChannels(list);
     }
     const sync = await syncTopic(ch, 'subscribe');
-    if (window.Audit && Audit.write) {
-      Audit.write({
+    if (shelfAudit()) {
+      shelfAudit().write({
         kind: 'inbox',
         action: 'subscribe',
         target: ch,
@@ -318,8 +327,8 @@
     const list = (await getChannels()).filter(c => c !== ch);
     await setChannels(list);
     const sync = await syncTopic(ch, 'unsubscribe');
-    if (window.Audit && Audit.write) {
-      Audit.write({
+    if (shelfAudit()) {
+      shelfAudit().write({
         kind: 'inbox',
         action: 'unsubscribe',
         target: ch,

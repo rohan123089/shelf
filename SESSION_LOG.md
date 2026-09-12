@@ -4,6 +4,52 @@ Newest entry on top. Cursor appends here at the end of a session with meaningful
 
 ---
 
+## 2026-09-12 — AI prompts: door access corrected
+
+**Was wrong:** HTML prompt preferred `window.Shelf` for phone (thin facade has no doors); only listed Reach “hard” doors; MANUAL still said Set up →.
+
+**Now:** HTML tools use `Phone.*` for permissions; Connect → **Phone** (popups) vs **Reach** (Settings); APIs fail-closed via `requireDoor`. Live sites use `Shelf.allow` / `requireDoor` / `status` after bridge. Synced `SHELF_AI`, AGENTS prompts, manual brief, MANUAL needs.
+
+---
+
+## 2026-09-12 — Door audit: every Phone/Reach permission
+
+**Doors** = permissions HTML tools use via `Phone.*` (Connect: **Phone** popups · **Reach** Settings).
+
+**Fixed:** `allow('notifications')` + notify/remind fail-closed; soft APIs (where/photo/scan/contacts/messages/listen) use `requireDoor`; calendar status falls back to ShelfCalendar; `notifyUnmute` requires door; mute policy persisted in SharedPreferences (listener can see it after process death). Tests: `tests/phone-doors.test.js`. On-device: `examples/doors-check.html`.
+
+**Already OK after earlier sync:** usage, overlay, launch, secureSettings plugin wiring. `secureSettings` still needs adb `pm grant … WRITE_SECURE_SETTINGS`.
+
+---
+
+## 2026-09-12 — Focus doors: sync + Connect UX
+
+**Audit:** Agent D plugins existed in `package.json` / `plugins/` but were missing from `android/capacitor.settings.gradle` — APK had no Usage/Overlay/Launch/NotifyPolicy/Display. `Phone.ask` never opens those (special Settings, not dialogs). Setup treated `prompt` as OK so Fix never showed.
+
+**Shipped:** `npx cap sync android` (all five in Gradle). Connect section named **Reach** (was “Focus doors”) — Enable per door + Enable all. Clearer `requireDoor` / AGENTS copy. Fixed build blockers: incoming `android:exported="true"`; OverlayPlugin `getDouble(..., 0.0)`. `assembleDebug` succeeds.
+
+---
+
+## 2026-09-12 — Compass: places shortcuts + watchOrientation
+
+**Shipped for [[Compass]]:** `Net.call('places','search',{query,lat,lon})` → `[{name,address,lat,lon}]` nearest-first; `Net.call('places','geocode',{address})` → `{lat,lon,address}` (via geocoding + shared maps key). Expanded Places FieldMask. `Phone.watchOrientation` / `watchHeading` stream heading + beta/gamma from deviceorientation(absolute). MANUAL + AGENTS updated.
+
+**Needs on phone:** `SECRETS.maps` (or Connect maps key) restricted to the app. Rebuild APK to pick up JS.
+
+---
+
+## 2026-09-12 — Doorman audit: lockParent broke Phone/Jobs
+
+**From:** Doorman HTML self-test on phone (14 pass / 22 fail). Most Phone fails shared one root cause: under `ToolAPI.lockParent`, `window.Audit` is a deny stub whose `write` is still a function — Phone/Jobs/Guard called it and threw (`Audit.write is not available` / `Audit.bytes is not a function`). Jobs.arm also needed unfenced `Store.__ns` for `_jobs`.
+
+**Fix:** Route shell logging through `window.__ShelfAudit` (Phone, Jobs, Outbox, Hub, Inbox, Guard, Net, Keys, Connections, Bus, Store). Sealed Audit still denies write but keeps `bytes`/`host`. Jobs/Inbox capture `Store.__ns` at load. Regression: `lockParent keeps Phone/Jobs working via __ShelfAudit`.
+
+**Not Shelf bugs in that run:** user-cancelled scan/photo/OCR; manual confirm fails (ask/allowSleep); Jobs if Doorman itself calls `Store.ns('_…')`.
+
+**Still open (vault Compass):** richer tilt/orientation if needed — `places` already listed in Doorman’s Net.services.
+
+---
+
 ## 2026-09-07 — AI copy prompts: wake + background limits
 
 **Updated:** `SHELF_AI.htmlTool()` / `liveWebsite()` in `manual.js`, AGENTS “prompts to paste”, Manual `buildBrief()` — full background story (arm vs registerBackgroundTask vs bus.wake), Grove weather example, `__shelfWake`, `requireDoor`, timing caveat (headless mainly on open). Phone → What tools can do → Copy HTML-tool prompt is the paste source.

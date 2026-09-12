@@ -12,6 +12,10 @@
 (function () {
   'use strict';
 
+  function shelfAudit() {
+    return window.__ShelfAudit || null;
+  }
+
   const WIRE_VERSION = 1;
   const HUB_NS = '_hub';
   const DOWN_PATH = 'shelf-sync/down';
@@ -65,7 +69,7 @@
       try { fn({ kind, envelope }); } catch (_) {}
     }
     if (window.Audit) {
-      Audit.write({
+      shelfAudit().write({
         kind: 'phone', action: 'hub-read', target: kind, dir: 'in',
         note: envelope.generatedAt,
       });

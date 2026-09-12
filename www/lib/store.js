@@ -326,9 +326,10 @@
   }
 
   function auditShared(action, target, size, ok, note) {
-    if (!window.Audit || !Audit.write) return;
+    const audit = window.__ShelfAudit;
+    if (!audit || typeof audit.write !== 'function') return;
     try {
-      Audit.write({
+      audit.write({
         kind: 'shared',
         action,
         target: String(target || ''),
@@ -363,7 +364,8 @@
       await assertGrant('publish', ch);
       const payload = withVersion(value);
       await sharedDb().set(ch, payload);
-      const size = window.Audit && Audit.bytes ? Audit.bytes(payload) : 0;
+      const size = window.__ShelfAudit && window.__ShelfAudit.bytes
+        ? window.__ShelfAudit.bytes(payload) : 0;
       auditShared('publish', ch, size, true);
       announce({ type: 'shared', ns: nsName, key });
       if (window.Jobs && Jobs.wakeConsumers) {
@@ -393,7 +395,8 @@
         auditShared('read', ch, 0, true, 'empty');
         return fallback;
       }
-      const size = window.Audit && Audit.bytes ? Audit.bytes(v) : 0;
+      const size = window.__ShelfAudit && window.__ShelfAudit.bytes
+        ? window.__ShelfAudit.bytes(v) : 0;
       auditShared('read', ch, size, true);
       return v;
     },

@@ -416,11 +416,11 @@ await Phone.ask()              // all permissions. Home screen Connect runs this
 Permissions: the home screen **Connect** button asks for notifications, calendar,
 location, camera, contacts, microphone, and barcode scanning in one pass. First
 launch runs the same thing. Tools still re-ask when they use a capability, in case
-something was denied. **Usage access**, **Notification access**, and **Display over
-other apps** are special system settings — Set up lists them; tools call
-`Phone.allow('usage'|'notifyPolicy'|'overlay')` to open the matching settings
-screen. Batch `Phone.ask` only reports those statuses; it does not yank you into
-those screens. Launch intercept (AccessibilityService) is not available yet.
+something was denied. **Usage access**, **Notification access**, **Display over
+other apps**, and **Launch intercept** are special system settings — Connect →
+**Reach** lists them; tools call `Phone.allow` / `Phone.requireDoor` to open
+the matching Settings screen. Batch `Phone.ask` only reports those statuses; it does
+not yank you into those screens (they are not runtime popups).
 
 ### Notifications
 
@@ -743,8 +743,9 @@ await Phone.launchStatus();
 await Phone.launchDisarm();
 ```
 
-Hard doors (`usage`, `notifyPolicy`, `overlay`, `launch`, `secureSettings`) go through
-`Phone.requireDoor(name)` (APIs call it for you). No silent grant.
+Hard doors and soft doors alike go through `Phone.requireDoor(name)` when an API
+needs them (APIs call it for you). Reach doors open system Settings; Phone doors
+use the normal Android popup. No silent grant.
 
 ### Settings screens + grayscale
 
@@ -811,6 +812,11 @@ the OAuth client.
 ```js
 const me = await Phone.where();              // { lat, lng, accuracy }
 Phone.metresBetween(me, { lat, lng });       // distance, in metres
+
+const off = Phone.watchOrientation(o => {
+  // o.heading (0–360), o.beta / o.gamma (tilt), o.absolute
+});
+// Phone.watchHeading(fn) is the same stream. Call off() to stop.
 ```
 
 ### Maps — read this before touching the Google Maps APIs
@@ -820,9 +826,16 @@ Phone.directions('DuPage PADS, Wheaton IL');   // opens the map app. free. no ke
 Phone.showOnMap(41.79, -88.01, 'Anchor partner');
 ```
 
-**These are free and need no key.** Reach for the `geocoding` / `places` / `distance`
-services only when the tool needs the *data* — coordinates, travel times — not a map on
-screen. Opening the map app is almost always the right answer, and it costs nothing.
+**These are free and need no key.** When the tool needs *data* (coordinates, nearest branch), use:
+
+```js
+const hits = await Net.call('places', 'search', { query: "Trader Joe's", lat, lon });
+// → [{ name, address, lat, lon }, …] nearest-first
+const spot = await Net.call('places', 'geocode', { address: '6400 College Rd, Lisle IL' });
+// → { lat, lon, address }
+```
+
+Same maps key as `geocoding` / raw `places` / `distance` (`SECRETS.maps` or Connect). Do **not** ask Gemini to invent addresses — it hallucinates. Opening the map app is still right when you only need a pin on screen.
 
 ### Camera, codes, contacts, files
 
@@ -967,7 +980,9 @@ full capability list.
 > 5. Never `fetch()` / XHR / WebSocket — only `Net.call(service, path, opts)`. Guard may
 >    hang with no error in a loaded tool; that is design, not Capacitor/CORS.
 > 6. Never put an API key or OAuth token in the code. Name a service; Net attaches it.
-> 7. Prefer `window.Shelf`; older `Phone.*` / Outbox / Hub remain. Gate on `Phone.isNative` when useful.
+> 7. Device powers: use `Phone.*` (full surface). HTML `window.Shelf` is a thin helper
+>    (notify, contacts, sms, camera, ocr, fs, outbox, schedule) — not permission doors.
+>    Gate on `Phone.isNative` when useful.
 > 8. Background — cannot keep a WebView alive:
 >    - `Jobs.arm` / `application/shelf-job` — fixed steps; ~15m+ tick can fire **notify**
 >      while backgrounded; store/net catch up when Shelf opens.
@@ -979,10 +994,16 @@ full capability list.
 >    No `setInterval` / service workers after leave.
 > 9. Optional: `application/shelf-share`, `shelf-source`, `shelf-need`, `shelf-inbox`,
 >    `shelf-manifest`, `shelf-job`.
-> 10. Calendar / contacts / SMS = phone permissions. Cloud mail/GitHub = Connect sign-in.
->     AI keys = Connect → Advanced. Inbound from outside = Inbox / `shelf_fn`.
-> 11. Hard Phone doors (`usage`, `notifyPolicy`, `overlay`, `launch`, `secureSettings`):
->     `Phone.requireDoor(name)` or `allow()` before use.
+> 10. Permissions = doors. User grants under Connect:
+>     **Phone** (popup): notifications, calendar, location, camera, contacts, messages,
+>     microphone, scan — Connect → Phone → Ask.
+>     **Reach** (Settings): usage, notifyPolicy, overlay, launch, secureSettings —
+>     Connect → Reach → Enable. `secureSettings` also needs adb `WRITE_SECURE_SETTINGS`
+>     (or use `Phone.grayscaleLevel` wash).
+> 11. Code: call the `Phone.*` API (fail-closed via `requireDoor`), or
+>     `Phone.requireDoor(name)` / `Phone.allow(name)`. `Phone.ask()` only opens Phone
+>     popups. Cloud mail/GitHub = Connect sign-in. AI keys = Connect → Advanced.
+>     Inbound = Inbox / `shelf_fn`.
 >
 > APIs: prefer built-in `Net.call('weather'|'pubmed'|…)`. New host → `application/shelf-need`
 > in the HTML (never `Connections.add()` from the tool). Cross-tool:
@@ -990,8 +1011,8 @@ full capability list.
 > (`bus.wake: true` or pattern list). Grove-style: `registerBackgroundTask` + weather Net.call
 > + maybe `Phone.notify` in the `__shelfBackgroundMode` branch.
 >
-> DOORS: `Shelf` · `Net.call` · `Store.ns` · `Store.publish`/`shared` · `Bus` · `Jobs` /
-> shelf-job / `registerBackgroundTask` · `Inbox` · `Phone.*` (`requireDoor`).
+> DOORS: `Phone.*` (permissions) · `Net.call` · `Store.ns` · `Store.publish`/`shared` · `Bus` ·
+> `Jobs` / shelf-job / `registerBackgroundTask` · `Inbox` · thin `Shelf` helpers.
 > Unknown host without shelf-need → STOP.
 >
 > Build one self-contained HTML tool that does: \<what I want\>.
@@ -1025,6 +1046,15 @@ full capability list.
 > Live re-eval / `bus.wake` / shelf-manifest are **HTML My files** features, not live-site bridge doors.
 > Add a “Test Shelf notification” control visible only when embedded.
 >
+> PERMISSION DOORS (when embedded)
+> User grants under Shelf Connect — not inside your site:
+> **Phone** (popup): notifications, calendar, location, camera, contacts, messages,
+> microphone, scan — Connect → Phone → Ask.
+> **Reach** (Settings): usage, notifyPolicy, overlay, launch, secureSettings —
+> Connect → Reach → Enable. Code: `Shelf.requireDoor` / `Shelf.allow` / `Shelf.status`,
+> or just call `Shelf.where` / `Shelf.overlayShow` / … (fail-closed).
+> `secureSettings` needs adb `WRITE_SECURE_SETTINGS` (or `Shelf.grayscaleLevel` wash).
+>
 > DATA SPLIT
 > Shared / multi-user → keep Firebase. Phone-local prefs → `Shelf.store('ns')` or Jobs.
 > `Store.update` cannot cross the bridge — use get/set.
@@ -1034,7 +1064,7 @@ full capability list.
 > text, contacts, messages, addEvent, listEvents, saveFile, pickFile, directions,
 > showOnMap, usage, usageActive, notifyMute, notifyUnmute, overlayShow, overlayHide,
 > launchArm, launchDisarm, launchStatus, launchIntercept, settingsOpen, grayscale,
-> grayscaleLevel, requireDoor,
+> grayscaleLevel, allow, requireDoor, status,
 > store(ns), net(service, path, opts), accounts*, authCredential('google'),
 > jobsArm/Cancel/List/Run/RegisterBackgroundTask/CancelBackgroundTask/BackgroundCheckComplete,
 > inboxSubscribe/Unsubscribe/List/Recent, and `Shelf.call('Phone.scan', [])` for any bridged op.
@@ -1049,7 +1079,7 @@ full capability list.
 > do not register a second FCM path inside the live site for Shelf wake.
 >
 > Open: Shelf → My files → Open live site → this https URL.
-> Notifications need Connect → Notifications allowed.
+> Notifications: Connect → Phone → Ask. Reach doors: Connect → Reach → Enable.
 > Do **not** register Shelf as a Firebase Android app just for local `Shelf.notify`.
 > (Shelf's own FCM inbound is separate — Connect → Inbound.)
 >

@@ -16,6 +16,7 @@ function loadShared() {
       catch (_) { return 0; }
     },
   };
+  win.__ShelfAudit = win.Audit;
   loadLibs(win, ['www/lib/store.js', 'www/lib/bus.js', 'www/lib/incoming.js']);
   win.__writes = writes;
   return win;

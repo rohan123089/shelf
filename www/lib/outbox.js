@@ -13,6 +13,10 @@
 (function () {
   'use strict';
 
+  function shelfAudit() {
+    return window.__ShelfAudit || null;
+  }
+
   const WIRE_VERSION = 1;
   const DEVICE = 'phone';
   const OUTBOX_NS = '_outbox';
@@ -359,7 +363,7 @@
     }
     await saveItems(pending);
     if (window.Audit) {
-      Audit.write({
+      shelfAudit().write({
         kind: 'phone', action: 'outbox-push', target: 'outbox', dir: 'local',
         note: added + ' added',
       });
@@ -407,7 +411,7 @@
     };
     const file = await writeContainer(path, await sealJson(attachment, key));
     if (window.Audit) {
-      Audit.write({
+      shelfAudit().write({
         kind: 'phone', action: 'outbox-attachment', target: name, dir: 'out',
         out: file.bytes,
       });
@@ -469,7 +473,7 @@
       } catch (err) {
         lanOk = false;
         if (window.Audit) {
-          Audit.write({
+          shelfAudit().write({
             kind: 'phone', action: 'outbox-lan', target: 'outbox_lan', dir: 'out',
             ok: false, note: (err && err.message) || 'failed',
           });
@@ -486,7 +490,7 @@
     await writeCursor(mergedWatermarks, key);
 
     if (window.Audit) {
-      Audit.write({
+      shelfAudit().write({
         kind: 'phone', action: 'outbox-flush', target: path, dir: 'out',
         out: file.bytes, note: pending.length + ' items · ' + (reason || 'flush'),
       });

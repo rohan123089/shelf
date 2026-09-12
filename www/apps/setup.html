@@ -82,11 +82,28 @@
 
 <section class="sec">
   <h2>Phone</h2>
+  <p class="help">
+    Ask for all covers normal Android prompts (notifications, calendar, camera, …).
+    Reach doors (below) are separate — they open system Settings screens, not popups.
+  </p>
   <div class="strip" style="border:0; padding:0; gap:8px; margin-bottom:10px">
     <button class="btn" id="ask">Ask for all</button>
     <button class="btn" id="refresh-perms">Refresh</button>
   </div>
   <div id="perms"></div>
+</section>
+
+<section class="sec">
+  <h2>Reach</h2>
+  <p class="help">
+    Doors that reach past a tool into other apps and the OS (wash, mute, launch Home, usage stats).
+    Each Enable tap opens a system Settings screen — turn Shelf on there, return, then Refresh.
+    These never show a normal permission popup. Not only for Focus tools — any HTML tool can use them.
+  </p>
+  <div class="strip" style="border:0; padding:0; gap:8px; margin-bottom:10px">
+    <button class="btn" id="enable-reach">Enable all Reach doors</button>
+  </div>
+  <div id="reach-perms"></div>
 </section>
 
 <section class="sec">
@@ -246,23 +263,37 @@ const LABELS = {
   messages: { title: 'Messages', hint: 'Read SMS on this phone' },
   microphone: { title: 'Microphone', hint: 'Speech to text' },
   scan: { title: 'Barcode scan', hint: 'Camera for codes' },
-  usage: { title: 'Usage access', hint: 'Which apps were in the foreground (system settings)' },
-  notifyPolicy: { title: 'Notification access', hint: 'Mute or block other apps’ notifications (system settings)' },
-  overlay: { title: 'Overlay', hint: 'Draw over other apps (system settings)' },
-  launch: { title: 'Launch intercept', hint: 'Accessibility — send Home when a listed app opens' },
-  secureSettings: { title: 'Secure settings (grayscale)', hint: 'ADB grant WRITE_SECURE_SETTINGS, or open Color correction by hand' },
+  usage: { title: 'Usage access', hint: 'Which apps were in the foreground — Settings → Usage access' },
+  notifyPolicy: { title: 'Notification access', hint: 'Mute other apps’ notifications — Settings → Notification access' },
+  overlay: { title: 'Display over other apps', hint: 'Wash / Focus overlay — Settings → Display over other apps' },
+  launch: { title: 'Launch intercept', hint: 'Send Home when a listed app opens — Settings → Accessibility → Shelf launch intercept' },
+  secureSettings: { title: 'System grayscale (optional)', hint: 'True OS mono needs adb: pm grant … WRITE_SECURE_SETTINGS. Tools can use overlay wash without this.' },
 };
+
+const RUNTIME_DOORS = [
+  'notifications', 'calendar', 'location', 'camera', 'contacts',
+  'messages', 'microphone', 'scan',
+];
+const REACH_DOORS = [
+  'overlay', 'notifyPolicy', 'launch', 'usage', 'secureSettings',
+];
 
 const note = document.getElementById('note');
 const say = t => { note.textContent = t; };
 let generatedHubKey = null;
 
-function ok(v) {
+function runtimeOk(v) {
+  // prompt = not asked yet — Ask for all handles that; Fix only for denied.
   return v === 'granted' || v === 'prompt' || v === 'limited';
 }
-function stateClass(v) {
+function reachGranted(v) {
+  return v === 'granted' || v === 'limited';
+}
+function stateClass(v, { reach } = {}) {
   if (v === 'granted' || v === 'limited') return 'ok';
-  if (v === 'unavailable' || v === 'prompt') return 'mid';
+  if (v === 'unavailable') return 'mid';
+  if (reach && v === 'prompt') return 'mid'; // needs Enable → Settings
+  if (!reach && v === 'prompt') return 'mid';
   return 'bad';
 }
 function msg(el, text, good) {
@@ -271,50 +302,55 @@ function msg(el, text, good) {
   el.className = 'msg ' + (good ? 'ok' : 'bad');
 }
 
-function drawPerms(results) {
-  const order = Phone.PERM_ORDER || Object.keys(results);
-  document.getElementById('perms').innerHTML = order.map(k => {
+const FOCUS_HINTS = {
+  usage: 'Turn on Shelf under Usage access, then come back and tap Refresh.',
+  notifyPolicy: 'Turn on Shelf under Notification access, then come back and tap Refresh.',
+  overlay: 'Allow Shelf to display over other apps, then come back and tap Refresh.',
+  launch: 'Turn on Shelf launch intercept under Accessibility, then come back and tap Refresh.',
+  secureSettings:
+    'Opened settings. For automatic system grayscale: adb shell pm grant com.rohan.shelf android.permission.WRITE_SECURE_SETTINGS — or use Color correction by hand. Overlay wash does not need this. Then Refresh.',
+};
+
+async function openDoor(key) {
+  if (REACH_DOORS.includes(key) && Phone.allow) {
+    await Phone.allow(key);
+    say(FOCUS_HINTS[key] || 'Enable Shelf in Settings, then Refresh.');
+    return;
+  }
+  await Phone.openAppSettings();
+  say('Turn the permission on, then come back and tap Refresh.');
+}
+
+function drawDoorCards(hostId, keys, results, { reach }) {
+  const host = document.getElementById(hostId);
+  if (!host) return;
+  host.innerHTML = keys.map(k => {
     const v = results[k] || 'unknown';
     const L = LABELS[k] || { title: k, hint: '' };
-    const fix = (!ok(v) && v !== 'unavailable')
-      ? `<div class="acts"><button type="button" data-fix="${k}">Fix in settings</button></div>`
-      : '';
+    let action = '';
+    if (v === 'unavailable') {
+      action = `<div class="meta">Not in this build — install a release that includes Reach plugins, then Refresh.</div>`;
+    } else if (reach && !reachGranted(v)) {
+      action = `<div class="acts"><button type="button" data-door="${k}">Enable</button></div>`;
+    } else if (!reach && !runtimeOk(v) && v !== 'unavailable') {
+      action = `<div class="acts"><button type="button" data-door="${k}">Fix in settings</button></div>`;
+    }
     return `<div class="card">
       <div class="card-head">
         <div>
           <b>${L.title}</b>
           <div class="meta">${L.hint}</div>
-          ${fix}
+          ${action}
         </div>
-        <span class="state ${stateClass(v)}">${v}</span>
+        <span class="state ${stateClass(v, { reach })}">${v}</span>
       </div>
     </div>`;
   }).join('');
 
-  document.getElementById('perms').querySelectorAll('[data-fix]').forEach(btn => {
+  host.querySelectorAll('[data-door]').forEach(btn => {
     btn.onclick = async () => {
-      const key = btn.getAttribute('data-fix');
       try {
-        // Special settings doors open their own screens; other denials use App info.
-        if (key === 'usage' && Phone.allow) {
-          await Phone.allow('usage');
-          say('Turn on Shelf under Usage access, then come back and tap Refresh.');
-        } else if (key === 'notifyPolicy' && Phone.allow) {
-          await Phone.allow('notifyPolicy');
-          say('Turn on Shelf under Notification access, then come back and tap Refresh.');
-        } else if (key === 'overlay' && Phone.allow) {
-          await Phone.allow('overlay');
-          say('Allow Shelf to display over other apps, then come back and tap Refresh.');
-        } else if (key === 'launch' && Phone.allow) {
-          await Phone.allow('launch');
-          say('Turn on Shelf launch intercept under Accessibility, then come back and tap Refresh.');
-        } else if (key === 'secureSettings' && Phone.allow) {
-          await Phone.allow('secureSettings');
-          say('Opened Accessibility. For automatic grayscale: adb shell pm grant com.rohan.shelf android.permission.WRITE_SECURE_SETTINGS — or toggle Color correction by hand. Then Refresh.');
-        } else {
-          await Phone.openAppSettings();
-          say('Turn the permission on, then come back and tap Refresh.');
-        }
+        await openDoor(btn.getAttribute('data-door'));
       } catch (e) {
         say(e.message || String(e));
       }
@@ -322,16 +358,17 @@ function drawPerms(results) {
   });
 }
 
+function drawPerms(results) {
+  drawDoorCards('perms', RUNTIME_DOORS, results, { reach: false });
+  drawDoorCards('reach-perms', REACH_DOORS, results, { reach: true });
+}
+
 async function refreshPerms() {
   if (!window.Phone || !Phone.isNative) {
     say('Open Shelf on your phone to manage permissions.');
-    drawPerms({
-      notifications: 'unavailable', calendar: 'unavailable', location: 'unavailable',
-      camera: 'unavailable', contacts: 'unavailable', messages: 'unavailable',
-      microphone: 'unavailable', scan: 'unavailable', usage: 'unavailable',
-      notifyPolicy: 'unavailable', overlay: 'unavailable',
-      launch: 'unavailable', secureSettings: 'unavailable',
-    });
+    const blank = {};
+    RUNTIME_DOORS.concat(REACH_DOORS).forEach(k => { blank[k] = 'unavailable'; });
+    drawPerms(blank);
     return;
   }
   const r = await Phone.status();
@@ -736,6 +773,29 @@ document.getElementById('hub-sync-refresh').onclick = async () => {
 };
 
 document.getElementById('refresh-perms').onclick = refreshPerms;
+document.getElementById('enable-reach').onclick = async () => {
+  const btn = document.getElementById('enable-reach');
+  btn.disabled = true;
+  try {
+    if (!Phone.isNative) {
+      say('Reach doors need the installed app.');
+      return;
+    }
+    // Open each Settings screen in turn; user grants between hops.
+    // Skip secureSettings in the batch — optional / needs adb; overlay wash is enough for most tools.
+    const batch = ['overlay', 'notifyPolicy', 'launch', 'usage'];
+    for (const door of batch) {
+      say('Opening Settings for ' + (LABELS[door] && LABELS[door].title || door) + '…');
+      await Phone.allow(door);
+    }
+    say('Enable Shelf on each Settings screen that opened, then tap Refresh. System grayscale is optional (Enable under Secure settings if you want it).');
+    await refreshPerms();
+  } catch (e) {
+    say(e.message || String(e));
+  } finally {
+    btn.disabled = false;
+  }
+};
 document.getElementById('ask').onclick = async () => {
   const btn = document.getElementById('ask');
   btn.disabled = true;
@@ -748,7 +808,7 @@ document.getElementById('ask').onclick = async () => {
     const r = await Phone.ask();
     await Store.ns('_shell').set('asked', true);
     drawPerms(r);
-    say('Phone permissions updated.');
+    say('Phone prompts updated. Reach doors (below) still need Enable — they open system Settings, not popups.');
   } catch (e) {
     say(e.message || String(e));
   } finally {

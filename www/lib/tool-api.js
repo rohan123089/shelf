@@ -408,11 +408,18 @@
       Share,
       SERVICES: readOnlyServices(from.SERVICES),
       Audit: {
-        // Tools do not write the log; Net/Phone on the parent do.
+        // Tools do not write the log; Net/Phone use window.__ShelfAudit.
+        // bytes/host stay available — they are size/URL helpers, not the ledger.
         write: deny('Audit.write'),
         around: deny('Audit.around'),
         entries: deny('Audit.entries'),
         clear: deny('Audit.clear'),
+        bytes: from.Audit && from.Audit.bytes
+          ? from.Audit.bytes.bind(from.Audit)
+          : (v => (v == null ? 0 : String(v).length)),
+        host: from.Audit && from.Audit.host
+          ? from.Audit.host.bind(from.Audit)
+          : (u => String(u || '').slice(0, 60)),
       },
       Guard: guardForTool(),
     };

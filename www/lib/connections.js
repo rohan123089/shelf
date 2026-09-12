@@ -92,10 +92,12 @@
       window.SERVICES[conn.id] = { ...saved[conn.id], userAdded: true };
 
       // Opening a new door is itself an event worth recording.
-      (window.__ShelfAudit || Audit).write({
-        kind: 'conn', action: 'added', target: h, dir: 'local',
-        note: `${conn.label} — this app may now reach ${h}`,
-      });
+      if (window.__ShelfAudit) {
+        window.__ShelfAudit.write({
+          kind: 'conn', action: 'added', target: h, dir: 'local',
+          note: `${conn.label} — this app may now reach ${h}`,
+        });
+      }
 
       return saved[conn.id];
     },
@@ -116,10 +118,12 @@
       if (window.__ShelfKeyVault) await __ShelfKeyVault.clear(id);
       else if (window.Keys) await Keys.clear(id);   // the key goes with it
 
-      (window.__ShelfAudit || Audit).write({
-        kind: 'conn', action: 'removed', target: host(gone.base) || id, dir: 'local',
-        note: `${gone.label} — no longer reachable`,
-      });
+      if (window.__ShelfAudit) {
+        window.__ShelfAudit.write({
+          kind: 'conn', action: 'removed', target: host(gone.base) || id, dir: 'local',
+          note: `${gone.label} — no longer reachable`,
+        });
+      }
     },
 
     /** Only the ones added from the phone. */

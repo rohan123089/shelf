@@ -165,7 +165,7 @@ public class NotifyPolicyPlugin extends Plugin {
             }
         }
 
-        NotifyPolicyState.get().setMute(enabled, pkgs);
+        NotifyPolicyState.setMute(getContext(), enabled, pkgs);
 
         // Optional DND assist when policy access is granted and muting all.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && hasPolicyAccess()) {
@@ -193,13 +193,13 @@ public class NotifyPolicyPlugin extends Plugin {
     }
 
     private JSObject muteSnapshot() {
-        NotifyPolicyState st = NotifyPolicyState.get();
+        Context ctx = getContext();
         JSObject ret = new JSObject();
-        ret.put("enabled", st.isMuteEnabled());
-        ret.put("packageCount", st.packageCount());
+        ret.put("enabled", NotifyPolicyState.isMuteEnabled(ctx));
+        ret.put("packageCount", NotifyPolicyState.packageCount(ctx));
         ret.put("listening", hasListenerAccess());
         ret.put("policyAccess", hasPolicyAccess());
-        ret.put("cancelled", st.getCancelledCount());
+        ret.put("cancelled", NotifyPolicyState.getCancelledCount(ctx));
         return ret;
     }
 }

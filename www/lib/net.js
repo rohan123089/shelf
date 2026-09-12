@@ -123,6 +123,111 @@
     return path;
   }
 
+  function placesShortPath(path) {
+    return String(path || '').replace(/^\//, '').toLowerCase();
+  }
+
+  function metresBetween(a, b) {
+    if (!a || !b || a.lat == null || b.lat == null) return Infinity;
+    const R = 6371000;
+    const rad = d => d * Math.PI / 180;
+    const dLat = rad(b.lat - a.lat);
+    const dLng = rad(b.lon - a.lon);
+    const h = Math.sin(dLat / 2) ** 2 +
+      Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  function normalizePlace(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const name =
+      (raw.displayName && (raw.displayName.text || raw.displayName)) ||
+      raw.name ||
+      '';
+    const address = raw.formattedAddress || raw.address || '';
+    const loc = raw.location || raw.geometry && raw.geometry.location || {};
+    const lat = loc.latitude != null ? Number(loc.latitude)
+      : loc.lat != null ? Number(loc.lat) : null;
+    const lon = loc.longitude != null ? Number(loc.longitude)
+      : loc.lng != null ? Number(loc.lng) : null;
+    if (lat == null || lon == null || isNaN(lat) || isNaN(lon)) return null;
+    return {
+      name: String(name || address || 'Place'),
+      address: String(address || ''),
+      lat,
+      lon,
+    };
+  }
+
+  /**
+   * Compass-friendly shortcuts on the places service:
+   *   Net.call('places', 'search', { query, lat, lon }) → [{name,address,lat,lon}]
+   *   Net.call('places', 'geocode', { address }) → {lat,lon,address}
+   * Raw Google paths (e.g. /places:searchText) still go through normally.
+   */
+  async function callPlacesFriendly(shortPath, opts, doors) {
+    if (shortPath === 'search') {
+      const query = opts.query || opts.textQuery ||
+        (opts.params && (opts.params.query || opts.params.textQuery));
+      if (!query) throw new Error('places search needs query.');
+      const lat = opts.lat != null ? Number(opts.lat)
+        : opts.params && opts.params.lat != null ? Number(opts.params.lat) : null;
+      const lon = opts.lon != null ? Number(opts.lon)
+        : opts.lng != null ? Number(opts.lng)
+        : opts.params && (opts.params.lon != null || opts.params.lng != null)
+          ? Number(opts.params.lon != null ? opts.params.lon : opts.params.lng)
+          : null;
+      const body = { textQuery: String(query) };
+      if (lat != null && lon != null && !isNaN(lat) && !isNaN(lon)) {
+        body.locationBias = {
+          circle: {
+            center: { latitude: lat, longitude: lon },
+            radius: Number(opts.radiusMeters) || 50000,
+          },
+        };
+      }
+      const raw = await doors.search('/places:searchText', {
+        method: 'POST',
+        body,
+        headers: {
+          'X-Goog-FieldMask':
+            'places.displayName,places.formattedAddress,places.location,places.id',
+        },
+      });
+      const list = Array.isArray(raw && raw.places) ? raw.places : [];
+      const out = [];
+      for (const p of list) {
+        const n = normalizePlace(p);
+        if (n) out.push(n);
+      }
+      if (lat != null && lon != null && !isNaN(lat) && !isNaN(lon)) {
+        const origin = { lat, lon };
+        out.sort((a, b) => metresBetween(origin, a) - metresBetween(origin, b));
+      }
+      return out;
+    }
+
+    if (shortPath === 'geocode') {
+      const address = opts.address || opts.query ||
+        (opts.params && (opts.params.address || opts.params.query));
+      if (!address) throw new Error('places geocode needs address.');
+      const raw = await doors.geocode(String(address));
+      const results = Array.isArray(raw && raw.results) ? raw.results : [];
+      const first = results[0];
+      if (!first || !first.geometry || !first.geometry.location) {
+        throw new Error('No geocode result for that address.');
+      }
+      const loc = first.geometry.location;
+      return {
+        lat: Number(loc.lat),
+        lon: Number(loc.lng),
+        address: String(first.formatted_address || address),
+      };
+    }
+
+    return null;
+  }
+
   /** Tool-facing catalog (no shellOnly hosts). */
   function services() {
     const out = [];
@@ -145,11 +250,30 @@
    *     method: 'POST',
    *     body: { contents: [{ parts: [{ text: 'hello' }] }] },
    *   });
+   *
+   * Places shortcuts for Compass-style tools:
+   *   Net.call('places', 'search', { query, lat, lon })
+   *   Net.call('places', 'geocode', { address })
    */
   async function call(serviceId, path = '', opts = {}) {
     // Connections added from the phone land in SERVICES asynchronously.
     if (window.Connections) await Connections.ready;
 
+    if (serviceId === 'places') {
+      const short = placesShortPath(path);
+      if (short === 'search' || short === 'geocode') {
+        return callPlacesFriendly(short, opts || {}, {
+          search: (p, o) => callRaw('places', p, o || {}),
+          geocode: (address) =>
+            callRaw('geocoding', '/json', { method: 'GET', params: { address } }),
+        });
+      }
+    }
+
+    return callRaw(serviceId, path, opts);
+  }
+
+  async function callRaw(serviceId, path = '', opts = {}) {
     const svc = (window.SERVICES || {})[serviceId];
     if (!svc) {
       throw new Error(
@@ -198,6 +322,11 @@
         if (p && p.email) key = p.email;
       }
 
+      // places + geocoding + distance share the maps builtin / Keys.maps entry.
+      if (!key && (serviceId === 'places' || serviceId === 'geocoding' || serviceId === 'distance')) {
+        key = await vault.get('maps') || await vault.get('geocoding') || await vault.get('places');
+      }
+
       if (key) {
         if (auth.in === 'header') headers[auth.name] = (auth.prefix || '') + key;
         else if (auth.in === 'query') params[auth.name] = key;
@@ -210,12 +339,17 @@
 
     // Every outside call gets written down: who called, where it went,
     // how much went out, how much came back. Never the contents.
-    return (window.__ShelfAudit || Audit).around({
+    // Prefer __ShelfAudit: lockParent seals window.Audit.write as a deny stub.
+    const audit = window.__ShelfAudit;
+    if (!audit || typeof audit.around !== 'function') {
+      return raw(url, { method, headers, body: opts.body || null, params });
+    }
+    return audit.around({
       kind: 'net',
       action: method.toLowerCase(),
       target: `${serviceId} ${callPath}`.trim(),
       dir: opts.body ? 'both' : 'in',
-      out: (window.__ShelfAudit || Audit).bytes(opts.body),
+      out: audit.bytes(opts.body),
     }, () => raw(url, { method, headers, body: opts.body || null, params }));
   }
 

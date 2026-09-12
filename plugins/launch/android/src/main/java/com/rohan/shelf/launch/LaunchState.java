@@ -11,8 +11,8 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Persisted launch-intercept policy. Survives WebView death — same shape as
- * notify-policy mute state. Never stores UI text; package names only.
+ * Persisted launch-intercept policy. Survives WebView death (SharedPreferences,
+ * same idea as notify-policy mute). Never stores UI text; package names only.
  */
 public final class LaunchState {
     private static final String PREFS = "shelf_launch";

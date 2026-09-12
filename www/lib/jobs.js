@@ -38,10 +38,18 @@
 (function () {
   'use strict';
 
+  function shelfAudit() {
+    return window.__ShelfAudit || null;
+  }
+
   // Capture before ToolAPI.lockParent replaces window.Store (sealed Store has no __ns).
-  const shellNs = (window.Store && (Store.__ns || Store.ns))
-    ? (Store.__ns || Store.ns).bind(Store)
-    : (name) => Store.ns(name);
+  // Prefer __ns (unfenced makeNs). Never close over sealed Store.ns.
+  const shellMakeNs =
+    window.Store && typeof Store.__ns === 'function' ? Store.__ns : null;
+  const shellNs = (name) => {
+    if (shellMakeNs) return shellMakeNs(name);
+    throw new Error('Jobs: shell Store.__ns is missing — load store.js before jobs.js.');
+  };
   const db = () => shellNs('_jobs');
   const appsDb = () => shellNs('_apps');
   const KEY = 'list';
@@ -261,8 +269,8 @@
       const trimmed = merged.length > maxKeep ? merged.slice(merged.length - maxKeep) : merged;
       await n.set(dataKey, trimmed);
       if (maxId != null) await n.set(wmKey, maxId);
-      if (window.Audit) {
-        Audit.write({
+      if (shelfAudit()) {
+        shelfAudit().write({
           kind: 'phone', action: 'messages-collect', target: step.ns, dir: 'in',
           note: added + ' new',
         });
@@ -292,8 +300,8 @@
     const list = await all();
     const job = list.find(j => j.id === id);
     if (!job) throw new Error('No job "' + id + '".');
-    if (window.__ShelfAudit || window.Audit) {
-      (window.__ShelfAudit || Audit).write({
+    if (shelfAudit()) {
+      shelfAudit().write({
         kind: 'phone', action: 'job-run', target: id, dir: 'local',
         note: (reason || 'manual') + ' · ' + (job.from || ''),
       });
@@ -521,8 +529,8 @@
   }
 
   function auditBg(id, ok, note) {
-    if (window.__ShelfAudit || window.Audit) {
-      (window.__ShelfAudit || Audit).write({
+    if (shelfAudit()) {
+      shelfAudit().write({
         kind: 'jobs',
         action: 'background',
         target: id,
@@ -757,8 +765,8 @@
       else list.push(job);
       await saveAll(list);
       await scheduleWake(job);
-      if (window.Audit) {
-        Audit.write({
+      if (shelfAudit()) {
+        shelfAudit().write({
           kind: 'phone', action: 'job-arm', target: job.id, dir: 'local',
           note: (job.from || '') + ' · next ' + new Date(job.nextRun).toLocaleString(),
         });
@@ -769,8 +777,8 @@
     async cancel(id) {
       const list = (await all()).filter(j => j.id !== id);
       await saveAll(list);
-      if (window.Audit) {
-        Audit.write({ kind: 'phone', action: 'job-cancel', target: id, dir: 'local' });
+      if (shelfAudit()) {
+        shelfAudit().write({ kind: 'phone', action: 'job-cancel', target: id, dir: 'local' });
       }
     },
 

@@ -155,16 +155,16 @@
       id: 'ask',
       group: 'Phone',
       title: 'Set up phone permissions',
-      plain: 'Asks for every permission tools need — notifications, calendar, location, camera, contacts, messages, microphone, barcode scanning. Usage access, Notification access, and Overlay are reported but not opened during batch ask (tools call Phone.allow(\'usage\'|\'notifyPolicy\'|\'overlay\') when needed). The Set up screen runs this. Safe to run again. Calendar and contacts are phone sync, not Google login.',
+      plain: 'Asks for every Phone (popup) permission — notifications, calendar, location, camera, contacts, messages, microphone, barcode scanning. Reach doors (usage, notifyPolicy, overlay, launch, secureSettings) are reported only; they open system Settings, not popups — user enables them under Connect → Reach, or tools call Phone.allow / requireDoor. Connect → Phone runs this. Safe to run again.',
       call: 'await Phone.ask()',
-      returns: '{ notifications, calendar, location, camera, contacts, messages, microphone, scan, usage, notifyPolicy, overlay } status strings',
+      returns: '{ notifications, calendar, location, camera, contacts, messages, microphone, scan, usage, notifyPolicy, overlay, launch, secureSettings } status strings',
       needs: 'the installed app',
     },
     {
       id: 'status',
       group: 'Phone',
       title: 'Check permission status',
-      plain: 'Reads current allow/deny state without prompting. The Set up checklist uses this. Includes usage access, notification access, and overlay (system settings screens).',
+      plain: 'Reads current allow/deny state without prompting. Connect checklists use this. Includes Phone popups and Reach Settings doors.',
       call: 'await Phone.status()',
       returns: 'same shape as Phone.ask()',
       needs: 'the installed app',
@@ -173,7 +173,7 @@
       id: 'openAppSettings',
       group: 'Phone',
       title: 'Open app settings',
-      plain: 'Opens Android App info for Shelf so you can flip a denied permission. Use when Ask will not re-prompt. For usage / notify policy / overlay, use Phone.allow(\'usage\'|\'notifyPolicy\'|\'overlay\') instead.',
+      plain: 'Opens Android App info for Shelf so you can flip a denied Phone popup. Use when Ask will not re-prompt. For Reach doors, use Phone.allow(\'usage\'|\'notifyPolicy\'|\'overlay\'|\'launch\') or Connect → Reach → Enable.',
       call: 'await Phone.openAppSettings()',
       returns: '{ ok: true }',
       needs: 'the installed app',
@@ -185,7 +185,7 @@
       plain: 'Reads how long each app was in the foreground in a time window (Android Usage access). You must enable Shelf under system Settings → Usage access — not a normal permission dialog. Activity logs the count, never package lists.',
       call: "await Phone.allow('usage')\nawait Phone.usage()\nawait Phone.usage({ since: Date.now() - 7*864e5, limit: 20 })\nawait Phone.usageActive()",
       returns: 'usage → [{ packageName, label, totalTimeForegroundMs, lastTimeUsed }]; usageActive → { packageName, label } or null',
-      needs: 'Usage access enabled for Shelf (Set up → Usage access, or Phone.allow(\'usage\'))',
+      needs: 'Connect → Reach → Usage access (or Phone.allow(\'usage\') / requireDoor)',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('usage');
@@ -202,7 +202,7 @@
       plain: 'While armed, Shelf cancels notifications from other apps (Notification access listener). Pass packages to limit the filter, or omit to mute all others. Activity logs counts only — never titles, bodies, or package names.',
       call: "await Phone.allow('notifyPolicy')\nawait Phone.notifyMute()\nawait Phone.notifyMute({ packages: ['com.example.app'] })\nawait Phone.notifyUnmute()",
       returns: '{ enabled, packageCount, listening, … }',
-      needs: 'Notification access enabled for Shelf (Set up → Notification access, or Phone.allow(\'notifyPolicy\'))',
+      needs: 'Connect → Reach → Notification access (or Phone.allow(\'notifyPolicy\'))',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('notifyPolicy');
@@ -219,7 +219,7 @@
       plain: 'Shows a full-screen overlay above other apps (Display over other apps). Activity logs show/hide only — never the overlay text.',
       call: "await Phone.allow('overlay')\nawait Phone.overlayShow({ title: 'Focus', body: 'Stay on task' })\nawait Phone.overlayHide()",
       returns: '{ shown: true|false }',
-      needs: 'Display over other apps enabled for Shelf (Set up → Overlay, or Phone.allow(\'overlay\'))',
+      needs: 'Connect → Reach → Display over other apps (or Phone.allow(\'overlay\'))',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('overlay');
@@ -235,7 +235,7 @@
       plain: 'When armed, Shelf sends you Home if a listed app comes to the front (AccessibilityService). Policy survives with the tool closed. Activity logs package counts only — never names.',
       call: "await Phone.allow('launch')\nawait Phone.launchArm({ packages: ['com.instagram.android'] })\nawait Phone.launchStatus()\nawait Phone.launchDisarm()\n// alias: await Phone.launchIntercept({ packages: [...] })",
       returns: '{ armed, serviceEnabled, packageCount, action }',
-      needs: 'Accessibility → enable Shelf launch intercept (Set up → Launch intercept)',
+      needs: 'Connect → Reach → Launch intercept (Accessibility), or Phone.allow(\'launch\')',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('launch');
@@ -288,7 +288,7 @@
       plain: 'Gray veil over other apps at a strength you choose. Taps pass through. Needs Display over other apps. This is not true OS desaturation (Android blocks that for apps) — it washes color. For full system mono use grayscale(true).',
       call: "await Phone.allow('overlay')\nawait Phone.grayscaleLevel(0.45)\nawait Phone.grayscaleLevel()       // { level, shown }\nawait Phone.grayscaleLevel(0)     // off",
       returns: '{ level, shown }',
-      needs: 'Display over other apps (Set up → Overlay)',
+      needs: 'Connect → Reach → Display over other apps (overlay door)',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('overlay');
@@ -303,8 +303,8 @@
       id: 'requireDoor',
       group: 'Phone',
       title: 'Require a hard door grant',
-      plain: 'Opens the system grant screen if needed, then throws unless the door is granted. Use before hard Phone APIs (or call the API — usage/overlay/launch/notifyPolicy/grayscaleLevel already require it).',
-      call: "await Phone.requireDoor('overlay')\nawait Phone.requireDoor('launch')\nawait Phone.requireDoor('notifyPolicy')",
+      plain: 'Opens the grant path if needed, then throws unless the door is granted. Use before any Phone API that needs a permission (most APIs already call this). Phone doors → popup; Reach doors → system Settings.',
+      call: "await Phone.requireDoor('location')\nawait Phone.requireDoor('overlay')\nawait Phone.requireDoor('notifyPolicy')",
       returns: "'granted' (or throws)",
       needs: 'installed app',
     },
@@ -545,6 +545,15 @@
       needs: 'coordinates from Phone.where or elsewhere',
     },
     {
+      id: 'watchOrientation',
+      group: 'Phone',
+      title: 'Watch heading and tilt',
+      plain: 'Live compass heading plus tilt (beta/gamma) for level indicators. Uses the phone’s orientation sensors. Returns an unsubscribe function. Phone.watchHeading is the same stream.',
+      call: "const off = Phone.watchOrientation(o => {\n  // o.heading · o.beta · o.gamma · o.absolute\n});\n// later: off();",
+      returns: 'unsubscribe function; each reading is { heading, beta, gamma, absolute }',
+      needs: 'motion permission on iOS (prompted once); Android WebView sensors',
+    },
+    {
       id: 'scan',
       group: 'Phone',
       title: 'Scan a code',
@@ -739,6 +748,24 @@
         });
         return 'PubMed has ' + r.esearchresult.count + ' papers on ayahuasca.';
       },
+    },
+    {
+      id: 'places-search',
+      group: 'APIs',
+      title: 'Search real places nearby',
+      plain: 'Compass-style place lookup. Returns normalized matches nearest-first. Needs the maps key (baked or Connect). Prefer this over asking Gemini for addresses — models hallucinate map data.',
+      call: "const hits = await Net.call('places', 'search', {\n  query: 'Trader Joe\\'s',\n  lat: me.lat,\n  lon: me.lng,\n});\n// [{ name, address, lat, lon }, …]",
+      returns: 'array of { name, address, lat, lon }, nearest first when lat/lon given',
+      needs: 'maps key (SECRETS.maps or Connect); location optional but recommended',
+    },
+    {
+      id: 'places-geocode',
+      group: 'APIs',
+      title: 'Geocode an address',
+      plain: 'Turn a typed address into coordinates. Same maps key as places search.',
+      call: "const spot = await Net.call('places', 'geocode', {\n  address: '6400 College Rd, Lisle IL',\n});\n// { lat, lon, address }",
+      returns: '{ lat, lon, address }',
+      needs: 'maps key (SECRETS.maps or Connect)',
     },
     {
       id: 'net-services',
@@ -1255,7 +1282,7 @@
         '4. One Store namespace: const db = Store.ns(\'<name>\'); call db.report() when useful.',
         '5. Outside world: ONLY Net.call(service, path, opts). Never fetch / XHR / WebSocket. Guard blocks those on purpose (may hang with no error in a loaded tool — that is design, not Capacitor/CORS).',
         '6. Never put an API key or OAuth token in the code. Name a service; Net attaches it.',
-        '7. Prefer window.Shelf for phone/hub calls. Older Phone.* / Outbox.* / Hub.* remain supported. Gate phone-only UI on Phone.isNative when useful.',
+        '7. Device powers: use Phone.* (full surface). window.Shelf on HTML tools is a thin helper (notify, contacts, sms, camera, ocr, fs, outbox, schedule) — not doors. Gate phone-only UI on Phone.isNative when useful.',
         '8. Background — tools cannot keep a WebView alive. Use one of:',
         '   a) Jobs.arm(...) or <script type="application/shelf-job"> — fixed steps (notify/remind/alarm/speak/store.*/net/…).',
         '      While Shelf is backgrounded, ~15m+ ticks can fire notify steps; store/net catch up when Shelf opens.',
@@ -1265,8 +1292,12 @@
         '   c) Cross-tool wake (opt-in): application/shelf-manifest bus.wake / wake. Another tool Bus.publish / Store.publish → Shelf headless-wakes matching consumers with window.__shelfWake = { type, topic|channel, from, at }. Same complete() contract. Do NOT hardcode other tool names — agree on topics/channels only.',
         '   Never setInterval / service workers after the user leaves.',
         '9. Optional blocks: application/shelf-share, shelf-source, shelf-need, shelf-inbox, shelf-manifest, shelf-job.',
-        '10. Calendar / contacts / SMS = phone permissions. Cloud mail/GitHub = Connect sign-in. AI keys = Connect → Advanced. Inbound wake from outside = Inbox / shelf_fn (not a tool WebView).',
-        '11. Hard Phone doors (usage, notifyPolicy, overlay, launch, secureSettings): await Phone.requireDoor(name) or allow() before use — fail closed until granted.',
+        '10. Permissions = doors. User grants under Connect:',
+        '   Phone (popup): notifications, calendar, location, camera, contacts, messages, microphone, scan — Connect → Phone → Ask.',
+        '   Reach (Settings screens, not popups): usage, notifyPolicy, overlay, launch, secureSettings — Connect → Reach → Enable.',
+        '   secureSettings (true OS grayscale) also needs: adb shell pm grant com.rohan.shelf android.permission.WRITE_SECURE_SETTINGS — or use Phone.grayscaleLevel (overlay wash).',
+        '11. Accessing a door from code: call the Phone API (it fail-closes via requireDoor), or await Phone.requireDoor(name) / Phone.allow(name) first. Phone.ask() only opens Phone popups; Reach must be Enable / allow / requireDoor.',
+        '    Cloud mail/GitHub = Connect sign-in. AI keys = Connect → Advanced. Inbound wake = Inbox / shelf_fn (not a tool WebView).',
         '',
         'APIs — THE RECIPE',
         'A) Built-in service (pubmed, weather, openai, gemini, gmail, tasks, outlook, github, shelf_fn, …):',
@@ -1301,7 +1332,7 @@
         '     } finally { Jobs.backgroundCheckComplete(); }',
         '   }',
         '',
-        'DOORS: window.Shelf (preferred) · Net.call · Store.ns · Store.publish/shared · Bus · Jobs / shelf-job / registerBackgroundTask · Inbox / shelf-inbox · Phone.* (requireDoor for hard doors).',
+        'DOORS: Phone.* (permissions — requireDoor/allow; Connect → Phone or Reach) · Net.call · Store.ns · Store.publish/shared · Bus · Jobs / shelf-job / registerBackgroundTask · Inbox / shelf-inbox · thin window.Shelf helpers.',
         'Unknown host without shelf-need → STOP and add the block (or tell the user Connect → Connections).',
         '',
         'Build one self-contained HTML tool that does: <what I want>.',
@@ -1335,6 +1366,13 @@
         'Add a "Test Shelf notification" control visible only when embedded.',
         'In a normal browser, skip native notify (in-app banner is fine).',
         '',
+        'PERMISSION DOORS (when embedded)',
+        'User grants on the phone under Connect — not inside your site:',
+        '  Phone (popup): notifications, calendar, location, camera, contacts, messages, microphone, scan — Connect → Phone → Ask.',
+        '  Reach (Settings): usage, notifyPolicy, overlay, launch, secureSettings — Connect → Reach → Enable.',
+        'Code: call Shelf.where / Shelf.overlayShow / … (they fail-closed), or await Shelf.requireDoor(name) / Shelf.allow(name) / Shelf.status().',
+        'secureSettings (OS grayscale) needs adb pm grant … WRITE_SECURE_SETTINGS — or Shelf.grayscaleLevel for overlay wash.',
+        '',
         'DATA SPLIT',
         '- Shared / multi-user data → keep Firebase (or your cloud). Do not move class sync into Shelf Store.',
         '- Phone-local prefs / reminders → Shelf.store(\'ns\') or Jobs when embedded.',
@@ -1347,10 +1385,11 @@
         '- Shelf.copy / paste / where / online / device / keepAwake / allowSleep',
         '- Shelf.open / dial / text / contacts / messages / addEvent / listEvents',
         '- Shelf.saveFile / pickFile / directions / showOnMap',
+        '- Shelf.call(\'Phone.watchOrientation\', [fn]) / watchHeading for compass + tilt',
         '- Shelf.usage / usageActive / notifyMute / notifyUnmute / overlayShow / overlayHide',
         '- Shelf.launchArm / launchDisarm / launchStatus / launchIntercept / settingsOpen / grayscale',
         '- Shelf.grayscaleLevel (0–1 overlay wash)',
-        '- Shelf.requireDoor(name) for hard doors before use',
+        '- Shelf.allow(name) / Shelf.requireDoor(name) / Shelf.status() — permission doors',
         '- Shelf.store(ns) → get, set, del, keys, all, report, send',
         '- Shelf.net(service, path, opts) — same as Net.call; needs Connections/services on the phone',
         '- Shelf.accountsHas / accountsEnsure / accountsConnect / accountsDisconnect / accountsProfile',
@@ -1380,7 +1419,7 @@
         '',
         'HOW THE USER OPENS IT',
         'Shelf → My files → Open live site → paste this https URL → Open.',
-        'Notifications need Shelf → Connect → Notifications allowed.',
+        'Notifications need Shelf → Connect → Phone (Ask). Reach doors need Connect → Reach → Enable.',
         'Do NOT register Shelf as a Firebase Android app just for local Shelf.notify — bridge local notifications are enough.',
         'Shelf\'s own inbound FCM (Connect → Inbound) is separate shell plumbing.',
         '',

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Doors check</title>
+<!--
+  Load through My files. Audits every Phone permission door HTML tools can use.
+  Phone doors → popup. Reach doors → system Settings (Enable on Connect → Reach).
+-->
+</head>
+<body>
+
+<header class="mast">
+  <h1>Doors check</h1>
+</header>
+
+<p class="note">
+  Every permission Shelf lends HTML tools. Refresh reads status without prompting.
+  Enable opens the grant path for that door. Use after a new APK or when a tool says a door is still denied.
+</p>
+
+<div class="strip" style="border:0; padding:0; margin-top:12px; gap:8px; display:flex; flex-wrap:wrap">
+  <button class="btn" id="refresh">Refresh status</button>
+  <button class="btn secondary" id="ask-phone">Ask all Phone doors</button>
+  <button class="btn secondary" id="enable-reach">Enable all Reach doors</button>
+</div>
+<p class="note" id="say"></p>
+<div id="list" style="margin-top:16px"></div>
+
+<script>
+const REACH = new Set(['usage', 'notifyPolicy', 'overlay', 'launch', 'secureSettings']);
+const TITLES = {
+  notifications: 'Notifications',
+  calendar: 'Calendar',
+  location: 'Location',
+  camera: 'Camera',
+  contacts: 'Contacts',
+  messages: 'Messages',
+  microphone: 'Microphone',
+  scan: 'Barcode scan',
+  usage: 'Usage access',
+  notifyPolicy: 'Notification access',
+  overlay: 'Display over other apps',
+  launch: 'Launch intercept',
+  secureSettings: 'System grayscale (adb)',
+};
+
+const list = document.getElementById('list');
+const say = t => { document.getElementById('say').textContent = t; };
+
+function tone(st) {
+  if (st === 'granted' || st === 'limited') return '#2a6';
+  if (st === 'prompt') return '#a80';
+  if (st === 'denied') return '#a33';
+  return '#888';
+}
+
+async function draw() {
+  if (!window.Phone || !Phone.isNative) {
+    list.innerHTML = '<p class="note">Needs the installed Shelf app.</p>';
+    return;
+  }
+  const st = await Phone.status();
+  const order = Phone.PERM_ORDER || Object.keys(st);
+  list.innerHTML = order.map(id => {
+    const v = st[id] || 'unknown';
+    const kind = REACH.has(id) ? 'Reach' : 'Phone';
+    return `<div class="stat" style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px">
+      <div>
+        <b>${TITLES[id] || id}</b>
+        <span class="meta">${kind} · ${id}</span>
+        <div style="color:${tone(v)}">${v}</div>
+      </div>
+      <button class="btn secondary" data-door="${id}">Enable</button>
+    </div>`;
+  }).join('');
+  list.querySelectorAll('[data-door]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute('data-door');
+      try {
+        const r = await Phone.allow(id === 'microphone' ? 'mic' : id);
+        say(id + ' → ' + r + (REACH.has(id) && r !== 'granted'
+          ? ' — flip Shelf on in Settings, then Refresh.'
+          : ''));
+      } catch (e) {
+        say(String(e.message || e));
+      }
+      await draw();
+    };
+  });
+}
+
+document.getElementById('refresh').onclick = async () => {
+  say('Reading…');
+  await draw();
+  say('Status updated.');
+};
+
+document.getElementById('ask-phone').onclick = async () => {
+  if (!Phone.isNative) return say('Needs the installed app.');
+  say('Asking Phone doors…');
+  await Phone.ask();
+  await draw();
+  say('Phone prompts done. Reach doors still need Enable (Settings, not popups).');
+};
+
+document.getElementById('enable-reach').onclick = async () => {
+  if (!Phone.isNative) return say('Needs the installed app.');
+  say('Opening Reach doors…');
+  for (const id of REACH) {
+    try { await Phone.allow(id); } catch (_) {}
+  }
+  await draw();
+  say('Opened Settings where needed. Enable Shelf in each screen, then Refresh.');
+};
+
+draw();
+</script>
+</body>
+</html>

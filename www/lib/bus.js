@@ -57,9 +57,10 @@
   }
 
   function auditBus(action, target, size, ok, note) {
-    if (!window.Audit || !Audit.write) return;
+    const audit = window.__ShelfAudit;
+    if (!audit || typeof audit.write !== 'function') return;
     try {
-      Audit.write({
+      audit.write({
         kind: 'bus',
         action,
         target: String(target || ''),
@@ -80,7 +81,8 @@
     if (Store.__assertBusGrant) await Store.__assertBusGrant('publish', t);
     const body = withVersion(payload);
     await sharedDb().set(busKey(t), body);
-    const size = window.Audit && Audit.bytes ? Audit.bytes(body) : 0;
+    const size = window.__ShelfAudit && window.__ShelfAudit.bytes
+      ? window.__ShelfAudit.bytes(body) : 0;
     auditBus('publish', t, size, true);
 
     const app = Store.__callerApp ? Store.__callerApp() : '';
@@ -123,7 +125,8 @@
         if (!matches(p, topic)) continue;
         const body = await db.get(k, null);
         if (body == null) continue;
-        const size = window.Audit && Audit.bytes ? Audit.bytes(body) : 0;
+        const size = window.__ShelfAudit && window.__ShelfAudit.bytes
+      ? window.__ShelfAudit.bytes(body) : 0;
         try {
           fn(topic, body, { retained: true });
           auditBus('read', topic, size, true, 'retained');
@@ -147,7 +150,8 @@
       auditBus('read', t, 0, true, 'empty');
       return fallback;
     }
-    const size = window.Audit && Audit.bytes ? Audit.bytes(body) : 0;
+    const size = window.__ShelfAudit && window.__ShelfAudit.bytes
+      ? window.__ShelfAudit.bytes(body) : 0;
     auditBus('read', t, size, true);
     return body;
   }

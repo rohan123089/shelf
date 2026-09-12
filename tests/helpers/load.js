@@ -191,6 +191,7 @@ function baseWindow() {
     } },
     Guard: { rawFetch: (...args) => fetch(...args) },
   };
+  win.__ShelfAudit = win.Audit;
 
   // Minimal Store.ns used by Jobs / Keys tests
   win.Store = {

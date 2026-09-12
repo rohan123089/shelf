@@ -14,6 +14,7 @@ function guardWindow() {
       try { return new URL(url, win.location.href).host; } catch (_) { return String(url).slice(0, 60); }
     },
   };
+  win.__ShelfAudit = win.Audit;
   win.SERVICES = {
     openai: { label: 'OpenAI', base: 'https://api.openai.com/v1', auth: { in: 'header', name: 'Authorization', prefix: 'Bearer ' } },
   };

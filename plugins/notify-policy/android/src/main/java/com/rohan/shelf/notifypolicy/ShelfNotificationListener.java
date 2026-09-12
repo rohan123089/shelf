@@ -13,10 +13,10 @@ public class ShelfNotificationListener extends NotificationListenerService {
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null) return;
         String pkg = sbn.getPackageName();
-        if (!NotifyPolicyState.get().shouldCancel(pkg, getPackageName())) return;
+        if (!NotifyPolicyState.shouldCancel(this, pkg, getPackageName())) return;
         try {
             cancelNotification(sbn.getKey());
-            NotifyPolicyState.get().noteCancelled();
+            NotifyPolicyState.noteCancelled(this);
         } catch (Exception ignored) {
             // Best-effort — OEM quirks / already dismissed.
         }

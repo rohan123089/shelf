@@ -8,7 +8,9 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
-        <activity android:name="com.rohan.shelf.MainActivity">
+        <activity
+            android:name="com.rohan.shelf.MainActivity"
+            android:exported="true">
             <!-- Open .html from Files, Downloads, Drive, … -->
             <intent-filter android:label="Shelf">
                 <action android:name="android.intent.action.VIEW" />

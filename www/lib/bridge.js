@@ -47,6 +47,8 @@
     'Phone.pickFile': 'pickFile',
     'Phone.directions': 'directions',
     'Phone.showOnMap': 'showOnMap',
+    'Phone.watchOrientation': 'watchOrientation',
+    'Phone.watchHeading': 'watchHeading',
     'Phone.usage': 'usage',
     'Phone.usageActive': 'usageActive',
     'Phone.notifyMute': 'notifyMute',

@@ -335,4 +335,52 @@ describe('ToolAPI seal', () => {
     assert.equal(typeof api.Bus.publish, 'function');
     assert.equal(typeof api.Bus.on, 'function');
   });
+
+  it('seal exposes Audit.bytes/host but denies write', () => {
+    const win = baseWindow();
+    loadShell(win);
+    const api = win.ToolAPI.seal(win);
+    assert.equal(typeof api.Audit.bytes, 'function');
+    assert.equal(typeof api.Audit.host, 'function');
+    assert.throws(() => api.Audit.write({}), /Audit\.write is not available/);
+  });
+
+  it('lockParent keeps Phone/Jobs working via __ShelfAudit and Store.__ns', async () => {
+    const win = baseWindow();
+    loadShell(win);
+    loadLibs(win, ['www/lib/phone.js', 'www/lib/jobs.js']);
+    assert.ok(win.__ShelfAudit);
+    assert.equal(typeof win.Store.__ns, 'function');
+
+    const writes = [];
+    const realWrite = win.__ShelfAudit.write.bind(win.__ShelfAudit);
+    win.__ShelfAudit.write = (entry) => {
+      writes.push(entry);
+      return realWrite(entry);
+    };
+
+    win.ToolAPI.lockParent();
+    assert.throws(() => win.Audit.write({}), /Audit\.write is not available/);
+    assert.throws(() => win.Store.ns('_jobs'), /shell namespaces/);
+
+    await win.Phone.notify('Doorman', 'lockParent audit fix');
+    assert.ok(writes.some(w => w.action === 'notify'));
+
+    await win.Phone.copy('doorman-clipboard');
+    assert.ok(writes.some(w => w.action === 'clipboard-write'));
+
+    const job = await win.Jobs.arm({
+      id: 'doorman-lock-test',
+      when: Date.now() + 60 * 60 * 1000,
+      steps: [{ do: 'notify', title: 'Later', body: 'ok' }],
+    });
+    assert.equal(job.id, 'doorman-lock-test');
+    assert.ok(writes.some(w => w.action === 'job-arm'));
+
+    const list = await win.Jobs.list();
+    assert.ok(list.some(j => j.id === 'doorman-lock-test'));
+    await win.Jobs.cancel('doorman-lock-test');
+
+    win.ToolAPI.unlockParent();
+  });
 });

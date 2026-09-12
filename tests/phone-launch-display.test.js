@@ -98,7 +98,7 @@ describe('Phone launch + display doors', () => {
         requestPermissions: async () => ({ overlay: 'prompt' }),
       },
     });
-    await assert.rejects(() => win.Phone.requireDoor('overlay'), /overlay is prompt/i);
+    await assert.rejects(() => win.Phone.requireDoor('overlay'), /overlay is still prompt/i);
   });
 
   it('grayscaleLevel audits the numeric level only', async () => {

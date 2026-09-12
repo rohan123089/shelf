@@ -75,13 +75,17 @@
       if (!v) throw new Error('That key is empty.');
       await vault.set(serviceId, v);
       // The fact of it, never the value of it.
-      (window.__ShelfAudit || Audit).write({ kind: 'key', action: 'saved', target: serviceId, dir: 'local' });
+      if (window.__ShelfAudit) {
+        window.__ShelfAudit.write({ kind: 'key', action: 'saved', target: serviceId, dir: 'local' });
+      }
       return true;
     },
 
     async clear(serviceId) {
       await vault.del(serviceId);
-      (window.__ShelfAudit || Audit).write({ kind: 'key', action: 'removed', target: serviceId, dir: 'local' });
+      if (window.__ShelfAudit) {
+        window.__ShelfAudit.write({ kind: 'key', action: 'removed', target: serviceId, dir: 'local' });
+      }
     },
 
     async has(serviceId) {
@@ -101,7 +105,9 @@
     async require(serviceId) {
       const key = await Keys.get(serviceId);
       if (key) {
-        (window.__ShelfAudit || Audit).write({ kind: 'key', action: 'used', target: serviceId, dir: 'local' });
+        if (window.__ShelfAudit) {
+          window.__ShelfAudit.write({ kind: 'key', action: 'used', target: serviceId, dir: 'local' });
+        }
         return key;
       }
       const svc = (window.SERVICES || {})[serviceId] || {};

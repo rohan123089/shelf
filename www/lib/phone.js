@@ -28,6 +28,17 @@
 
   const warn = (what) => console.warn(`[Phone] ${what} isn't available here — running in a browser, or the plugin isn't installed yet.`);
 
+  // lockParent seals window.Audit; shell logging must keep using the real one.
+  function shelfAudit() {
+    if (window.__ShelfAudit) return window.__ShelfAudit;
+    return {
+      write() {},
+      bytes(v) { return v == null ? 0 : String(v).length; },
+      host(u) { return String(u || '').slice(0, 60); },
+      around(_e, fn) { return fn(); },
+    };
+  }
+
   /* ---------- time helpers ---------- */
   // Accepts: Date | '2026-07-18T09:00' | '20:00' (next time it's 20:00)
   function when(t) {
@@ -113,28 +124,45 @@
   }
 
   async function checkOne(what) {
+    if (what === 'notifications' || what === 'notify') {
+      const LN = plugin('LocalNotifications');
+      if (LN && LN.checkPermissions) {
+        try { return permStatus(await LN.checkPermissions()); }
+        catch (_) { return 'unknown'; }
+      }
+      if ('Notification' in window) return Notification.permission;
+      return 'unavailable';
+    }
     if (what === 'calendar') {
       const Cal = plugin('CapacitorCalendar');
-      if (!Cal) return 'unavailable';
-      // Plugin has checkPermission / checkAllPermissions — not checkFullCalendarAccess.
-      try {
-        if (Cal.checkPermission) {
-          const read = permStatus(await Cal.checkPermission({ scope: 'readCalendar' }));
-          const write = permStatus(await Cal.checkPermission({ scope: 'writeCalendar' }));
-          return calendarPermPair(read, write);
+      if (Cal) {
+        // Plugin has checkPermission / checkAllPermissions — not checkFullCalendarAccess.
+        try {
+          if (Cal.checkPermission) {
+            const read = permStatus(await Cal.checkPermission({ scope: 'readCalendar' }));
+            const write = permStatus(await Cal.checkPermission({ scope: 'writeCalendar' }));
+            return calendarPermPair(read, write);
+          }
+          if (Cal.checkAllPermissions) {
+            const all = await Cal.checkAllPermissions();
+            const map = (all && all.result) || all || {};
+            return calendarPermPair(
+              permStatus(map.readCalendar),
+              permStatus(map.writeCalendar)
+            );
+          }
+        } catch (_) {
+          return 'unknown';
         }
-        if (Cal.checkAllPermissions) {
-          const all = await Cal.checkAllPermissions();
-          const map = (all && all.result) || all || {};
-          return calendarPermPair(
-            permStatus(map.readCalendar),
-            permStatus(map.writeCalendar)
-          );
-        }
-      } catch (_) {
-        return 'unknown';
+        return 'prompt';
       }
-      return 'prompt';
+      // Fallback: @shelf/calendar exposes Capacitor-generated readCalendar permission.
+      const Shelf = plugin('ShelfCalendar');
+      if (Shelf && Shelf.checkPermissions) {
+        try { return permStatus(await Shelf.checkPermissions()); }
+        catch (_) { return 'unknown'; }
+      }
+      return 'unavailable';
     }
     if (what === 'mic' || what === 'microphone') {
       const S = plugin('SpeechRecognition');
@@ -200,15 +228,7 @@
   async function ask() {
     const results = {};
 
-    const LN = plugin('LocalNotifications');
-    if (LN) {
-      try { results.notifications = permStatus(await LN.requestPermissions()); }
-      catch (_) { results.notifications = 'error'; }
-    } else if ('Notification' in window) {
-      results.notifications = await Notification.requestPermission();
-    } else {
-      results.notifications = 'unavailable';
-    }
+    results.notifications = await allow('notifications');
 
     // FCM push stays under Connect → Inbound (Inbox.init). Do not await
     // PushNotifications.register() here — without google-services (or when the
@@ -234,6 +254,18 @@
 
   /** Ask for one permission at the moment it's needed. */
   async function allow(what) {
+    if (what === 'notifications' || what === 'notify') {
+      const LN = plugin('LocalNotifications');
+      if (LN && LN.requestPermissions) {
+        try { return permStatus(await LN.requestPermissions()); }
+        catch (_) { return 'denied'; }
+      }
+      if ('Notification' in window && Notification.requestPermission) {
+        try { return await Notification.requestPermission(); }
+        catch (_) { return 'denied'; }
+      }
+      return 'unavailable';
+    }
     if (what === 'calendar') {
       const Cal = plugin('CapacitorCalendar');
       if (Cal && Cal.requestFullCalendarAccess) {
@@ -314,26 +346,41 @@
 
   /**
    * Hard doors: open the grant screen if needed, then fail closed unless granted.
-   * HTML tools should call this before usage / overlay / launch / notifyPolicy /
-   * secureSettings — never assume the permission is already on.
+   * HTML tools should call this before any Phone API that needs a door — or call
+   * the API (most already require it). Reach doors open system Settings; Phone
+   * doors use the normal Android popup.
    *
    *   await Phone.requireDoor('overlay')
+   *   await Phone.requireDoor('location')
    *   await Phone.grayscaleLevel(0.5)
    */
   async function requireDoor(what) {
     const st = await allow(what);
     if (st === 'granted' || st === 'limited') return st;
     const hints = {
-      usage: 'Set up → Usage access (or Phone.allow(\'usage\')).',
-      notifyPolicy: 'Set up → Notification access.',
-      overlay: 'Set up → Overlay (Display over other apps).',
-      launch: 'Set up → Launch intercept (Accessibility).',
+      notifications: 'Connect → Phone → Notifications (Ask for all, or Fix).',
+      calendar: 'Connect → Phone → Calendar.',
+      location: 'Connect → Phone → Location.',
+      camera: 'Connect → Phone → Camera.',
+      contacts: 'Connect → Phone → Contacts.',
+      messages: 'Connect → Phone → Messages.',
+      microphone: 'Connect → Phone → Microphone.',
+      mic: 'Connect → Phone → Microphone.',
+      scan: 'Connect → Phone → Barcode scan.',
+      usage: 'Connect → Reach → Usage access (Enable opens Settings).',
+      notifyPolicy: 'Connect → Reach → Notification access.',
+      overlay: 'Connect → Reach → Display over other apps.',
+      launch: 'Connect → Reach → Launch intercept (Accessibility).',
       secureSettings:
-        'System grayscale write needs: adb shell pm grant com.rohan.shelf android.permission.WRITE_SECURE_SETTINGS — or use grayscaleLevel for a variable wash.',
+        'System grayscale write needs: adb shell pm grant com.rohan.shelf android.permission.WRITE_SECURE_SETTINGS — or use grayscaleLevel for a variable wash (overlay).',
     };
+    const key = what || 'permission';
     throw new Error(
-      (what || 'permission') + ' is ' + st + '. Grant it directly, then retry. ' +
-      (hints[what] || 'Open Set up and enable the door.')
+      key + ' is still ' + st + '. ' +
+      (hints[key] || 'Open Connect → Phone or Connect → Reach.') +
+      (['usage', 'notifyPolicy', 'overlay', 'launch', 'secureSettings'].includes(key)
+        ? ' Shelf opened (or tried to open) the system Settings screen — enable Shelf there, return to the tool, and retry.'
+        : ' Allow the permission when prompted, or open App info if Android stopped asking.')
     );
   }
 
@@ -343,7 +390,7 @@
    * For usage / notify policy / overlay, prefer Phone.allow for those doors.
    */
   async function openAppSettings() {
-    Audit.write({ kind: 'phone', action: 'open-settings', target: 'settings', dir: 'local' });
+    shelfAudit().write({ kind: 'phone', action: 'open-settings', target: 'settings', dir: 'local' });
     const H = plugin('Homescreen');
     if (H && H.openAppSettings) {
       return H.openAppSettings();
@@ -385,7 +432,7 @@
 
     const r = await U.query(opts);
     const apps = (r && r.apps) || [];
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'usage', target: 'usage-stats', dir: 'in',
       note: `${apps.length} apps` +
         (r && r.since != null ? ` · ${new Date(r.since).toLocaleDateString()}` : '') +
@@ -409,7 +456,7 @@
 
     const r = await U.foreground();
     const pkg = r && r.packageName;
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'usage-active', target: 'usage-stats', dir: 'in',
       note: pkg ? 'foreground' : 'unknown',
     });
@@ -447,7 +494,7 @@
 
     const r = await N.setMute(opts);
     const count = (r && r.packageCount) || 0;
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'notify-mute', target: 'notify-policy', dir: 'local',
       note: count > 0 ? `${count} packages` : 'all',
     });
@@ -461,8 +508,9 @@
       warn('notifyUnmute');
       return { enabled: false, packageCount: 0, listening: false };
     }
+    await requireDoor('notifyPolicy');
     const r = await N.setMute({ enabled: false });
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'notify-unmute', target: 'notify-policy', dir: 'local',
     });
     return r || { enabled: false };
@@ -492,7 +540,7 @@
     await requireDoor('overlay');
 
     const r = await O.show({ title, body, opacity, dismissible });
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'overlay-show', target: 'overlay', dir: 'local',
       note: 'shown',
     });
@@ -507,7 +555,7 @@
       return { shown: false };
     }
     const r = await O.hide();
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'overlay-hide', target: 'overlay', dir: 'local',
     });
     return r || { shown: false };
@@ -538,7 +586,7 @@
     await requireDoor('launch');
     const list = Array.isArray(packages) ? packages.filter(Boolean) : [];
     const r = await L.arm({ packages: list, action: action || 'home' });
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'launch-arm', target: 'launch', dir: 'local',
       out: list.length,
       note: action || 'home',
@@ -553,7 +601,7 @@
       return { ok: true, armed: false };
     }
     const r = await L.disarm();
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'launch-disarm', target: 'launch', dir: 'local',
     });
     return r || { ok: true, armed: false };
@@ -594,7 +642,7 @@
       return null;
     }
     const r = await D.openSettings({ which: which || 'accessibility' });
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'settings-open', target: 'settings', dir: 'local',
       note: String(which || 'accessibility'),
     });
@@ -632,7 +680,7 @@
       throw new Error('Grayscale set is unavailable in this build.');
     }
     const r = await D.grayscaleSet({ on: !!on });
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'grayscale', target: 'display', dir: 'local',
       note: on ? 'on' : 'off',
     });
@@ -670,7 +718,7 @@
       await requireDoor('overlay');
     }
     const r = await O.setWash({ level: clamped });
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'grayscale-level', target: 'overlay', dir: 'local',
       note: String(Math.round(clamped * 100) / 100),
     });
@@ -682,9 +730,10 @@
   /** Right now. Phone.notify('Saved', 'Backup written to Downloads') */
   async function notify(title, body = '') {
     // __ShelfAudit survives ToolAPI.lockParent (window.Audit is sealed for tools).
-    (window.__ShelfAudit || Audit).write({
+    shelfAudit().write({
       kind: 'phone', action: 'notify', target: 'notifications', dir: 'local',
     });
+    await requireDoor('notifications');
     const LN = plugin('LocalNotifications');
     if (LN) {
       return LN.schedule({ notifications: [{ id: id(), title, body }] });
@@ -706,10 +755,11 @@
    */
   async function remind(title, time, { body = '', repeat = null } = {}) {
     const at = when(time);
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'remind', target: 'notifications', dir: 'local',
       note: at.toLocaleString() + (repeat ? ` · every ${repeat}` : ''),
     });
+    await requireDoor('notifications');
     const LN = plugin('LocalNotifications');
     if (!LN) { warn('remind'); return null; }
 
@@ -743,7 +793,7 @@
    */
   async function alarm(label, time) {
     const at = when(time);
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'alarm', target: 'clock', dir: 'local',
       note: at.toLocaleString(),
     });
@@ -777,14 +827,11 @@
    *   });
    */
   async function addEvent({ title, start, end, location = '', notes = '', alertMinutesBefore = null }) {
-    Audit.write({ kind: 'phone', action: 'add-event', target: 'calendar', dir: 'out' });
+    shelfAudit().write({ kind: 'phone', action: 'add-event', target: 'calendar', dir: 'out' });
     const Cal = plugin('CapacitorCalendar');
     if (!Cal) { warn('addEvent'); return null; }
 
-    const cal = await allow('calendar');
-    if (cal !== 'granted') {
-      throw new Error('Calendar permission is ' + cal + '. Tap Set up on the Shelf home screen.');
-    }
+    await requireDoor('calendar');
 
     const s = when(start);
     const e = end ? when(end) : new Date(s.getTime() + 60 * 60 * 1000);
@@ -816,10 +863,7 @@
     const Cal = plugin('CapacitorCalendar');
     if (!Shelf && !Cal) { warn('listEvents'); return []; }
 
-    const cal = await allow('calendar');
-    if (cal !== 'granted') {
-      throw new Error('Calendar permission is ' + cal + '. Tap Set up on the Shelf home screen.');
-    }
+    await requireDoor('calendar');
 
     const start = when(from).getTime();
     const end = when(to).getTime();
@@ -841,7 +885,7 @@
     }
 
     // How many events an app read, and over what window. Never the events.
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'read-calendar', target: 'calendar', dir: 'in',
       note: `${events.length} events · ${when(from).toLocaleDateString()} to ${when(to).toLocaleDateString()}` +
         (hidden ? ` · ${hidden} in hidden calendars` : ''),
@@ -854,10 +898,7 @@
     const Shelf = plugin('ShelfCalendar');
     if (!Shelf || !Shelf.listCalendars) { warn('listCalendars'); return []; }
 
-    const cal = await allow('calendar');
-    if (cal !== 'granted') {
-      throw new Error('Calendar permission is ' + cal + '. Tap Set up on the Shelf home screen.');
-    }
+    await requireDoor('calendar');
 
     const res = await Shelf.listCalendars();
     return (res && res.calendars) || [];
@@ -866,7 +907,7 @@
   /* ---------- odds and ends ---------- */
 
   async function share(text, url = '') {
-    Audit.write({ kind: 'phone', action: 'share', target: 'other apps', dir: 'out', out: Audit.bytes(text) });
+    shelfAudit().write({ kind: 'phone', action: 'share', target: 'other apps', dir: 'out', out: shelfAudit().bytes(text) });
     const S = plugin('Share');
     if (S) return S.share({ text, url });
     if (navigator.share) return navigator.share({ text, url });
@@ -875,9 +916,9 @@
 
   /** Write a file and open the share sheet with it attached (backup, export, …). */
   async function shareFile(name, text, mime = 'application/octet-stream') {
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'share-file', target: name, dir: 'out',
-      out: Audit.bytes(text),
+      out: shelfAudit().bytes(text),
     });
     const F = plugin('Filesystem');
     const S = plugin('Share');
@@ -898,7 +939,7 @@
 
   /** Open a file, a phone number, a map — anything the phone knows how to handle. */
   async function open(url) {
-    Audit.write({ kind: 'phone', action: 'open', target: Audit.host(url), dir: 'out' });
+    shelfAudit().write({ kind: 'phone', action: 'open', target: shelfAudit().host(url), dir: 'out' });
     const L = plugin('AppLauncher');
     if (L) return L.openUrl({ url });
     window.open(url, '_blank');
@@ -910,8 +951,8 @@
   /** Phone.where() -> { lat, lng, accuracy }  ·  no Google, no key, no login. */
   async function where({ precise = true } = {}) {
     const G = plugin('Geolocation');
-    Audit.write({ kind: 'phone', action: 'location', target: 'gps', dir: 'in' });
-    await allow('location');
+    shelfAudit().write({ kind: 'phone', action: 'location', target: 'gps', dir: 'in' });
+    await requireDoor('location');
 
     if (G) {
       const p = await G.getCurrentPosition({ enableHighAccuracy: precise, timeout: 15000 });
@@ -953,6 +994,104 @@
     return open(`geo:${lat},${lng}?q=${lat},${lng}(${encodeURIComponent(label)})`);
   }
 
+  /**
+   * Live device orientation for compass / level UI.
+   * Returns an unsubscribe function.
+   *
+   *   const off = Phone.watchOrientation(o => {
+   *     // o.heading 0–360° (null if unknown)
+   *     // o.beta / o.gamma — tilt; ~0 when flat
+   *     // o.absolute — true when heading is earth-referenced
+   *   });
+   *
+   * Uses deviceorientationabsolute when available, else deviceorientation.
+   * Phone.watchHeading(fn) is the same stream (fn receives the reading object).
+   */
+  function watchOrientation(fn) {
+    if (typeof fn !== 'function') return () => {};
+
+    let stopped = false;
+    let detach = () => {};
+
+    function readingFrom(ev) {
+      let heading = null;
+      if (typeof ev.webkitCompassHeading === 'number' && !isNaN(ev.webkitCompassHeading)) {
+        heading = ((ev.webkitCompassHeading % 360) + 360) % 360;
+      } else if (typeof ev.alpha === 'number' && !isNaN(ev.alpha)) {
+        // Absolute alpha: 0 = north; convert to compass heading.
+        if (ev.absolute || ev.type === 'deviceorientationabsolute') {
+          heading = (360 - ev.alpha) % 360;
+          if (heading < 0) heading += 360;
+        } else {
+          heading = ((ev.alpha % 360) + 360) % 360;
+        }
+      }
+      return {
+        heading,
+        alpha: typeof ev.alpha === 'number' ? ev.alpha : null,
+        beta: typeof ev.beta === 'number' ? ev.beta : null,
+        gamma: typeof ev.gamma === 'number' ? ev.gamma : null,
+        absolute: !!(ev.absolute || ev.type === 'deviceorientationabsolute'),
+      };
+    }
+
+    function onOrient(ev) {
+      if (stopped) return;
+      try { fn(readingFrom(ev)); } catch (_) {}
+    }
+
+    (async () => {
+      try {
+        if (
+          typeof DeviceOrientationEvent !== 'undefined' &&
+          typeof DeviceOrientationEvent.requestPermission === 'function'
+        ) {
+          const st = await DeviceOrientationEvent.requestPermission();
+          if (st !== 'granted') throw new Error('Motion permission denied.');
+        }
+      } catch (err) {
+        if (!stopped) {
+          try {
+            fn({
+              heading: null, alpha: null, beta: null, gamma: null,
+              absolute: false,
+              error: (err && err.message) || String(err),
+            });
+          } catch (_) {}
+        }
+        return;
+      }
+      if (stopped) return;
+
+      shelfAudit().write({
+        kind: 'phone', action: 'watch-orientation', target: 'sensors', dir: 'in',
+      });
+
+      const hasAbsolute =
+        typeof window !== 'undefined' && 'ondeviceorientationabsolute' in window;
+      if (hasAbsolute) {
+        window.addEventListener('deviceorientationabsolute', onOrient);
+      }
+      window.addEventListener('deviceorientation', onOrient);
+      detach = () => {
+        if (hasAbsolute) {
+          window.removeEventListener('deviceorientationabsolute', onOrient);
+        }
+        window.removeEventListener('deviceorientation', onOrient);
+      };
+    })();
+
+    return () => {
+      stopped = true;
+      detach();
+    };
+  }
+
+  /** Alias — same readings as watchOrientation (heading + tilt together). */
+  function watchHeading(fn) {
+    return watchOrientation(fn);
+  }
+
   /* ---------- camera, codes, contacts, files ---------- */
 
   /**
@@ -963,7 +1102,7 @@
   async function photo({ fromLibrary = false, asRef = false, quality = 80 } = {}) {
     const C = plugin('Camera');
     if (!C) { warn('photo'); return null; }
-    await allow('camera');
+    await requireDoor('camera');
 
     if (asRef) {
       const r = await C.getPhoto({
@@ -972,7 +1111,7 @@
         source: fromLibrary ? 'PHOTOS' : 'CAMERA',
       });
       const path = r.path || r.webPath || null;
-      Audit.write({ kind: 'phone', action: fromLibrary ? 'pick-photo' : 'take-photo',
+      shelfAudit().write({ kind: 'phone', action: fromLibrary ? 'pick-photo' : 'take-photo',
                     target: 'camera', dir: 'in', note: 'imageRef' });
       if (!path) return null;
       // Prefer a stable copy under app Data so OCR can open it later.
@@ -985,8 +1124,8 @@
       resultType: 'dataUrl',
       source: fromLibrary ? 'PHOTOS' : 'CAMERA',
     });
-    Audit.write({ kind: 'phone', action: fromLibrary ? 'pick-photo' : 'take-photo',
-                  target: 'camera', dir: 'in', in: Audit.bytes(r.dataUrl) });
+    shelfAudit().write({ kind: 'phone', action: fromLibrary ? 'pick-photo' : 'take-photo',
+                  target: 'camera', dir: 'in', in: shelfAudit().bytes(r.dataUrl) });
     return r.dataUrl;
   }
 
@@ -1036,7 +1175,7 @@
       : (imageRef && (imageRef.imageRef || imageRef.path)) || '';
     if (!ref) throw new Error('Phone.ocr.recognize needs an imageRef.');
     const r = await O.recognize({ imageRef: ref, path: ref });
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'ocr', target: 'camera', dir: 'in',
       note: (r.text || '').length + ' chars',
     });
@@ -1052,11 +1191,11 @@
   async function scan() {
     const B = plugin('BarcodeScanner');
     if (!B) { warn('scan'); return null; }
-    await allow('scan');
+    await requireDoor('scan');
 
     const { barcodes } = await B.scan();
     const value = barcodes && barcodes[0] && barcodes[0].rawValue || null;
-    Audit.write({ kind: 'phone', action: 'scan', target: 'camera', dir: 'in',
+    shelfAudit().write({ kind: 'phone', action: 'scan', target: 'camera', dir: 'in',
                   note: value ? 'code read' : 'cancelled' });
     return value;
   }
@@ -1065,14 +1204,14 @@
   async function contacts() {
     const C = plugin('Contacts');
     if (!C) { warn('contacts'); return []; }
-    await allow('contacts');
+    await requireDoor('contacts');
 
     const r = await C.getContacts({
       projection: { name: true, phones: true, emails: true, birthday: true },
     });
     const raw = r.contacts || [];
     const list = raw.map(normalizeContact);
-    Audit.write({ kind: 'phone', action: 'read-contacts', target: 'contacts', dir: 'in',
+    shelfAudit().write({ kind: 'phone', action: 'read-contacts', target: 'contacts', dir: 'in',
                   note: `${list.length} contacts` });
     return list;
   }
@@ -1111,15 +1250,12 @@
   async function messages({ limit = 50, sinceId = null } = {}) {
     const M = plugin('Messages');
     if (!M) { warn('messages'); return []; }
-    const st = await allow('messages');
-    if (st && st !== 'granted' && st !== 'prompt' && st !== 'limited') {
-      throw new Error('Messages permission is ' + st + '. Open Set up and tap Fix in settings.');
-    }
+    await requireDoor('messages');
     const opts = { limit };
     if (sinceId != null && sinceId !== '') opts.sinceId = String(sinceId);
     const r = await M.getMessages(opts);
     const list = r.messages || [];
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'read-messages', target: 'messages', dir: 'in',
       note: `${list.length} messages` + (opts.sinceId ? ' · delta' : ''),
     });
@@ -1176,8 +1312,8 @@
   /** Write a file somewhere the person can actually find it. */
   async function saveFile(name, text) {
     const F = plugin('Filesystem');
-    Audit.write({ kind: 'phone', action: 'save-file', target: name, dir: 'out',
-                  out: Audit.bytes(text) });
+    shelfAudit().write({ kind: 'phone', action: 'save-file', target: name, dir: 'out',
+                  out: shelfAudit().bytes(text) });
     if (!F) {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([text]));
@@ -1199,7 +1335,7 @@
       const F = plugin('Filesystem');
       if (!F) { warn('fs.read'); return null; }
       if (!path) throw new Error('Phone.fs.read needs a path.');
-      Audit.write({ kind: 'phone', action: 'fs-read', target: path, dir: 'in' });
+      shelfAudit().write({ kind: 'phone', action: 'fs-read', target: path, dir: 'in' });
       const r = await F.readFile({ path, directory, encoding });
       return r && r.data;
     },
@@ -1207,9 +1343,9 @@
       const F = plugin('Filesystem');
       if (!F) { warn('fs.write'); return null; }
       if (!path) throw new Error('Phone.fs.write needs a path.');
-      Audit.write({
+      shelfAudit().write({
         kind: 'phone', action: 'fs-write', target: path, dir: 'out',
-        out: Audit.bytes(data),
+        out: shelfAudit().bytes(data),
       });
       await F.writeFile({ path, data: String(data ?? ''), directory, encoding, recursive: true });
       return path;
@@ -1253,7 +1389,7 @@
       const v = String(value ?? '');
       if (!v) throw new Error('Phone.secure.set value is empty.');
       await vault.set(id, v);
-      Audit.write({ kind: 'phone', action: 'secure-set', target: key, dir: 'local' });
+      shelfAudit().write({ kind: 'phone', action: 'secure-set', target: key, dir: 'local' });
       return true;
     },
     async delete(key) {
@@ -1261,7 +1397,7 @@
       if (!vault) { warn('secure'); return; }
       const id = assertSecureKey(key);
       await vault.clear(id);
-      Audit.write({ kind: 'phone', action: 'secure-delete', target: key, dir: 'local' });
+      shelfAudit().write({ kind: 'phone', action: 'secure-delete', target: key, dir: 'local' });
     },
   };
 
@@ -1288,7 +1424,7 @@
         if (/^com\.rohan\.shelf:\/?($|\?)/i.test(url) || /^com\.rohan\.shelf:\/(?!\/)/i.test(url)) {
           return;
         }
-        Audit.write({ kind: 'phone', action: 'app-url', target: 'deep-link', dir: 'in',
+        shelfAudit().write({ kind: 'phone', action: 'app-url', target: 'deep-link', dir: 'in',
                       note: String(url).slice(0, 80) });
         for (const fn of appUrlListeners.slice()) {
           try { fn({ url }); } catch (_) {}
@@ -1321,8 +1457,8 @@
   /** Phone.copy('text') — put text on the clipboard. */
   async function copy(value) {
     const C = plugin('Clipboard');
-    Audit.write({ kind: 'phone', action: 'clipboard-write', target: 'clipboard', dir: 'local',
-                  out: Audit.bytes(value) });
+    shelfAudit().write({ kind: 'phone', action: 'clipboard-write', target: 'clipboard', dir: 'local',
+                  out: shelfAudit().bytes(value) });
     if (C) return C.write({ string: String(value ?? '') });
     if (navigator.clipboard && navigator.clipboard.writeText) {
       return navigator.clipboard.writeText(String(value ?? ''));
@@ -1333,7 +1469,7 @@
   /** Phone.paste() — read text from the clipboard. */
   async function paste() {
     const C = plugin('Clipboard');
-    Audit.write({ kind: 'phone', action: 'clipboard-read', target: 'clipboard', dir: 'in' });
+    shelfAudit().write({ kind: 'phone', action: 'clipboard-read', target: 'clipboard', dir: 'in' });
     if (C) {
       const r = await C.read();
       return (r && (r.value || r.string)) || '';
@@ -1370,7 +1506,7 @@
   /** Keep the screen on while a tool is working. Pair with Phone.allowSleep(). */
   async function keepAwake() {
     const K = plugin('KeepAwake');
-    Audit.write({ kind: 'phone', action: 'keep-awake', target: 'screen', dir: 'local' });
+    shelfAudit().write({ kind: 'phone', action: 'keep-awake', target: 'screen', dir: 'local' });
     if (!K) { warn('keepAwake'); return false; }
     await K.keepAwake();
     return true;
@@ -1386,7 +1522,7 @@
   /** Open the Clock app's alarm list. Cannot read the list — Android forbids that. */
   async function openAlarms() {
     const Clock = plugin('Clock');
-    Audit.write({ kind: 'phone', action: 'open-alarms', target: 'clock', dir: 'local' });
+    shelfAudit().write({ kind: 'phone', action: 'open-alarms', target: 'clock', dir: 'local' });
     if (Clock && Clock.openAlarms) return Clock.openAlarms();
     if (isNative) throw new Error('This build has no Clock plugin. Update Shelf.');
     warn('openAlarms');
@@ -1398,7 +1534,7 @@
    * { name, type, size, text } for text-ish files, or { name, type, size, dataUrl }.
    */
   async function pickFile({ accept = '*/*', as = 'auto' } = {}) {
-    Audit.write({ kind: 'phone', action: 'pick-file', target: 'files', dir: 'in' });
+    shelfAudit().write({ kind: 'phone', action: 'pick-file', target: 'files', dir: 'in' });
     return new Promise((resolve, reject) => {
       const input = document.createElement('input');
       input.type = 'file';
@@ -1437,7 +1573,7 @@
   /** Speak text out loud. */
   async function speak(text, { lang = 'en-US', rate = 1.0, pitch = 1.0 } = {}) {
     const T = plugin('TextToSpeech');
-    Audit.write({ kind: 'phone', action: 'speak', target: 'tts', dir: 'out', out: Audit.bytes(text) });
+    shelfAudit().write({ kind: 'phone', action: 'speak', target: 'tts', dir: 'out', out: shelfAudit().bytes(text) });
     if (T) {
       return T.speak({ text: String(text ?? ''), lang, rate, pitch });
     }
@@ -1453,14 +1589,12 @@
   /** Listen for speech. Returns the transcript string, or '' if cancelled / unavailable. */
   async function listen({ popup = true, language = 'en-US' } = {}) {
     const S = plugin('SpeechRecognition');
-    Audit.write({ kind: 'phone', action: 'listen', target: 'mic', dir: 'in' });
+    shelfAudit().write({ kind: 'phone', action: 'listen', target: 'mic', dir: 'in' });
     if (!S) {
       warn('listen');
       return '';
     }
-    try {
-      if (S.requestPermissions) await S.requestPermissions();
-    } catch (_) {}
+    await requireDoor('mic');
     try {
       if (S.available) {
         const a = await S.available();
@@ -1615,7 +1749,7 @@
     say(mb
       ? `Downloading ${tag || asset.name} (~${mb} MB)…`
       : `Downloading ${tag || asset.name}…`);
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'update-download', target: 'github', dir: 'in',
       note: (tag || asset.name) + (mb ? ' · ' + mb + 'MB' : ''),
     });
@@ -1729,7 +1863,7 @@
     }
 
     say('Opening installer…');
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'update-install', target: 'package', dir: 'local',
       note: tag || path,
     });
@@ -1767,7 +1901,7 @@
     if (String(path).startsWith('/')) {
       throw new Error('path must be relative (no leading /).');
     }
-    Audit.write({
+    shelfAudit().write({
       kind: 'phone', action: 'pin-home', target: 'launcher', dir: 'local',
       note: label,
     });
@@ -1861,7 +1995,7 @@
     ask, allow, requireDoor, status, openAppSettings,
     notify, remind, cancelReminder, reminders, alarm, openAlarms,
     addEvent, listEvents, listCalendars,
-    where, metresBetween, directions, showOnMap,
+    where, metresBetween, directions, showOnMap, watchOrientation, watchHeading,
     photo, capture, camera, scan, ocr, contacts,
     messages, messagesDirty, consumeMessagesDirty, onSms,
     usage, usageActive,
