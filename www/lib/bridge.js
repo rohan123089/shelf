@@ -51,7 +51,7 @@
   ['read', 'write', 'uri'].forEach(m => { OP_GROUP['Phone.fs.' + m] = 'fs'; });
   OP_GROUP['Net.call'] = 'net';
   OP_GROUP['Shelf.ping'] = OP_GROUP.ping = 'basic';
-  OP_GROUP['Shelf.grants'] = OP_GROUP['Shelf.request'] = 'basic';
+  OP_GROUP['Shelf.grants'] = OP_GROUP['Shelf.request'] = OP_GROUP['Shelf.tile'] = 'basic';
   OP_GROUP['Store.publish'] = OP_GROUP['Store.shared'] = 'shared';
   ['publish', 'on', 'get'].forEach(m => { OP_GROUP['Bus.' + m] = 'shared'; });
   ['has', 'connect', 'ensure', 'disconnect', 'profile', 'authCredential'].forEach(m => { OP_GROUP['Accounts.' + m] = 'accounts'; });
@@ -135,6 +135,13 @@
       if (!want.length || typeof ctx.request !== 'function') return grants;
       const got = await ctx.request(want);
       return ['basic'].concat(knownGrants(got));
+    }
+
+    if (op === 'Shelf.tile') {
+      // Look of this site's own tile on the home screen. Presentation only.
+      if (!ctx.appId) throw new Error('Shelf.tile only works for a site opened from My files.');
+      if (!window.Incoming || !Incoming.setTile) throw new Error('Tiles are not available.');
+      return await Incoming.setTile(ctx.appId, args[0]);
     }
 
     const norm = op.replace(/^store\./i, 'Store.');
@@ -221,7 +228,7 @@
    * Start listening. allowedOrigin is the https origin of the iframe site
    * (e.g. https://ask-a-question-56c20.web.app).
    */
-  function listen({ allowedOrigin, targetWindow, grants, request } = {}) {
+  function listen({ allowedOrigin, targetWindow, appId, grants, request } = {}) {
     if (!allowedOrigin) throw new Error('Bridge needs allowedOrigin.');
     const origin = String(allowedOrigin).replace(/\/$/, '');
 
@@ -237,6 +244,7 @@
       try {
         const ctx = {
           site: origin,
+          appId,
           grants: typeof grants === 'function' ? grants : () => grants || [],
           request: request ? (g) => request(g, origin) : null,
         };

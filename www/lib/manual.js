@@ -193,7 +193,7 @@
       id: 'ask',
       group: 'Phone',
       title: 'Set up phone permissions',
-      plain: 'Asks for every Phone (popup) permission — notifications, calendar, location, camera, contacts, messages, microphone, barcode scanning. Reach doors (usage, notifyPolicy, overlay, launch, secureSettings) are reported only; they open system Settings, not popups — user enables them under Connect → Reach, or tools call Phone.allow / requireDoor. Connect → Phone runs this. Safe to run again.',
+      plain: 'Asks for every Phone (popup) permission — notifications, calendar, location, camera, contacts, messages, microphone, barcode scanning. Reach doors (usage, notifyPolicy, overlay, launch, secureSettings) are reported only; they open system Settings, not popups — user enables them under Connect → Phone, or tools call Phone.allow / requireDoor. Connect → Phone runs this. Safe to run again.',
       call: 'await Phone.ask()',
       returns: '{ notifications, calendar, location, camera, contacts, messages, microphone, scan, usage, notifyPolicy, overlay, launch, secureSettings } status strings',
       needs: 'the installed app',
@@ -212,7 +212,7 @@
       id: 'openAppSettings',
       group: 'Phone',
       title: 'Open app settings',
-      plain: 'Opens Android App info for Shelf so you can flip a denied Phone popup. Use when Ask will not re-prompt. For Reach doors, use Phone.allow(\'usage\'|\'notifyPolicy\'|\'overlay\'|\'launch\') or Connect → Reach → Enable.',
+      plain: 'Opens Android App info for Shelf so you can flip a denied Phone popup. Use when Ask will not re-prompt. For Reach doors, use Phone.allow(\'usage\'|\'notifyPolicy\'|\'overlay\'|\'launch\') or Connect → Phone → Enable.',
       call: 'await Phone.openAppSettings()',
       returns: '{ ok: true }',
       needs: 'the installed app',
@@ -225,7 +225,7 @@
       plain: 'Reads how long each app was in the foreground in a time window (Android Usage access). You must enable Shelf under system Settings → Usage access — not a normal permission dialog. Activity logs the count, never package lists.',
       call: "await Phone.allow('usage')\nawait Phone.usage()\nawait Phone.usage({ since: Date.now() - 7*864e5, limit: 20 })\nawait Phone.usageActive()",
       returns: 'usage → [{ packageName, label, totalTimeForegroundMs, lastTimeUsed }]; usageActive → { packageName, label } or null',
-      needs: 'Connect → Reach → Usage access (or Phone.allow(\'usage\') / requireDoor); in a loaded tool also { "powers": ["usage"] } in its shelf-manifest, approved when you save it',
+      needs: 'Connect → Phone → Usage access (or Phone.allow(\'usage\') / requireDoor)',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('usage');
@@ -242,7 +242,7 @@
       plain: 'While armed, Shelf cancels notifications from other apps (Notification access listener). Pass packages to limit the filter, or omit to mute all others. Activity logs counts only — never titles, bodies, or package names.',
       call: "await Phone.allow('notifyPolicy')\nawait Phone.notifyMute()\nawait Phone.notifyMute({ packages: ['com.example.app'] })\nawait Phone.notifyUnmute()",
       returns: '{ enabled, packageCount, listening, … }',
-      needs: 'Connect → Reach → Notification access (or Phone.allow(\'notifyPolicy\')); in a loaded tool also { "powers": ["notifyPolicy"] } in its shelf-manifest, approved when you save it',
+      needs: 'Connect → Phone → Notification access (or Phone.allow(\'notifyPolicy\'))',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('notifyPolicy');
@@ -259,7 +259,7 @@
       plain: 'Shows a full-screen overlay above other apps (Display over other apps). Activity logs show/hide only — never the overlay text.',
       call: "await Phone.allow('overlay')\nawait Phone.overlayShow({ title: 'Focus', body: 'Stay on task' })\nawait Phone.overlayHide()",
       returns: '{ shown: true|false }',
-      needs: 'Connect → Reach → Display over other apps (or Phone.allow(\'overlay\')); in a loaded tool also { "powers": ["overlay"] } in its shelf-manifest, approved when you save it',
+      needs: 'Connect → Phone → Display over other apps (or Phone.allow(\'overlay\'))',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('overlay');
@@ -328,7 +328,7 @@
       plain: 'When armed, Shelf sends you Home if a listed app comes to the front (AccessibilityService). Policy survives with the tool closed. Activity logs package counts only — never names.',
       call: "await Phone.allow('launch')\nawait Phone.launchArm({ packages: ['com.instagram.android'] })\nawait Phone.launchStatus()\nawait Phone.launchDisarm()\n// alias: await Phone.launchIntercept({ packages: [...] })",
       returns: '{ armed, serviceEnabled, packageCount, action }',
-      needs: 'Connect → Reach → Launch intercept (Accessibility), or Phone.allow(\'launch\'); in a loaded tool also { "powers": ["launch"] } in its shelf-manifest, approved when you save it',
+      needs: 'Connect → Phone → Launch intercept (Accessibility), or Phone.allow(\'launch\')',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('launch');
@@ -433,7 +433,7 @@
       plain: 'Gray veil over other apps at a strength you choose. Taps pass through. Needs Display over other apps. This is not true OS desaturation (Android blocks that for apps) — it washes color. For full system mono use grayscale(true).',
       call: "await Phone.allow('overlay')\nawait Phone.grayscaleLevel(0.45)\nawait Phone.grayscaleLevel()       // { level, shown }\nawait Phone.grayscaleLevel(0)     // off",
       returns: '{ level, shown }',
-      needs: 'Connect → Reach → Display over other apps (overlay door); in a loaded tool also { "powers": ["overlay"] } in its shelf-manifest, approved when you save it',
+      needs: 'Connect → Phone → Display over other apps (overlay door)',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('overlay');
@@ -457,7 +457,7 @@
       id: 'homeassistant',
       group: 'APIs',
       title: 'Home Assistant / smart home',
-      plain: 'Google Home is not a Phone door. Reach lights/Nest via Home Assistant HTTPS: declare application/shelf-need, paste a Long-Lived token under Connect → Advanced, then Net.call. See examples/home-assistant.html.',
+      plain: 'Google Home is not a Phone door. Reach lights/Nest via Home Assistant HTTPS: declare application/shelf-need, paste a Long-Lived token under Connect → Keys, then Net.call. See examples/home-assistant.html.',
       call: "await Net.call('homeassistant', '/services/homeassistant/turn_on', {\n  method: 'POST', body: { entity_id: 'light.living_room' }\n})",
       returns: 'HA JSON',
       needs: 'shelf-need connection + token (examples/home-assistant.html)',
@@ -768,10 +768,10 @@
       id: 'secure',
       group: 'Phone',
       title: 'Secure hub key (shell-managed)',
-      plain: 'The phone ↔ hub key is Android Keystore-backed and never exposed to a loaded or hosted HTML tool. Configure it under Connect → Hub sync. Tools can only check whether sync is ready.',
+      plain: 'The phone ↔ hub key is Android Keystore-backed and never exposed to a loaded or hosted HTML tool. Configure it under Connect → Sync. Tools can only check whether sync is ready.',
       call: 'await Outbox.hasKey()',
       returns: 'true or false — never the key',
-      needs: 'Connect → Hub sync',
+      needs: 'Connect → Sync',
     },
     {
       id: 'onAppUrl',
@@ -944,7 +944,7 @@
       plain: 'One door only: name a service, Shelf attaches the key or sign-in token. Never fetch(). Never put a key in the HTML. Built-in names include pubmed, weather, openai, gemini, youtube, instagram, traderjoes, gmail, tasks, outlook, github, and more. List what is registered with Net.services() or gate with Net.has("gemini"). Net sends a default Shelf User-Agent unless the service or call already set one.',
       call: "await Net.call('pubmed', '/esearch.fcgi', { params: { db: 'pubmed', term: 'ayahuasca', retmode: 'json' } })\nconst pt = await Net.call('weather', '/points/41.7900,-88.0100');\nconst names = Net.services();\nif (Net.has('youtube')) { /* … */ }",
       returns: 'the parsed response',
-      needs: 'a known service (built-in or Connections); a key under Connect → Advanced if the service needs one; or Sign in under Connect for gmail/tasks/outlook/github',
+      needs: 'a known service (built-in or Connections); a key under Connect → Keys if the service needs one; or Sign in under Connect for gmail/tasks/outlook/github',
       try: async () => {
         const r = await Net.call('pubmed', '/esearch.fcgi', {
           params: { db: 'pubmed', term: 'ayahuasca', retmode: 'json' },
@@ -959,7 +959,7 @@
       plain: 'Net.call(service, path, opts). path starts with "/" and is appended to the service base. opts: params (object → query string), body (object → sent as JSON — JSON only: no FormData, plain-text or binary bodies), method (default POST when there is a body, otherwise GET), headers (object, merged over the service defaults). The reply is parsed JSON, or a string when it is not JSON. On HTTP 400+ it throws an Error with a readable message plus .status and .data (401/403 = key rejected, 404 = wrong path or model, 429 = rate limited). An unknown service or a missing key also throws a message that already says what to do — show err.message.',
       call: "try {\n  const r = await Net.call('openai', '/chat/completions', {\n    method: 'POST',\n    params: {},\n    headers: {},\n    body: { model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'hi' }] },\n  });\n} catch (err) {\n  say(err.message);   // err.status, err.data when HTTP failed\n}",
       returns: 'parsed JSON (or a string); throws Error { message, status?, data? }',
-      needs: 'a known service; a key under Connect → Advanced if the service needs one',
+      needs: 'a known service; a key under Connect → Keys if the service needs one',
     },
     {
       id: 'places-search',
@@ -990,10 +990,29 @@
       live: false,
     },
     {
+      id: 'shelf-tile',
+      group: 'Data',
+      title: 'Choose how the tool\'s tile looks',
+      plain: 'Put a shelf-tile block in the file and its box on the home screen takes that look: an emoji or up to three characters as the icon, a colour, a display name and a short line under it. Saving under My files applies it. Presentation only — plain text, never HTML.',
+      call: '<script type="application/shelf-tile">\n{\n  "icon": "⏱",\n  "color": "#C45C26",\n  "title": "Focus",\n  "note": "Pomodoro timer"\n}\n</script>',
+      returns: 'on save: the home tile shows icon, colour, title and note (all optional)',
+      needs: 'My files save; color as #RGB or #RRGGBB',
+    },
+    {
+      id: 'shelf-tile-live',
+      group: 'Data',
+      title: 'Live site: choose its tile look',
+      plain: 'A live site sets its own home-screen box with Shelf.tile({ icon, color, title, note }), or by putting a shelf-tile JSON block in its page, which shelf-bridge.js applies when the site opens inside Shelf. A site can only style its own box. The look appears after the first time the site is opened.',
+      call: "await Shelf.tile({ icon: '🌱', color: '#5A6B4E', title: 'Garden', note: 'Soil + frost' });",
+      returns: 'the cleaned tile that was saved, or null',
+      needs: 'Open live site; shelf-bridge.js in the hosted project',
+      for: 'live',
+    },
+    {
       id: 'shelf-need',
       group: 'APIs',
       title: 'Declare a connection the tool needs',
-      plain: 'When your HTML needs an API that is not built in, put a shelf-need block in the file. Saving under My files opens that https host for Net.call. You still paste any key under Connect → Advanced. The tool itself must never call Connections.add.',
+      plain: 'When your HTML needs an API that is not built in, put a shelf-need block in the file. Saving under My files opens that https host for Net.call. You still paste any key under Connect → Keys. The tool itself must never call Connections.add.',
       call: '<script type="application/shelf-need">\n{\n  "id": "canvas",\n  "label": "Canvas",\n  "base": "https://school.instructure.com/api/v1",\n  "auth": { "in": "header", "name": "Authorization", "prefix": "Bearer " },\n  "help": "Canvas → Account → New Access Token"\n}\n</script>\n\nawait Net.call(\'canvas\', \'/users/self\')',
       returns: 'on save: connection added (or already present); then Net.call works',
       needs: 'https base; paste a key under Connect if auth is not "none"',
@@ -1003,8 +1022,8 @@
       id: 'api-recipe',
       group: 'APIs',
       title: 'Recipe: HTML tool + an outside API',
-      plain: '1) Prefer a built-in service name. 2) Net.call(service, path, { params or body }). 3) Show err.message if it fails. 4) If the host is new, add application/shelf-need in the HTML and save the file. 5) If it needs a key, tell the user Connect → Advanced. 6) Gate with Keys.has or Accounts.has when useful.',
-      call: "try {\n  if (!(await Keys.has('openai'))) {\n    say('Add an OpenAI key under Connect → Advanced.');\n    return;\n  }\n  const r = await Net.call('openai', '/models');\n  say('ok');\n} catch (err) {\n  say(err.message);\n}",
+      plain: '1) Prefer a built-in service name. 2) Net.call(service, path, { params or body }). 3) Show err.message if it fails. 4) If the host is new, add application/shelf-need in the HTML and save the file. 5) If it needs a key, tell the user Connect → Keys. 6) Gate with Keys.has or Accounts.has when useful.',
+      call: "try {\n  if (!(await Keys.has('openai'))) {\n    say('Add an OpenAI key under Connect → Keys.');\n    return;\n  }\n  const r = await Net.call('openai', '/models');\n  say('ok');\n} catch (err) {\n  say(err.message);\n}",
       returns: '',
       needs: '',
       live: false,
@@ -1101,13 +1120,13 @@
       id: 'has',
       group: 'Keys',
       title: 'Check if a key is there',
-      plain: 'Ask whether a service already has a key. You can check — you cannot read the key itself. AI keys live under Connect → Advanced.',
+      plain: 'Ask whether a service already has a key. You can check — you cannot read the key itself. AI keys live under Connect → Keys.',
       call: "await Keys.has('openai')",
       returns: 'true or false',
       needs: '',
       try: async () => {
         const ok = await Keys.has('openai');
-        return ok ? 'OpenAI has a key.' : 'No OpenAI key yet. Add one under Connect → Advanced.';
+        return ok ? 'OpenAI has a key.' : 'No OpenAI key yet. Add one under Connect → Keys.';
       },
       live: false,
     },
@@ -1287,7 +1306,7 @@
       id: 'bring-in-map',
       group: 'Bring data in',
       title: 'Workaround map (no API → how in)',
-      plain: 'RCS / chat bubbles (not SMS): select or share the message text → Shelf. SMS itself: Phone.messages / Jobs messages.collect (automatic). Google Keep: Share note or select text → Shelf. Claude / ChatGPT chats: copy or share → Shelf (API keys under Connect → Advanced). Bank CSV: Share file → Shelf or Pick a file. Clock alarms already on the phone: cannot read — Phone.alarm / Phone.remind.',
+      plain: 'RCS / chat bubbles (not SMS): select or share the message text → Shelf. SMS itself: Phone.messages / Jobs messages.collect (automatic). Google Keep: Share note or select text → Shelf. Claude / ChatGPT chats: copy or share → Shelf (API keys under Connect → Keys). Bank CSV: Share file → Shelf or Pick a file. Clock alarms already on the phone: cannot read — Phone.alarm / Phone.remind.',
       call: '/* no single call — see bring-in and shelf-share */',
       returns: '',
       needs: '',
@@ -1309,7 +1328,7 @@
       plain: 'Phone → hub only. Push extracted signal (a birthday, a charge, a link) — not raw SMS. Each item needs stable id, signal.* or action.* type, source, and data. Dedupes by id. You can stage source watermarks in the same call; they commit only after a successful encrypted batch write.',
       call: "await Outbox.push([{\n  id: 'sms:99', type: 'signal.link', source: 'sms',\n  data: { url: 'https://example.com', context: null },\n}], { watermarks: { sms: '99' } })",
       returns: '{ added, pending }',
-      needs: 'Connect → Hub sync',
+      needs: 'Connect → Sync',
     },
     {
       id: 'outbox-attach',
@@ -1318,7 +1337,7 @@
       plain: 'Encrypt a receipt image or other attachment under shelf-sync/up/attachments. Put the returned imageRef in a signal item. Input may be a data URL, bytes, text, or local file/content URI.',
       call: "const a = await Outbox.attach('rcpt:5b2c', imageDataUrl, { mime: 'image/jpeg' });\nawait Outbox.push([{ id: 'rcpt:5b2c', type: 'signal.receipt', source: 'camera', data: { imageRef: a.imageRef } }])",
       returns: '{ imageRef, path, bytes, mime }',
-      needs: 'Connect → Hub sync',
+      needs: 'Connect → Sync',
     },
     {
       id: 'outbox-flush',
@@ -1336,7 +1355,7 @@
       plain: 'Decrypts down/digest-latest.json.enc and returns its digest. The last good value is cached for airplane mode and half-finished folder syncs.',
       call: 'const digest = await Hub.digest()',
       returns: '{ date, today, reading, junk, … } or null',
-      needs: 'Connect → Hub sync; Syncthing down file',
+      needs: 'Connect → Sync; Syncthing down file',
     },
     {
       id: 'hub-snapshot',
@@ -1345,7 +1364,7 @@
       plain: 'Decrypts down/snapshot-latest.json.enc and returns the redacted, aggregated snapshot. No account numbers or raw transactions belong in this file.',
       call: 'const snapshot = await Hub.snapshot()',
       returns: '{ netWorth, safeToSpend, flags, … } or null',
-      needs: 'Connect → Hub sync; Syncthing down file',
+      needs: 'Connect → Sync; Syncthing down file',
     },
     {
       id: 'hub-refresh',
@@ -1354,7 +1373,7 @@
       plain: 'Reads both latest down files. Hub.acks returns action results echoed by the hub so a tool can clear pending action UI.',
       call: 'await Hub.refresh()\nconst acks = await Hub.acks({ refresh: false })',
       returns: '{ digest, snapshot } status and acknowledgement array',
-      needs: 'Connect → Hub sync',
+      needs: 'Connect → Sync',
     },
     {
       id: 'jobs-list',
@@ -1438,10 +1457,10 @@
       id: 'inbox-sub',
       group: 'Inbox',
       title: 'Subscribe to an inbound channel',
-      plain: 'Shelf holds one FCM connection. Channels are secrets (like ntfy topics). A Pi or Cloud Function POSTs to shelf_fn /push or /ping; this phone gets a notification while Shelf is closed. Activity logs the receive (channel + size, not the body). Set up under Connect → Inbound first.',
+      plain: 'Shelf holds one FCM connection. Channels are secrets (like ntfy topics). A Pi or Cloud Function POSTs to shelf_fn /push or /ping; this phone gets a notification while Shelf is closed. Activity logs the receive (channel + size, not the body). Set up under Connect → Sync first.',
       call: "await Inbox.subscribe('pi')",
       returns: '{ channel }',
-      needs: 'Connect → Inbound: enable push, paste Shelf functions key',
+      needs: 'Connect → Sync: enable push, paste Shelf functions key',
     },
     {
       id: 'inbox-html',
@@ -1450,8 +1469,7 @@
       plain: 'For My files tools, put application/shelf-inbox in the HTML. When you add or update the file, Shelf tries to subscribe. Same fields as Inbox.subscribe.',
       call: '<script type="application/shelf-inbox">{ "channel": "pi", "notify": true }<\/script>',
       returns: 'channel subscribed on save in My files',
-      needs: 'Connect → Inbound set up',
-      live: false,
+      needs: 'Connect → Sync set up',
     },
     {
       id: 'inbox-recent',
@@ -1466,10 +1484,10 @@
       id: 'inbox-fn',
       group: 'Inbox',
       title: 'Call a Shelf Cloud Function',
-      plain: 'Same door as any API: Net.call("shelf_fn", path, opts). Key is under Connect → Inbound / Advanced — never in the HTML. Add new functions in the repo functions/ folder; they wake phones via the shared push helper.',
+      plain: 'Same door as any API: Net.call("shelf_fn", path, opts). Key is under Connect → Sync / Advanced — never in the HTML. Add new functions in the repo functions/ folder; they wake phones via the shared push helper.',
       call: "await Net.call('shelf_fn', '/ping', {\n  body: { channel: 'pi', title: 'Check-in', body: 'from tool' },\n})",
       returns: 'parsed JSON from the function',
-      needs: 'Keys.has("shelf_fn") / Connect → Inbound',
+      needs: 'Keys.has("shelf_fn") / Connect → Sync',
     },
   ];
 
@@ -1666,13 +1684,13 @@
   function hardRulesHtml() {
     return [
       'KIND: HTML FILE TOOL (My files → Add a tool / Pick from GitHub / Add from link).',
-      'Deliver ONE self-contained .html file. Do NOT add it to SHELL_SCREENS or www/apps/. Everything you need is in this message; you do not need repo access.',
+      'Deliver ONE self-contained .html file. Do NOT add it to the Settings menu or www/apps/. Everything you need is in this message; you do not need repo access.',
       '',
       ...runtimeFacts(),
       '',
       'HARD RULES',
       '1. Outside world: ONLY Net.call(service, path, { params, body, method, headers }). Never fetch / XHR / WebSocket / EventSource / sendBeacon — they are refused. body is JSON only. Reply is parsed JSON (or a string).',
-      '2. Never put an API key or OAuth token in the code or the Store. Name a service; Net attaches the key. Missing key → Net.call throws a message that says where to paste it: show err.message. AI keys live under Connect → Advanced; Gmail/Tasks/Outlook/GitHub use Connect → Sign in.',
+      '2. Never put an API key or OAuth token in the code or the Store. Name a service; Net attaches the key. Missing key → Net.call throws a message that says where to paste it: show err.message. AI keys live under Connect → Keys; Gmail/Tasks/Outlook/GitHub use Connect → Sign in.',
       '3. Device powers: Phone.* (full list in CAPABILITIES). Gate phone-only buttons on Phone.isNative. In a browser most Phone calls return null/[]; permission-gated ones (notify, remind, where, …) THROW with a readable message — wrap every Phone.* call in try/catch and show err.message; never run an unguarded await on Phone.* at page start.',
       '4. New API host that is not built in: add <script type="application/shelf-need">{ id, label, base, auth, help }</script> to the HTML (saving under My files opens the host). Never call Connections.add. Unknown host without shelf-need → STOP and say so.',
       '5. Background work cannot keep a WebView alive: Jobs.arm / <script type="application/shelf-job"> for fixed steps; Jobs.registerBackgroundTask + branch on window.__shelfBackgroundMode + always Jobs.backgroundCheckComplete() for re-running your own logic; opt-in bus.wake / wake → window.__shelfWake. No setInterval / service workers after the user leaves; never draw UI in background mode.',
@@ -1720,7 +1738,7 @@
       'HARD RULES',
       'Replace every fetch()/XHR/WebSocket with Net.call(service, path, { params, body }) — body is JSON only, the reply is parsed JSON or a string. Wrap in try/catch and show err.message.',
       'Unknown host → add <script type="application/shelf-need">{ id, label, base, auth, help }</script> to the HTML (saving under My files opens it). Never Connections.add from the tool. Never write that opening tag inside a comment or string — shelf-* blocks are matched as plain text.',
-      'Also look for: remote <script src>/<link>/<img>/fonts (blocked — inline them or drop them), localStorage (works but is not backed up — move to Store.ns), keys or tokens in code (remove; Connect → Advanced), unguarded Phone.* calls at page start (wrap in try/catch).',
+      'Also look for: remote <script src>/<link>/<img>/fonts (blocked — inline them or drop them), localStorage (works but is not backed up — move to Store.ns), keys or tokens in code (remove; Connect → Keys), unguarded Phone.* calls at page start (wrap in try/catch).',
       'Globals are already injected — do not re-load them. Do NOT edit capacitor.config.json, AndroidManifest, CSP, or network_security_config. Change nothing outside the HTML file.',
     ].join('\n');
   }
@@ -1979,7 +1997,7 @@
       if (!problem) throw new Error('Describe the problem you want the tool to solve.');
 
       if (!(await pickAiService())) {
-        throw new Error('Add a Gemini, OpenAI, or Claude key under Connect → Advanced to write a tailored prompt.');
+        throw new Error('Add a Gemini, OpenAI, or Claude key under Connect → Keys to write a tailored prompt.');
       }
       if (!window.Net) throw new Error('Net is not available.');
 

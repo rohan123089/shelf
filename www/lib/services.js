@@ -119,7 +119,7 @@ window.SERVICES = {
   },
 
   /*
-     Instagram oEmbed via Meta Graph. Needs a user access token (Connect → Advanced).
+     Instagram oEmbed via Meta Graph. Needs a user access token (Connect → Keys).
      Tools often probe /oembed — Net rewrites that to /instagram_oembed.
   */
   instagram: {
@@ -133,7 +133,7 @@ window.SERVICES = {
       method: 'GET',
       params: { url: 'https://www.instagram.com/p/CXXXXXXXXXX/' },
     },
-    help: 'Meta Graph token for Instagram oEmbed (caption/title). Paste under Connect → Advanced. Share caption text still works without this.',
+    help: 'Meta Graph token for Instagram oEmbed (caption/title). Paste under Connect → Keys. Share caption text still works without this.',
     hint: 'Meta access token',
   },
 
@@ -361,7 +361,7 @@ window.SERVICES = {
 
   /*
      Shelf Cloud Functions — shared FCM wake + HTTPS.
-     Base URL: bake SHELF_FN_BASE in Releases, or paste under Connect → Advanced
+     Base URL: bake SHELF_FN_BASE in Releases, or paste under Connect → Keys
      after adding a Connections override. Key is never in HTML tools.
   */
   shelf_fn: {
@@ -374,7 +374,7 @@ window.SERVICES = {
       method: 'POST',
       body: { channel: '_shelf_test', token: 'test', op: 'subscribe' },
     },
-    help: 'Shared Firebase functions for inbound wake. Paste the invoke key from functions/README. Connect → Inbound to subscribe channels. Base URL can be baked as SHELF_FN_BASE.',
+    help: 'Shared Firebase functions for inbound wake. Paste the invoke key from functions/README. Connect → Sync to subscribe channels. Base URL can be baked as SHELF_FN_BASE.',
     hint: 'X-Shelf-Fn-Key value',
   },
 

@@ -6,45 +6,30 @@
 <title>Activity</title>
 <link rel="stylesheet" href="../lib/shell.css">
 <style>
-  .filters { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 16px 0 18px; }
+  .filters { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 16px 20px 14px; margin: 0 -20px; }
   .filters::-webkit-scrollbar { display: none; }
-  .chip {
-    flex: none;
-    font-family: var(--mono); font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase;
-    padding: 7px 11px; border-radius: 2px; cursor: pointer;
-    background: transparent; color: var(--muted); border: 1px solid var(--line);
-  }
-  .chip[aria-pressed="true"] { background: var(--deep); color: var(--drape); border-color: var(--deep); }
 
   .line {
     display: grid;
     grid-template-columns: 14px 1fr auto;
     gap: 11px;
     align-items: baseline;
-    padding: 11px 0;
+    padding: 12px 0;
     border-bottom: 1px solid var(--line);
   }
   .arrow { font-family: var(--mono); font-size: 13px; line-height: 1; color: var(--muted); }
   .line.bad .arrow, .line.bad .what { color: var(--tab); }
 
-  .what { font-size: 13.5px; font-weight: 600; }
+  .what { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
   .who {
-    font-family: var(--mono); font-size: 10.5px; letter-spacing: .05em;
-    color: var(--muted); margin-top: 3px;
+    font-family: var(--mono); font-size: 11px; letter-spacing: .04em;
+    color: var(--muted); margin-top: 3px; overflow-wrap: anywhere;
   }
-  .when {
-    font-family: var(--mono); font-size: 10.5px; color: var(--line);
-    white-space: nowrap; text-align: right;
-  }
-
-  .empty {
-    padding: 44px 0; text-align: center;
-    font-family: var(--mono); font-size: 11.5px; letter-spacing: .05em;
-    color: var(--muted); line-height: 1.9;
-  }
+  .when { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; text-align: right; }
+  .empty { padding: 44px 0; line-height: 1.8; }
 </style>
 </head>
-<body>
+<body class="screen">
 
 <a class="back" href="../index.html">Shelf</a>
 

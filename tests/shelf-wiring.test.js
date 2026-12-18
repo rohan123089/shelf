@@ -76,7 +76,7 @@ describe('MANUAL ↔ what a loaded tool really sees', () => {
 
   // Documented for live websites: they come from vendor/shelf-bridge.js,
   // not from the sealed in-tool facade.
-  const BRIDGE_ONLY = new Set(['Shelf.ready', 'Shelf.authCredential']);
+  const BRIDGE_ONLY = new Set(['Shelf.ready', 'Shelf.authCredential', 'Shelf.tile']);
   const GLOBALS = 'Store|Bus|Jobs|Phone|Net|Keys|Accounts|Incoming|Shelf|Share|Outbox|Hub|Inbox';
 
   it('every documented call resolves on the sealed tool API', () => {
@@ -98,6 +98,7 @@ describe('MANUAL ↔ what a loaded tool really sees', () => {
     const bridge = read('www/vendor/shelf-bridge.js');
     assert.match(bridge, /\bready:\s*function/);
     assert.match(bridge, /\bauthCredential:\s*function/);
+    assert.match(bridge, /\btile:\s*function/);
   });
 
   it('Data demos (try) run and persist', async () => {
@@ -286,12 +287,10 @@ describe('Shell screens and examples are well-formed', () => {
     ...fs.readdirSync(path.join(ROOT, 'examples')).filter(f => f.endsWith('.html')).map(f => 'examples/' + f),
   ];
 
-  it('index.html SHELL_SCREENS all point at a real file', () => {
+  it('index.html Settings menu links all point at a real file', () => {
     const html = read('www/index.html');
-    const block = html.match(/const SHELL_SCREENS = \[([\s\S]*?)\n\];/);
-    assert.ok(block, 'SHELL_SCREENS not found');
-    const files = [...block[1].matchAll(/file:\s*'([^']+)'/g)].map(m => m[1]);
-    assert.ok(files.length >= 7, 'found ' + files.length + ' screens');
+    const files = [...html.matchAll(/<a class="row-link" href="([^"]+)"/g)].map(m => m[1]);
+    assert.ok(files.length >= 4, 'found ' + files.length + ' menu links');
     for (const f of files) assert.ok(fs.existsSync(path.join(ROOT, 'www', f)), f + ' missing');
   });
 

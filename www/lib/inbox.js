@@ -135,7 +135,7 @@
   async function syncTopic(channel, op) {
     const t = await getToken();
     if (!t) {
-      return { ok: false, reason: 'No FCM token yet. Open Connect → Inbound and enable push.' };
+      return { ok: false, reason: 'No FCM token yet. Open Connect → Sync and enable push.' };
     }
     if (!window.Net || !window.SERVICES || !SERVICES.shelf_fn) {
       return { ok: false, reason: 'shelf_fn service missing' };
@@ -317,7 +317,7 @@
     if (!sync.ok) {
       const err = new Error(
         sync.reason ||
-        'Could not subscribe. Add the Shelf functions key under Connect → Advanced.'
+        'Could not subscribe. Add the Shelf functions key under Connect → Keys.'
       );
       err.partial = true; /* channel saved locally */
       throw err;

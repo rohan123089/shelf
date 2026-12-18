@@ -116,7 +116,7 @@ async function runAll() {
 
   await wrap('secure', 'Hub sync key is protected', async () => {
     if (Phone.secure) throw new Error('Phone.secure leaked into the tool');
-    if (!(await Outbox.hasKey())) throw new Error('Set key under Connect → Hub sync');
+    if (!(await Outbox.hasKey())) throw new Error('Set key under Connect → Sync');
     return 'key present; value hidden';
   }, { nativeOnly: true });
 

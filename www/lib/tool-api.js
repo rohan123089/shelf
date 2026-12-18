@@ -434,7 +434,7 @@
     function protectedSecret(op) {
       return run('secure.' + op, () => {
         const err = new Error(
-          'Raw secrets are not available to HTML tools. Configure service tokens under Connect and use Net.call; configure the hub key under Connect → Hub sync.'
+          'Raw secrets are not available to HTML tools. Configure service tokens under Connect and use Net.call; configure the hub key under Connect → Sync.'
         );
         err.code = 'secret_access_denied';
         throw err;

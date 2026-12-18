@@ -34,7 +34,7 @@ list. That list is the shell's controls and it stays closed.
 
 1. Built-in: `await Net.call('pubmed', '/path', { params })` — never `fetch()`.
 2. New host: put `<script type="application/shelf-need">{ … }</script>` in the HTML, save under My files, then `Net.call('that-id', …)`.
-3. Keys: Connect → Advanced. Cloud mail/GitHub: Connect → Sign in. Never put secrets in the file.
+3. Keys: Connect → Keys. Cloud mail/GitHub: Connect → Sign in. Never put secrets in the file.
 
 When loaded through My files, Shelf injects `Store`, `Phone`, `Net`, `Keys.has`, `Accounts.has`, and
 `guard.js`. Do not put `<script src="../lib/...">` tags in a loaded tool — the

@@ -5,7 +5,7 @@ tool owns extraction rules and UI. Tools never read the shared key.
 
 ## One-time phone setup
 
-1. Shelf → Connect → Hub sync.
+1. Shelf → Connect → Sync.
 2. Either scan the hub's QR containing a base64 32-byte key, paste that key, or
    generate one on the phone and copy it once to the hub keychain.
 3. In Syncthing, sync Android `Documents/shelf-sync` with the hub's `/sync`

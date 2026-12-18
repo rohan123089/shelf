@@ -55,7 +55,7 @@ one namespace, guarded handlers, a built-in API call, a phone call that fails re
 2. `const db = Store.ns('…')` — one lowercase name; every read passes a fallback.
 3. No `fetch` / XHR / WebSocket anywhere. Outside calls are `Net.call('<known id>', …)`.
 4. No key or token in the code or the Store. A key-needing service tells the person to use
-   **Connect → Advanced**; Gmail/Tasks/Outlook/GitHub use **Connect → Sign in**.
+   **Connect → Keys**; Gmail/Tasks/Outlook/GitHub use **Connect → Sign in**.
 5. A host that is not built in → one `shelf-need` block (see below), never `Connections.add`.
 6. Every handler body is in `try/catch` and ends in something the person can read.
 7. Anything that must run while the tool is closed is **declared** (`shelf-job`, `Jobs.arm`,
@@ -69,7 +69,7 @@ one namespace, guarded handlers, a built-in API call, a phone call that fails re
 |---------|----------|-----|
 | `Blocked: this app tried to reach …`, or a request that never answers | `fetch`/XHR used | `Net.call` |
 | `No connection called "x"` | not a built-in or saved service | add a `shelf-need` block, save under My files |
-| `… needs a key. Open Connect → Advanced …` | service needs a key | tell the person; gate with `Keys.has(id)` |
+| `… needs a key. Open Connect → Keys …` | service needs a key | tell the person; gate with `Keys.has(id)` |
 | `notifications is still default. Connect → Phone → …` | permission door not granted | show `err.message`; the person taps Connect |
 | `No publish grant for …` / `No bus consume grant for …` | no `shelf-manifest` grant | add the manifest, save under My files |
 | `Tools cannot use shell namespaces` | `Store.ns('_…')` | pick a plain name |
@@ -82,7 +82,7 @@ one namespace, guarded handlers, a built-in API call, a phone call that fails re
 The shell may contain only plumbing and the screens that operate it:
 
 `lib/` — store, bus, phone, net, keys, accounts, guard, audit, connections, services, manual, jobs, outbox, hub, inbox, bridge, shell.css
-`apps/` — loader, run, run-hosted, manual, keys, accounts, setup, welcome, connect, activity
+`apps/` — loader, run, run-hosted, manual, setup (Connect: phone, accounts, keys, APIs, sync), welcome, activity, incoming
 `vendor/shelf-bridge.js` — guest script for **live websites** (copy into the hosted project)
 `functions/` — Shelf Firebase Cloud Functions (shared FCM wake + HTTPS for `shelf_fn`)
 
@@ -176,7 +176,7 @@ the runner injects the globals and guard, and a second copy breaks the Capacitor
 2. On the phone: **My files** → add the file (or paste the HTML).
 3. Open it. Edit, add again when you want a new version.
 
-That is the whole loop. Do **not** add a line to `SHELL_SCREENS` in `index.html`. That
+That is the whole loop. Do **not** add a row to the Settings menu in `index.html`. That
 list is the shell's controls and it is closed.
 
 **Declaration blocks** (`shelf-job`, `shelf-need`, `shelf-manifest`, `shelf-inbox`,
@@ -240,7 +240,7 @@ over the same `Phone` / `Outbox` / `Hub` plumbing. Use `Shelf.contacts.list()`,
 second permission system; every existing global remains supported.
 `Shelf.secure.get/set/delete` deliberately reject: returning a token would put a
 secret in the WebView. Configure service tokens under Connect and call `Net.call`;
-configure the hub key under Connect → Hub sync.
+configure the hub key under Connect → Sync.
 
 **Getting back out.** A tool owns the whole screen, so the runner keeps one piece of
 chrome: a hairline grab bar at the top edge that fades until you look for it. Tap it and
@@ -338,8 +338,26 @@ const forecast = await Net.call('weather', forecastPath);
 await Net.call('canvas', '/users/self');
 ```
 
-3. If the connection needs a key, tell the person: **Connect → Advanced** (paste).
+3. If the connection needs a key, tell the person: **Connect → Keys** (paste).
 4. Catch errors and show `err.message`. Optionally gate with `Keys.has` / `Accounts.has`.
+
+**Tile look.** A tool picks how its home-screen box looks with a block in the file:
+
+```html
+<script type="application/shelf-tile">
+{ "icon": "⏱", "color": "#C45C26", "title": "Focus", "note": "Pomodoro timer" }
+</script>
+```
+
+All four are optional: `icon` is an emoji or up to 3 characters, `color` is `#RGB`/`#RRGGBB`,
+`title` replaces the file name (28 chars), `note` replaces "Tool" under it (24 chars). Plain
+text only. My files saves it with the file; a tool with no block gets a colour and initial
+from its name.
+
+A **live site** sets its tile through the bridge: `await Shelf.tile({ icon, color, title, note })`,
+or the same JSON in a `<script type="application/shelf-tile">` block in its page, which
+`shelf-bridge.js` applies when the site opens inside Shelf. It can only style its own box, and
+the look shows after the first open.
 
 **Add to home screen** (phone only) asks Android to put a launcher shortcut for that
 tool. Tap it later and Shelf opens that file. See `Phone.pinHome`.
@@ -536,7 +554,7 @@ Gate a button ahead of time with `await Keys.has('openai')`.
 **Two places, and only two.** Both end up in `window.SERVICES`, which is what the Keys
 screen reads, what `guard.js` checks hosts against, and what `Net` looks a service up in.
 
-**From the phone** — the Connections screen (`apps/connect.html`). No computer, no rebuild.
+**From the phone** — Connect → APIs (`apps/setup.html`). No computer, no rebuild.
 Saved to `Store`, merged into `SERVICES` at page load by `connections.js`. This is how the
 user adds things you never anticipated. Don't build a second mechanism for it.
 
@@ -713,7 +731,7 @@ same `__shelfBackgroundMode` / `backgroundCheckComplete` contract.
 ## `Outbox` — phone → hub
 
 Append-only push of extracted signal/action items. The shared `hub-sync` key is
-configured under **Connect → Hub sync**, stays in Android secure storage, and is
+configured under **Connect → Sync**, stays in Android secure storage, and is
 never exposed to tools. Shelf writes unique encrypted batches under
 `Documents/shelf-sync/up` for Syncthing and optionally POSTs through an
 `outbox_lan` Connection.
@@ -774,7 +792,7 @@ Or in the HTML (My files arms on save):
 </script>
 ```
 
-Call Shelf functions from a tool (key under Connect → Inbound / Advanced — never in HTML):
+Call Shelf functions from a tool (key under Connect → Sync / Advanced — never in HTML):
 
 ```js
 await Net.call('shelf_fn', '/ping', {
@@ -1045,7 +1063,7 @@ Not a `Phone.*` door. Reach devices through **HTTPS**:
 
 1. Prefer **Home Assistant** (Nest/Home already linked there).
 2. Load `examples/home-assistant.html` (`application/shelf-need`).
-3. Connect → Advanced → Long-Lived token; then `Net.call('homeassistant', …)`.
+3. Connect → Keys → Long-Lived token; then `Net.call('homeassistant', …)`.
 
 Direct Google Smart Device Management is **not** shipped (Device Access is gated). A
 laptop hub can own Matter and expose an API Shelf calls via Connections.
@@ -1078,7 +1096,7 @@ person never has to leave the tool to sign in.
 
 **Do not** invent a second OAuth path inside a tool. **Do not** use Accounts for calendar,
 contacts, or SMS. **Do not** expect Claude.ai / ChatGPT / Gemini website logins to unlock
-API keys — those stay under Connect → Advanced (paste).
+API keys — those stay under Connect → Keys (paste).
 
 If Google was already connected before Tasks shipped, disconnect and sign in again once so
 the new Tasks scope is granted. Enable **Google Tasks API** on the same Cloud project as
@@ -1177,11 +1195,11 @@ attempt. Local loading is untouched. The only egress is `Net.call` → Capacitor
 / the shell's private raw fetch.
 
 A host becomes known **only** by being a service — either shipped in `lib/services.js` or
-added by the user on the Connections screen. There is no third place, and no other door.
+added by the user under Connect → APIs. There is no third place, and no other door.
 (`Guard.allow('host')` exists for rare cases; prefer a service entry.)
 
 **Never call `Connections.add()` from tool code.** Adding a connection opens a host, and
-that is the user's decision to make on the Connections screen, not a tool's to make
+that is the user's decision to make under Connect → APIs, not a tool's to make
 quietly. If a tool needs a host that isn't there, it should fail with the message `Net`
 already gives it and let the user go add it.
 
@@ -1217,7 +1235,7 @@ host, the answer is always a new entry in `services.js` (or Connections on the p
 
 `www/lib/shell.css` is the shared look: a surgical-drape green ground, chart-tab cards, a
 mono face for labels and numbers. Tools may keep their own styles; nothing depends on it.
-New tools should use its classes — `.mast`, `.rail`, `.stat`, `.tab`, `.btn`, `.note`,
+New tools should use its classes — `.mast`, `.rail`, `.stat`, `.box`, `.btn`, `.note`,
 `.back`, `.strip` — when they can.
 
 Copy: sentence case, active voice, no exclamation marks. A button says what happens when
@@ -1258,7 +1276,7 @@ the hard rules, the starter tool and the full capability list. Nothing in it say
 1. **Copy rules** — static buttons: HTML file tool / live website / fix hang. Work anytime,
    even with no AI key.
 2. **Write prompt** (optional) — paste your problem, pick a kind, tap Write. Needs a
-   Gemini, OpenAI, or Claude key under Connect → Advanced. `SHELF_AI.draft({ kind, problem })`
+   Gemini, OpenAI, or Claude key under Connect → Keys. `SHELF_AI.draft({ kind, problem })`
    asks that model for a **plan + builder instructions** (it never writes the HTML). Shelf — not
    the model — appends the **full** capability list, so nothing is dropped or invented.
 3. **Copy full capability brief** — one long general brief covering both kinds, built from the
@@ -1290,7 +1308,7 @@ Every static and drafted builder prompt tells the external AI to, in order:
 ### The three static prompts
 
 - **HTML file tool** — page facts (CSP, injected globals, storage, errors), nine hard rules,
-  the starter tool, then CAPABILITIES. Build one `.html` file. Do not touch `SHELL_SCREENS`.
+  the starter tool, then CAPABILITIES. Build one `.html` file. Do not touch the Settings menu.
 - **Live website** — two-path site (browser + inside Shelf). Load `shelf-bridge.js` first;
   decide with `(await Shelf.ready()).embedded` (never `Shelf.isNative`, always false on the
   bridge); Firebase/CDN are fine; Google sign-in via `Shelf.authCredential('google')`. Bus,

@@ -6,144 +6,166 @@
 <title>Connect</title>
 <link rel="stylesheet" href="../lib/shell.css">
 <style>
-  .sec { margin-top: 28px; }
-  .sec h2 {
-    font-family: var(--mono); font-size: 11px; letter-spacing: .09em;
-    text-transform: uppercase; color: var(--muted); margin: 0 0 10px; font-weight: 600;
-  }
-  .card {
-    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-    padding: 14px 15px; margin-bottom: 8px;
-  }
-  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-  .card b { font-size: 15px; display: block; }
-  .card .meta { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
-  .state {
-    font-family: var(--mono); font-size: 10px; letter-spacing: .08em;
-    text-transform: uppercase; padding: 3px 7px; border-radius: 2px; white-space: nowrap;
-  }
-  .state.ok { background: #123A33; color: #DCE5E0; }
-  .state.bad { background: transparent; color: var(--tab); border: 1px solid var(--line); }
-  .state.mid { background: var(--drape-in); color: var(--deep); }
-  .row { display: flex; gap: 7px; margin-top: 10px; flex-wrap: wrap; }
-  .row .btn { flex: 1 1 auto; }
-  .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-  .acts button {
-    font-family: var(--mono); font-size: 10px; letter-spacing: .07em; text-transform: uppercase;
-    background: none; border: 1px solid var(--line); border-radius: 2px;
-    color: var(--tab); padding: 6px 9px; cursor: pointer;
-  }
-  input[type=password], input[type=text] {
-    flex: 1; min-width: 0;
-    font-family: var(--mono); font-size: 13px;
-    padding: 10px 11px;
-    background: var(--drape);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    color: var(--ink);
-  }
-  input:focus-visible { outline: 2px solid var(--deep); outline-offset: 1px; }
-  .msg { font-family: var(--mono); font-size: 11px; margin-top: 8px; min-height: 1.2em; }
-  .msg.ok { color: var(--deep); }
-  .msg.bad { color: var(--tab); }
-  details.adv {
-    margin-top: 8px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--card);
-    padding: 12px 14px;
-  }
-  details.adv summary {
-    font-family: var(--mono); font-size: 11px; letter-spacing: .06em;
-    text-transform: uppercase; color: var(--muted); cursor: pointer;
-  }
-  details.adv .inner { margin-top: 12px; }
-  .help { font-size: 13px; color: var(--muted); line-height: 1.5; margin: 0 0 10px; }
+  .screen .tabbar { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 16px -20px 0; padding: 0 20px 2px; }
+  .tabbar::-webkit-scrollbar { display: none; }
+  .screen .tabbar .mode { flex: 1 0 auto; padding-left: 12px; padding-right: 12px; }
+  #note { text-align: left; margin: 12px 0 0; }
+  .panel { margin-top: 18px; }
+  .pair { display: flex; gap: 8px; }
+  .pair > div { flex: 1; min-width: 0; }
+  .conn { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; margin-bottom: 8px;
+          background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+  .conn b { font-size: 14px; }
+  .conn span { display: block; font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 3px; overflow-wrap: anywhere; }
+  .conn .lock { font-size: 10px; letter-spacing: .07em; text-transform: uppercase; flex: none; }
+  .screen .key > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-family: var(--sans); font-size: 15px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--ink); }
+  .tools-note { margin-top: 10px; font-size: 13px; line-height: 1.5; color: var(--muted); }
 </style>
 </head>
-<body>
+<body class="screen">
 
 <a class="back" href="../index.html">Shelf</a>
 
 <header class="mast">
   <h1>Connect</h1>
+  <span class="date" id="vault"></span>
 </header>
 
-<p class="note" style="margin-top:12px">
-  Sign in for what you want, or skip. Phone permissions are separate from cloud accounts.
-  Calendar, contacts, and texts come from Android — not from Google or Microsoft login.
-</p>
-<p class="note">
-  Other apps can send into Shelf: Share → Shelf, or select text and pick Shelf.
-  Load examples/shelf-inbox.html under My files so shares land in one place.
-  Rebuild and reinstall after shell changes so Share and select-text menus list Shelf.
-</p>
-<p class="note"><a href="welcome.html?restart=1">Replay the welcome tour</a></p>
-<p class="note" id="note"></p>
+<nav class="tabbar modes" aria-label="Connect sections">
+  <button class="mode" data-m="phone"    aria-pressed="true">Phone</button>
+  <button class="mode" data-m="accounts" aria-pressed="false">Accounts</button>
+  <button class="mode" data-m="keys"     aria-pressed="false">Keys</button>
+  <button class="mode" data-m="apis"     aria-pressed="false">APIs</button>
+  <button class="mode" data-m="sync"     aria-pressed="false">Sync</button>
+</nav>
+<p class="msg" id="note" role="status"></p>
+<p class="help"><a href="welcome.html?restart=1">Replay the welcome tour</a></p>
 
-<section class="sec">
-  <h2>Phone</h2>
-  <p class="help">
-    Ask for all covers normal Android prompts (notifications, calendar, camera, …).
-    Reach doors (below) are separate — they open system Settings screens, not popups.
-  </p>
-  <div class="strip" style="border:0; padding:0; gap:8px; margin-bottom:10px">
-    <button class="btn" id="ask">Ask for all</button>
+<!-- ============ PHONE ============ -->
+<section class="panel on" id="p-phone">
+  <p class="help">What tools may use on this phone. Calendar, contacts and texts come from Android, not from a Google login.</p>
+  <div class="row" style="margin:0 0 12px">
+    <button class="btn primary" id="ask">Allow all</button>
     <button class="btn" id="refresh-perms">Refresh</button>
   </div>
   <div id="perms"></div>
+
+  <details class="adv">
+    <summary>System access (opens Settings)</summary>
+    <div class="body">
+      <p class="help">These open Android Settings instead of a popup. Turn Shelf on, come back, then Refresh.</p>
+      <button class="btn" id="enable-reach">Enable all</button>
+      <div id="reach-perms" style="margin-top:12px"></div>
+    </div>
+  </details>
 </section>
 
-<section class="sec">
-  <h2>Reach</h2>
-  <p class="help">
-    Doors that reach past a tool into other apps and the OS (wash, mute, launch Home, usage stats).
-    Each Enable tap opens a system Settings screen — turn Shelf on there, return, then Refresh.
-    These never show a normal permission popup. Not only for Focus tools — any HTML tool can use them.
-  </p>
-  <div class="strip" style="border:0; padding:0; gap:8px; margin-bottom:10px">
-    <button class="btn" id="enable-reach">Enable all Reach doors</button>
-  </div>
-  <div id="reach-perms"></div>
-</section>
-
-<section class="sec">
-  <h2>Accounts</h2>
-  <p class="help">Tap Sign in or Skip. You can come back anytime.</p>
+<!-- ============ ACCOUNTS ============ -->
+<section class="panel" id="p-accounts">
+  <p class="help">Sign in only to reach cloud data (Gmail, Outlook, GitHub). Tokens stay on this phone and tools never see them.</p>
   <div id="accounts"></div>
-  <div class="strip" style="border:0; padding:0; margin-top:10px">
-    <button class="btn" id="skip-accounts">Skip accounts for now</button>
-  </div>
+  <details class="adv" id="builder">
+    <summary>Set up sign-in (once)</summary>
+    <div class="body">
+      <p class="help">Paste each OAuth client id, or bake them in at build time.</p>
+      <div id="cid-box"></div>
+    </div>
+  </details>
 </section>
 
-<section class="sec">
-  <h2>Inbound</h2>
-  <p class="help">
-    Shared Firebase wake path. A Pi or any Cloud Function POSTs to Shelf functions;
-    this phone gets a notification while Shelf is closed. Channel names are secrets
-    (like ntfy topics). Paste the invoke key below, enable push, then add a channel.
-  </p>
+<!-- ============ KEYS ============ -->
+<section class="panel" id="p-keys">
+  <p class="help">Paste-in API keys. They go into Android’s encrypted store and never leave the phone.</p>
+  <div id="keys-list"></div>
+  <p class="msg" id="keys-empty" hidden></p>
+  <div class="row"><button class="btn" id="toggle-adv" type="button">Show AI and advanced keys</button></div>
+</section>
+
+<!-- ============ APIS ============ -->
+<section class="panel" id="p-apis">
+  <p class="help">Everything Shelf can reach. A new address opens a door, so each one is logged in Activity. Removing one removes its key.</p>
+  <div id="cn-list"></div>
+  <div class="row">
+    <button class="btn" id="cn-exp">Save to a file</button>
+    <button class="btn" id="cn-imp">Load from a file</button>
+  </div>
+  <p class="help">The file lists hosts and how each key is sent, never the keys. Keep it, or paste an entry into <code>services.js</code> with <b>Copy as code</b> to make it built in.</p>
+  <pre class="draft" id="cn-code" hidden></pre>
+  <input type="file" id="cn-impfile" accept="application/json,.json" hidden>
+
+  <details class="adv">
+    <summary>Add one by hand</summary>
+    <div class="body">
+      <label for="cn-label" style="margin-top:0">Name</label>
+      <input id="cn-label" placeholder="Canvas">
+      <label for="cn-id">Short id</label>
+      <input id="cn-id" placeholder="canvas" autocapitalize="off" spellcheck="false">
+      <label for="cn-base">Address</label>
+      <input id="cn-base" placeholder="https://school.instructure.com/api/v1" autocapitalize="off" spellcheck="false" inputmode="url">
+      <div class="pair">
+        <div>
+          <label for="cn-in">Key goes in</label>
+          <select id="cn-in">
+            <option value="header">A header</option>
+            <option value="query">The address</option>
+            <option value="none">No key needed</option>
+          </select>
+        </div>
+        <div>
+          <label for="cn-name">Called</label>
+          <input id="cn-name" placeholder="Authorization" autocapitalize="off" spellcheck="false">
+        </div>
+      </div>
+      <label for="cn-prefix">Before the key (optional)</label>
+      <input id="cn-prefix" placeholder="Bearer " autocapitalize="off" spellcheck="false">
+      <label for="cn-test">Test path (optional)</label>
+      <input id="cn-test" placeholder="/users/self" autocapitalize="off" spellcheck="false">
+      <label for="cn-help">Where the key comes from (optional)</label>
+      <input id="cn-help" placeholder="Account → Settings → New access token">
+      <div class="row"><button class="btn primary" id="cn-save">Add API</button></div>
+    </div>
+  </details>
+
+  <details class="adv">
+    <summary>Describe it and let Claude draft</summary>
+    <div class="body">
+      <p class="help">Needs a Claude key under Keys. Claude only drafts. Nothing is saved until you check it and confirm.</p>
+      <textarea id="cn-ask" rows="3" placeholder="Canvas at my school. I have a personal access token."></textarea>
+      <div class="row"><button class="btn" id="cn-draft">Draft it</button></div>
+      <pre class="draft" id="cn-out" hidden></pre>
+      <div class="row" id="cn-confirm" hidden>
+        <button class="btn primary" id="cn-accept">Looks right, add it</button>
+        <button class="btn" id="cn-reject">Discard</button>
+      </div>
+    </div>
+  </details>
+
+  <p class="tools-note">A tool can also declare what it needs with <code>application/shelf-need</code>. Saving it under My files adds the API for you.</p>
+  <p class="msg" id="cn-msg" role="status"></p>
+</section>
+
+<!-- ============ SYNC ============ -->
+<section class="panel" id="p-sync">
+  <p class="help">Ways for the outside world to reach this phone while Shelf is closed.</p>
+
+  <h2 class="label">Push (inbound)</h2>
   <div class="card">
     <div class="card-head">
-      <div>
-        <b>Push</b>
-        <div class="meta" id="inbox-status">Checking…</div>
-      </div>
+      <div><b>Push</b><div class="meta" id="inbox-status">Checking…</div></div>
       <span class="state mid" id="inbox-state">—</span>
     </div>
     <div class="row">
       <button class="btn" id="inbox-enable">Enable push</button>
-      <button class="btn" id="inbox-resync">Resync channels</button>
+      <button class="btn" id="inbox-resync">Resync</button>
     </div>
     <div class="msg" id="inbox-msg"></div>
   </div>
   <div class="card">
-    <b>Shelf functions key</b>
-    <div class="meta">Same <code>SHELF_FN_KEY</code> as on the Cloud Functions. Never put it in an HTML tool.</div>
+    <b>Functions key</b>
+    <div class="meta">The same <code>SHELF_FN_KEY</code> as on your Cloud Functions. Never put it in a tool.</div>
     <div class="row">
-      <input type="password" id="inbox-key" placeholder="X-Shelf-Fn-Key"
-             autocomplete="off" autocapitalize="off" spellcheck="false">
-      <button class="btn" id="inbox-save-key">Save key</button>
+      <input type="password" id="inbox-key" placeholder="X-Shelf-Fn-Key" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="btn" id="inbox-save-key">Save</button>
     </div>
     <div class="msg" id="inbox-key-msg"></div>
   </div>
@@ -151,93 +173,44 @@
     <b>Channels</b>
     <div class="meta" id="inbox-channels">None yet.</div>
     <div class="row">
-      <input type="text" id="inbox-channel" placeholder="pi"
-             autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input type="text" id="inbox-channel" placeholder="pi" autocomplete="off" autocapitalize="off" spellcheck="false">
       <button class="btn" id="inbox-add">Subscribe</button>
     </div>
     <div id="inbox-channel-list"></div>
     <div class="msg" id="inbox-ch-msg"></div>
   </div>
-  <div class="card">
-    <b>Pi / curl</b>
-    <div class="meta">Copy into the Pi boot script. Other functions use the same <code>/push</code> URL.</div>
-    <pre class="draft" id="inbox-curl" style="margin-top:10px; font-size:11px; white-space:pre-wrap; word-break:break-all;"></pre>
-    <div class="row">
-      <button class="btn" id="inbox-copy-curl">Copy curl</button>
+  <details class="adv">
+    <summary>curl example</summary>
+    <div class="body">
+      <pre class="draft" id="inbox-curl" style="margin-top:0"></pre>
+      <div class="row"><button class="btn" id="inbox-copy-curl">Copy curl</button></div>
     </div>
-  </div>
-</section>
+  </details>
 
-<section class="sec">
-  <h2>Hub sync</h2>
-  <p class="help">
-    Shared 32-byte key for encrypted files under <code>Documents/shelf-sync</code>.
-    On the laptop, show the hub pair QR, then tap <strong>Scan hub QR</strong> here
-    (not Google Lens or a random QR app). You can also paste the base64 key, or
-    generate one on the phone and copy it once into the hub. Tools cannot read this key.
-  </p>
+  <h2 class="label" style="margin-top:30px">Hub sync</h2>
   <div class="card">
     <div class="card-head">
-      <div>
-        <b>Phone ↔ hub key</b>
-        <div class="meta" id="hub-sync-status">Checking…</div>
-      </div>
+      <div><b>Phone ↔ hub key</b><div class="meta" id="hub-sync-status">Checking…</div></div>
       <span class="state mid" id="hub-sync-state">—</span>
     </div>
     <div class="row">
-      <input type="password" id="hub-sync-key" placeholder="Base64 32-byte key"
-             autocomplete="off" autocapitalize="off" spellcheck="false">
-      <button class="btn" id="hub-sync-save">Save key</button>
+      <input type="password" id="hub-sync-key" placeholder="Base64 32-byte key" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="btn" id="hub-sync-save">Save</button>
     </div>
     <div class="row">
       <button class="btn" id="hub-sync-scan">Scan hub QR</button>
-      <button class="btn" id="hub-sync-generate">Generate on phone</button>
-      <button class="btn" id="hub-sync-copy" disabled>Copy generated key</button>
+      <button class="btn" id="hub-sync-generate">Generate</button>
+      <button class="btn" id="hub-sync-copy" disabled>Copy key</button>
     </div>
     <div class="msg" id="hub-sync-msg"></div>
   </div>
   <div class="card">
     <b>Synced folder</b>
-    <div class="meta">
-      Point Syncthing at Android Documents/<code>shelf-sync</code>. Phone batches
-      appear under <code>up/</code>; put digest and snapshot files under
-      <code>down/</code>.
-    </div>
-    <div class="row">
-      <button class="btn" id="hub-sync-refresh">Read down files</button>
-    </div>
+    <div class="meta">Point Syncthing at <code>Documents/shelf-sync</code>. The phone writes to <code>up/</code>; the hub writes digest and snapshot files to <code>down/</code>.</div>
+    <div class="row"><button class="btn" id="hub-sync-refresh">Read down files</button></div>
     <div class="msg" id="hub-sync-read-msg"></div>
   </div>
 </section>
-
-<section class="sec">
-  <h2>Advanced · AI keys</h2>
-  <p class="help">
-    Optional. Gemini, Claude, and OpenAI need each person’s own API key —
-    signing into those websites with Google does not unlock them here.
-  </p>
-  <details class="adv" id="ai-box">
-    <summary>Show AI keys</summary>
-    <div class="inner" id="ai-keys"></div>
-  </details>
-  <div class="strip" style="border:0; padding:0; margin-top:10px">
-    <button class="btn" id="skip-ai">Skip AI keys</button>
-  </div>
-</section>
-
-<details class="adv" id="builder" style="margin-top:28px">
-  <summary>For the person who builds Shelf (once)</summary>
-  <div class="inner">
-    <p class="help">
-      Everyone else only taps Sign in. You paste OAuth client ids once (or bake them in Releases).
-    </p>
-    <div id="cid-box"></div>
-  </div>
-</details>
-
-<div class="strip" style="border:0; padding:0; margin:28px 0 40px">
-  <a class="btn" href="../index.html" id="done">Done</a>
-</div>
 
 <script src="../lib/guard.js"></script>
 <script src="../lib/store.js"></script>
@@ -334,7 +307,7 @@ function drawDoorCards(hostId, keys, results, { reach }) {
     const L = LABELS[k] || { title: k, hint: '' };
     let action = '';
     if (v === 'unavailable') {
-      action = `<div class="meta">Not in this build — install a release that includes Reach plugins, then Refresh.</div>`;
+      action = '';
     } else if (reach && !reachGranted(v)) {
       action = `<div class="acts"><button type="button" data-door="${k}">Enable</button></div>`;
     } else if (!reach && !runtimeOk(v) && v !== 'unavailable') {
@@ -390,7 +363,7 @@ async function renderAccounts() {
       : 'Not signed in';
     const ready = a.hasClientId
       ? ''
-      : `<div class="meta">This build is not set up for ${a.label} yet. Open the builder section below once.</div>`;
+      : `<div class="meta">Not set up yet. Open Set up sign-in below.</div>`;
     return `<div class="card" data-acct="${a.id}">
       <div class="card-head">
         <div>
@@ -494,91 +467,6 @@ async function renderBuilder() {
   });
 }
 
-async function renderAiKeys() {
-  const services = await Keys.list({ advanced: true });
-  const ai = services.filter(s => s.advanced && ['gemini', 'openai', 'anthropic'].includes(s.id));
-  const box = document.getElementById('ai-keys');
-  if (!ai.length) {
-    box.innerHTML = '<p class="help">No AI services.</p>';
-    return;
-  }
-  box.innerHTML = ai.map(s => {
-    const state = s.userSet ? 'ok' : 'bad';
-    const openBtn = s.keyUrl
-      ? `<button class="btn" data-open-key="${s.id}">Open ${s.label} keys</button>`
-      : '';
-    return `<div class="card">
-      <div class="card-head">
-        <div>
-          <b>${s.label}</b>
-          <div class="meta">${s.help || ''}</div>
-        </div>
-        <span class="state ${state}">${s.userSet ? 'Saved' : 'Not set'}</span>
-      </div>
-      <div class="row">${openBtn}</div>
-      <div class="row">
-        <input type="password" id="ai-in-${s.id}" placeholder="${s.hint || 'Paste your key'}"
-               autocomplete="off" autocapitalize="off" spellcheck="false">
-        <button class="btn" data-ai-save="${s.id}">${s.userSet ? 'Replace' : 'Save'}</button>
-      </div>
-      <div class="row">
-        <button class="btn" data-ai-test="${s.id}" ${s.present ? '' : 'disabled'}>Test</button>
-        <button class="btn" data-ai-drop="${s.id}" ${s.userSet ? '' : 'disabled'}>Remove</button>
-      </div>
-      <div class="msg" id="ai-msg-${s.id}"></div>
-    </div>`;
-  }).join('');
-
-  box.querySelectorAll('[data-open-key]').forEach(btn => {
-    btn.onclick = async () => {
-      const id = btn.getAttribute('data-open-key');
-      const svc = (window.SERVICES || {})[id];
-      if (!svc || !svc.keyUrl) return;
-      try {
-        if (window.Phone && Phone.open) await Phone.open(svc.keyUrl);
-        else window.open(svc.keyUrl, '_blank');
-      } catch (e) {
-        msg(document.getElementById('ai-msg-' + id), e.message || String(e), false);
-      }
-    };
-  });
-  box.querySelectorAll('[data-ai-save]').forEach(btn => {
-    btn.onclick = async () => {
-      const id = btn.getAttribute('data-ai-save');
-      const m = document.getElementById('ai-msg-' + id);
-      try {
-        await Keys.set(id, document.getElementById('ai-in-' + id).value);
-        await renderAiKeys();
-        msg(document.getElementById('ai-msg-' + id), 'Saved. Try Test.', true);
-      } catch (e) {
-        msg(m, e.message || String(e), false);
-      }
-    };
-  });
-  box.querySelectorAll('[data-ai-test]').forEach(btn => {
-    btn.onclick = async () => {
-      const id = btn.getAttribute('data-ai-test');
-      const m = document.getElementById('ai-msg-' + id);
-      msg(m, 'Checking…', true);
-      btn.disabled = true;
-      try {
-        await Net.test(id);
-        msg(m, 'Works.', true);
-      } catch (e) {
-        msg(m, e.message || String(e), false);
-      }
-      btn.disabled = false;
-    };
-  });
-  box.querySelectorAll('[data-ai-drop]').forEach(btn => {
-    btn.onclick = async () => {
-      const id = btn.getAttribute('data-ai-drop');
-      await Keys.clear(id);
-      await renderAiKeys();
-      msg(document.getElementById('ai-msg-' + id), 'Removed.', true);
-    };
-  });
-}
 
 async function renderInbound() {
   if (!window.Inbox) {
@@ -778,6 +666,7 @@ document.getElementById('hub-sync-refresh').onclick = async () => {
   }
 };
 
+
 document.getElementById('refresh-perms').onclick = refreshPerms;
 document.getElementById('enable-reach').onclick = async () => {
   const btn = document.getElementById('enable-reach');
@@ -822,25 +711,240 @@ document.getElementById('ask').onclick = async () => {
   }
 };
 
-document.getElementById('skip-accounts').onclick = async () => {
-  await Store.ns('_shell').set('connectSkippedAccounts', true);
-  say('Skipped accounts. You can sign in later from Connect.');
-};
-document.getElementById('skip-ai').onclick = async () => {
-  await Store.ns('_shell').set('connectSkippedAi', true);
-  say('Skipped AI keys.');
-  document.getElementById('ai-box').open = false;
-};
-document.getElementById('done').onclick = async () => {
-  const shell = Store.ns('_shell');
-  await shell.set('connectDone', true);
-  await shell.set('asked', true);
-};
 
+/* ---------- tabs ---------- */
+const PANES = ['phone', 'accounts', 'keys', 'apis', 'sync'];
+function show(name) {
+  if (!PANES.includes(name)) name = 'phone';
+  document.querySelectorAll('.tabbar .mode').forEach(m => m.setAttribute('aria-pressed', String(m.dataset.m === name)));
+  PANES.forEach(p => document.getElementById('p-' + p).classList.toggle('on', p === name));
+  say('');
+  if (name === 'apis') window.__drawConnections && window.__drawConnections();
+  if (history.replaceState) history.replaceState(null, '', '#' + name);
+}
+document.querySelector('.tabbar').addEventListener('click', e => {
+  const b = e.target.closest('.mode');
+  if (b) show(b.dataset.m);
+});
+
+/* ---------- keys ---------- */
+(function () {
+  const list = document.getElementById('keys-list');
+  const empty = document.getElementById('keys-empty');
+  let advanced = false;
+  document.getElementById('vault').textContent = Keys.secure ? 'Encrypted' : 'Not secure';
+
+  function say(id, text, ok = true) {
+    const el = document.getElementById('msg-' + id);
+    if (el) { el.textContent = text; el.className = 'msg ' + (ok ? 'ok' : 'bad'); }
+  }
+
+  async function draw() {
+    const services = await Keys.list({ advanced });
+    document.getElementById('toggle-adv').textContent = advanced ? 'Hide AI and advanced keys' : 'Show AI and advanced keys';
+    if (!services.length) {
+      list.innerHTML = '';
+      empty.hidden = false;
+      empty.textContent = 'No keys to paste yet. Show AI and advanced keys for Gemini, OpenAI and Claude.';
+      return;
+    }
+    empty.hidden = true;
+    const open = new Set([...list.querySelectorAll('details[open]')].map(d => d.dataset.id));
+    list.innerHTML = services.map(s => `<details class="adv key" data-id="${s.id}" ${open.has(s.id) ? 'open' : ''}>
+      <summary><span>${s.label}</span><span class="state ${s.userSet ? 'on' : ''}">${s.userSet ? 'Saved' : 'Not set'}</span></summary>
+      <div class="body">
+        <p class="help">${s.help || ''}</p>
+        <div class="row" style="margin-top:0">
+          <input type="password" id="in-${s.id}" placeholder="${s.hint || 'Paste your key'}"
+                 autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${s.label} key">
+          <button class="btn" data-save="${s.id}">${s.userSet ? 'Replace' : 'Save'}</button>
+        </div>
+        <div class="acts">
+          ${s.keyUrl ? `<button data-open="${s.id}">Get a key</button>` : ''}
+          <button data-test="${s.id}" ${s.present ? '' : 'disabled'}>Test</button>
+          <button data-drop="${s.id}" ${s.userSet ? '' : 'disabled'}>Remove</button>
+        </div>
+        <p class="msg" id="msg-${s.id}"></p>
+      </div>
+    </details>`).join('');
+  }
+  draw();
+  document.getElementById('toggle-adv').onclick = () => { advanced = !advanced; draw(); };
+
+  list.addEventListener('click', async (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const { save, test, drop, open } = btn.dataset;
+    if (open) {
+      const svc = (window.SERVICES || {})[open];
+      try {
+        if (window.Phone && Phone.open) await Phone.open(svc.keyUrl);
+        else window.open(svc.keyUrl, '_blank');
+      } catch (err) { say(open, err.message || String(err), false); }
+    } else if (save) {
+      const input = document.getElementById('in-' + save);
+      try {
+        await Keys.set(save, input.value);
+        await draw();
+        say(save, 'Saved. Tap Test to check it.');
+      } catch (err) { say(save, err.message, false); }
+    } else if (test) {
+      say(test, 'Checking…');
+      btn.disabled = true;
+      try { await Net.test(test); say(test, 'Works.'); }
+      catch (err) { say(test, err.message, false); }
+      btn.disabled = false;
+    } else if (drop) {
+      await Keys.clear(drop);
+      await draw();
+      say(drop, 'Removed.');
+    }
+  });
+})();
+
+/* ---------- APIs (connections) ---------- */
+(function () {
+  /* If Claude rejects this name, the error will say so — change it here. */
+  const MODEL = 'claude-sonnet-4-5';
+  const $ = id => document.getElementById('cn-' + id);
+  const say = t => { $('msg').textContent = t; };
+  let drafted = null;
+
+  async function drawList() {
+    await Connections.ready;
+    const row = c => `<div class="conn">
+        <div><b>${c.label}</b><span>${c.host || ''}${c.auto ? ' · added automatically, lapses after 30 unused days' : ''}</span></div>
+        ${c.builtIn ? '' : `<span><button data-code="${c.id}">Copy as code</button> <button data-drop="${c.id}">Remove</button></span>`}
+      </div>`;
+    const all = Connections.all().sort((a, b) => a.label.localeCompare(b.label));
+    const mine = all.filter(c => !c.builtIn), built = all.filter(c => c.builtIn);
+    $('list').innerHTML =
+      (mine.length ? mine.map(row).join('') : '<p class="empty" style="padding:8px 0 4px">None added yet.</p>') +
+      `<details class="adv"><summary>Built in (${built.length})</summary><div class="body">${built.map(row).join('')}</div></details>`;
+  }
+  window.__drawConnections = drawList;
+
+  function fromForm() {
+    const where = $('in').value;
+    return {
+      id: $('id').value.trim(),
+      label: $('label').value.trim(),
+      base: $('base').value.trim(),
+      auth: where === 'none'
+        ? { in: 'none' }
+        : { in: where, name: $('name').value.trim(), prefix: $('prefix').value || undefined },
+      test: $('test').value.trim() ? { path: $('test').value.trim(), method: 'GET' } : undefined,
+      help: $('help').value.trim(),
+    };
+  }
+
+  $('save').onclick = async () => {
+    try {
+      const c = await Connections.add(fromForm());
+      say(`${c.label} added. Paste its key under Keys if it needs one.`);
+      ['id', 'label', 'base', 'name', 'prefix', 'test', 'help'].forEach(f => $(f).value = '');
+      drawList();
+    } catch (err) { say(err.message); }
+  };
+
+  $('draft').onclick = async () => {
+    const want = $('ask').value.trim();
+    if (!want) return say('Say what you want to connect to.');
+    say('Asking Claude…');
+    $('out').hidden = true; $('confirm').hidden = true;
+    try {
+      const res = await Net.call('anthropic', '/messages', {
+        body: {
+          model: MODEL,
+          max_tokens: 700,
+          system:
+            'You write connection entries for a small phone app. Reply with ONE JSON object and ' +
+            'nothing else — no prose, no markdown fences. Shape: ' +
+            '{"id":"lowercase-dashes","label":"Name","base":"https://host/path (no trailing slash)",' +
+            '"auth":{"in":"header|query|none","name":"HeaderOrParamName","prefix":"Bearer "},' +
+            '"test":{"path":"/a-harmless-GET","method":"GET"},"help":"where the user gets the key",' +
+            '"hint":"what the key looks like"}. ' +
+            'base must be https. Omit prefix if there is none. If no key is needed use {"in":"none"}. ' +
+            'If you are unsure of the real base URL, say so in "help" rather than inventing one.',
+          messages: [{ role: 'user', content: want }],
+        },
+      });
+      const text = (res.content || []).map(c => c.text || '').join('').replace(/```json|```/g, '').trim();
+      drafted = JSON.parse(text);
+      $('out').textContent = JSON.stringify(drafted, null, 2);
+      $('out').hidden = false; $('confirm').hidden = false;
+      say(`Check the address. Adding this lets Shelf reach ${new URL(drafted.base).host}.`);
+    } catch (err) { say(err.message); }
+  };
+
+  $('accept').onclick = async () => {
+    try {
+      const c = await Connections.add(drafted);
+      say(`${c.label} added. Paste its key under Keys if it needs one.`);
+      $('out').hidden = true; $('confirm').hidden = true; $('ask').value = '';
+      drafted = null;
+      drawList();
+    } catch (err) { say(err.message); }
+  };
+  $('reject').onclick = () => {
+    drafted = null;
+    $('out').hidden = true; $('confirm').hidden = true;
+    say('Discarded. Nothing was added.');
+  };
+
+  $('list').addEventListener('click', async e => {
+    const k = e.target.closest('button[data-code]');
+    if (k) {
+      const code = Connections.asCode(k.dataset.code);
+      try { await navigator.clipboard.writeText(code); say('Copied. Paste it into www/lib/services.js.'); }
+      catch (_) { $('code').textContent = code; $('code').hidden = false; say('Copy this into www/lib/services.js.'); }
+      return;
+    }
+    const b = e.target.closest('button[data-drop]');
+    if (!b) return;
+    await Connections.remove(b.dataset.drop);
+    await drawList();
+    say('Removed. Its key went with it.');
+  });
+  $('exp').onclick = async () => {
+    const text = JSON.stringify(await Connections.exportFile(), null, 2);
+    const name = `shelf-connections-${new Date().toISOString().slice(0, 10)}.json`;
+    if (window.Phone && Phone.isNative && Phone.shareFile) await Phone.shareFile(name, text, 'application/json');
+    else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+    say('Saved. No keys are in it.');
+  };
+  $('imp').onclick = () => $('impfile').click();
+  $('impfile').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const r = await Connections.importFile(JSON.parse(await f.text()));
+      say(`Added ${r.added.length}, already had ${r.skipped.length}` +
+          (r.failed.length ? `, ${r.failed.length} refused (${r.failed[0].error})` : '') +
+          '. Paste keys again under Keys.');
+      await drawList();
+    } catch (err) { say(err.message); }
+  };
+  drawList();
+})();
+
+/* ---------- start ---------- */
+(async () => {
+  try {
+    const shell = Store.ns('_shell');
+    await shell.set('connectDone', true);   // opening Connect ends the first-launch nudge
+  } catch (_) {}
+})();
+show((location.hash || '').slice(1));
+window.addEventListener('hashchange', () => show((location.hash || '').slice(1)));
 refreshPerms();
 renderAccounts();
 renderBuilder();
-renderAiKeys();
 renderInbound();
 renderHubSync();
 if (window.Inbox) Inbox.init().catch(() => {});

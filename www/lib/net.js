@@ -97,7 +97,7 @@
     // Gemini answers a bad key with 400 "API key not valid", not 401.
     const badKey = status === 400 && /api[ _-]?key/i.test(String(detail));
     if (status === 401 || status === 403 || badKey) {
-      message = `That key was rejected (${status}). Check it under Connect → Advanced (or Keys).`;
+      message = `That key was rejected (${status}). Check it under Connect → Keys.`;
     } else if (status === 404) {
       message = `Not found (${status}). Check the service path or model name. ${detail}`;
     } else if (status === 429) {

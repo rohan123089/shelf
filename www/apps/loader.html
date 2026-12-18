@@ -6,128 +6,88 @@
 <title>My files</title>
 <link rel="stylesheet" href="../lib/shell.css">
 <style>
-  label {
-    display: block;
-    font-family: var(--mono); font-size: 10px; letter-spacing: .09em; text-transform: uppercase;
-    color: var(--muted); margin: 14px 0 5px;
-  }
-  input, textarea {
-    width: 100%;
-    font-family: var(--mono); font-size: 13px;
-    padding: 10px 11px;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    color: var(--ink);
-  }
-  textarea { resize: vertical; line-height: 1.5; min-height: 120px; }
-  input:focus-visible, textarea:focus-visible {
-    outline: 2px solid var(--deep); outline-offset: 1px;
-  }
-
-  .file {
-    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-    padding: 13px 15px; margin-bottom: 8px;
-  }
-  .file b { font-size: 14px; display: block; }
-  .file .meta {
-    font-family: var(--mono); font-size: 10.5px;
-    color: var(--muted); margin-top: 3px;
-  }
-  .file .acts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-  .file .acts a, .file .acts button {
-    font-family: var(--mono); font-size: 10px; letter-spacing: .07em; text-transform: uppercase;
-    background: none; border: 1px solid var(--line); border-radius: 2px;
-    color: var(--tab); padding: 6px 9px; cursor: pointer; text-decoration: none;
-  }
-  .empty {
-    font-size: 13px; color: var(--muted); margin-top: 8px; line-height: 1.5;
-  }
+  .file { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 10px; }
+  .file b { font-size: 15px; display: block; overflow-wrap: anywhere; }
+  .file .meta { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; }
+  .file .acts a:first-child { background: var(--deep); color: var(--drape); border-color: var(--deep); }
+  #gh-browser .card { margin-top: 8px; }
+  details.adv .strip { margin-top: 10px; padding: 0; border: 0; }
 </style>
 </head>
-<body>
+<body class="screen">
 
 <a class="back" href="../index.html">Shelf</a>
 
 <header class="mast">
   <h1>My files</h1>
+  <span class="date" id="count"></span>
 </header>
 
-<p class="note" style="margin-top:12px">
-  Add an HTML tool after install. Same file name replaces the old copy — no duplicates.
-  Opened tools fill the screen; phone back returns here.
-  On the phone, tap an <strong>.html</strong> file elsewhere and choose <strong>Shelf</strong> to open it here.
-  <strong>Share to Shelf</strong> from other apps sends text or files to a tool.
-  <strong>Open live site</strong> embeds a https app in Shelf. Sites you build can use
-  <code>shelf-bridge.js</code> for Phone / Store / Net. Sites you did not build (Google
-  login, etc.) use <strong>Open in browser</strong> — Shelf cannot change how their
-  sign-in works inside an embed.
-  <strong>Add from link</strong> pulls a single HTML file into My files instead.
-  <strong>Pick from GitHub</strong> after Connect → Sign in with GitHub.
-  A pulled tool can declare <code>application/shelf-source</code> for <strong>Pull update</strong>.
-  A tool that needs a custom API can declare <code>application/shelf-need</code> —
-  saving the file opens that connection for you; paste any key under Connect.
-  <strong>Add to home screen</strong> asks Android to put a shortcut on your launcher.
-  A tool that declares <code>application/shelf-widget</code> also gets <strong>Add widget</strong>.
-  See <a href="manual.html">what tools can do</a>.
+<p class="lede">
+  Your tools. Adding a file with the same name replaces the old copy.
+  <a href="manual.html">What tools can do</a>
 </p>
 
-<p class="note" id="search-row" style="margin-top:10px" hidden>
+<section class="sec" style="margin-top:20px">
+  <div id="list"></div>
+</section>
+
+<p class="help" id="search-row" hidden>
   <span id="search-state"></span>
   <button type="button" class="btn" id="search-toggle" style="margin-top:8px"></button>
 </p>
 
-<div class="strip" style="flex-direction:column; border:0; padding:0; margin-top:16px; gap:8px">
-  <button class="btn" id="pick">Add or update a tool</button>
-  <button class="btn" id="gh-browse">Pick from GitHub</button>
-</div>
-<input type="file" id="file" accept=".html,text/html" hidden>
+<p class="msg" id="note" role="status"></p>
 
-<label>Open live site (Firebase / hosted app)</label>
-<input id="live-url" placeholder="https://your-app.web.app" autocapitalize="off" spellcheck="false">
-<input id="live-name" placeholder="Name (optional)" autocapitalize="off" spellcheck="false" style="margin-top:8px">
-<div class="strip" style="border:0; padding:0; margin-top:10px">
-  <button class="btn" id="live-add">Save live site</button>
-</div>
-
-<label>Add from link (pull HTML into My files)</label>
-<input id="web-url" placeholder="https://example.com/mytool.html" autocapitalize="off" spellcheck="false">
-<div class="strip" style="border:0; padding:0; margin-top:10px">
-  <button class="btn" id="web-pull">Pull hosted page</button>
-</div>
-
-<div id="gh-panel" hidden style="margin-top:12px">
-  <label id="gh-panel-label">GitHub</label>
-  <p class="note" id="gh-status" style="margin:8px 0"></p>
-  <div id="gh-browser"></div>
-  <div class="strip" style="border:0; padding:0; margin-top:8px">
-    <button class="btn" id="gh-back" type="button" hidden>Back</button>
-    <button class="btn" id="gh-close" type="button">Close</button>
+<section class="sec">
+  <h2>Add a tool</h2>
+  <div class="strip bare stack" style="margin-top:0">
+    <button class="btn primary" id="pick">Choose an HTML file</button>
+    <button class="btn" id="gh-browse">Pick from GitHub</button>
   </div>
-</div>
+  <input type="file" id="file" accept=".html,text/html" hidden>
 
-<details style="margin-top:16px">
-  <summary style="font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);cursor:pointer">
-    Paste a GitHub URL instead
-  </summary>
-  <label style="margin-top:10px">From GitHub URL</label>
-  <input id="gh-url" placeholder="https://github.com/owner/repo/blob/main/tool.html" autocapitalize="off" spellcheck="false">
-  <div class="strip" style="border:0; padding:0; margin-top:10px">
-    <button class="btn" id="gh-pull">Pull from URL</button>
+  <div id="gh-panel" hidden style="margin-top:12px">
+    <h2 class="label" id="gh-panel-label">GitHub</h2>
+    <p class="msg" id="gh-status"></p>
+    <div id="gh-browser"></div>
+    <div class="row">
+      <button class="btn" id="gh-back" type="button" hidden>Back</button>
+      <button class="btn" id="gh-close" type="button">Close</button>
+    </div>
   </div>
-</details>
 
-<label>Or paste HTML</label>
-<input id="paste-name" placeholder="mytool.html" autocapitalize="off" spellcheck="false">
-<textarea id="paste" placeholder="<!DOCTYPE html>…"></textarea>
-<div class="strip" style="border:0; padding:0; margin-top:10px">
-  <button class="btn" id="save-paste">Save paste</button>
-</div>
+  <details class="adv">
+    <summary>Paste HTML</summary>
+    <div class="body">
+      <input id="paste-name" placeholder="mytool.html" autocapitalize="off" spellcheck="false" aria-label="File name">
+      <textarea id="paste" placeholder="<!DOCTYPE html>…" aria-label="HTML" style="margin-top:8px"></textarea>
+      <div class="strip"><button class="btn" id="save-paste">Save</button></div>
+    </div>
+  </details>
 
-<p class="note" id="note"></p>
+  <details class="adv">
+    <summary>From a link</summary>
+    <div class="body">
+      <label for="web-url" style="margin-top:0">Hosted HTML page</label>
+      <input id="web-url" placeholder="https://example.com/mytool.html" autocapitalize="off" spellcheck="false">
+      <div class="strip"><button class="btn" id="web-pull">Pull page</button></div>
+      <label for="gh-url">GitHub file URL</label>
+      <input id="gh-url" placeholder="https://github.com/owner/repo/blob/main/tool.html" autocapitalize="off" spellcheck="false">
+      <div class="strip"><button class="btn" id="gh-pull">Pull from GitHub</button></div>
+    </div>
+  </details>
 
-<label style="margin-top:24px">Saved tools</label>
-<div id="list"></div>
+  <details class="adv">
+    <summary>Open a live site</summary>
+    <div class="body">
+      <p class="help">A hosted app, such as Firebase. Sites you build can reach phone powers through <code>shelf-bridge.js</code>.</p>
+      <input id="live-url" placeholder="https://your-app.web.app" autocapitalize="off" spellcheck="false" aria-label="Site address">
+      <input id="live-name" placeholder="Name (optional)" autocapitalize="off" spellcheck="false" aria-label="Name" style="margin-top:8px">
+      <div class="strip"><button class="btn" id="live-add">Save site</button></div>
+    </div>
+  </details>
+</section>
 
 <script src="../lib/guard.js"></script>
 <script src="../lib/store.js"></script>
@@ -213,7 +173,7 @@ function saySaved(r) {
       ' ' + r.needsAdded.join(', ') + '.';
   }
   if (r.needsMissingKey && r.needsMissingKey.length) {
-    msg += ' Paste a key under Connect → Advanced for ' +
+    msg += ' Paste a key under Connect → Keys for ' +
       r.needsMissingKey.join(', ') + '.';
   }
   if (r.widget) msg += ' Widget ready — tap Add widget.';
@@ -244,8 +204,9 @@ document.getElementById('search-toggle').onclick = async () => {
 async function draw() {
   const all = await files();
   const list = document.getElementById('list');
+  document.getElementById('count').textContent = all.length ? all.length + (all.length === 1 ? ' tool' : ' tools') : '';
   if (!all.length) {
-    list.innerHTML = '<p class="empty">No tools yet. Add a file, open a live site, or paste HTML above.</p>';
+    list.innerHTML = '<p class="empty">No tools yet. Choose an HTML file below to add your first one.</p>';
     return;
   }
   list.innerHTML = all.map(f => {

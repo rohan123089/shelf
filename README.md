@@ -183,7 +183,7 @@ To add a new API you can either edit `www/lib/services.js` on the computer, or �
 
 **About Google Maps.** `Phone.directions('DuPage PADS')` opens the map app — free, no key, no billing. Only use the paid Maps services when a tool needs the *data* (coordinates, travel times) rather than a map on screen. And if you do build a Maps key into the shell, restrict it first: Google Cloud Console → Credentials → your key → Android apps → add `com.rohan.shelf` and your signing certificate's SHA-1.
 
-**One rule, and it matters.** You can build a key *into* the shell so nobody has to paste anything — but the app is just a file, and anyone you send it to can unzip it and read that key in about a minute. So build in only the keys that are free or locked down. **Never build in a key that bills you per request** — OpenAI, Claude, Gemini. Those, each person adds their own under Connect → Advanced. The warning is written at the bottom of `services.js` too.
+**One rule, and it matters.** You can build a key *into* the shell so nobody has to paste anything — but the app is just a file, and anyone you send it to can unzip it and read that key in about a minute. So build in only the keys that are free or locked down. **Never build in a key that bills you per request** — OpenAI, Claude, Gemini. Those, each person adds their own under Connect → Keys. The warning is written at the bottom of `services.js` too.
 
 Builder (once): bake OAuth client ids via Actions secrets `GOOGLE_ANDROID_CLIENT_ID`,
 `MICROSOFT_ANDROID_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_ID` (+ `GITHUB_OAUTH_CLIENT_SECRET`
@@ -305,7 +305,7 @@ is closed. Activity logs each receive.
 
 1. Deploy `functions/` (see `functions/README.md`).
 2. Bake `SHELF_GOOGLE_SERVICES_JSON` + optional `SHELF_FN_BASE` in Actions secrets.
-3. On the phone: **Connect → Inbound** — enable push, paste the invoke key, subscribe a channel (e.g. `pi`).
+3. On the phone: **Connect → Sync** — enable push, paste the invoke key, subscribe a channel (e.g. `pi`).
 4. Load `examples/inbox-pi.html` under My files, or call `Inbox.subscribe` / `Net.call('shelf_fn', …)` from a tool.
 
 Details: `www/AGENTS.md` → Inbox.

@@ -249,7 +249,7 @@
 
     results.notifications = await allow('notifications');
 
-    // FCM push stays under Connect → Inbound (Inbox.init). Do not await
+    // FCM push stays under Connect → Sync (Inbox.init). Do not await
     // PushNotifications.register() here — without google-services (or when the
     // token never arrives) it can hang and skip calendar / location / the rest.
 
@@ -407,19 +407,19 @@
       microphone: 'Connect → Phone → Microphone.',
       mic: 'Connect → Phone → Microphone.',
       scan: 'Connect → Phone → Barcode scan.',
-      usage: 'Connect → Reach → Usage access (Enable opens Settings).',
-      notifyPolicy: 'Connect → Reach → Notification access.',
-      overlay: 'Connect → Reach → Display over other apps.',
-      launch: 'Connect → Reach → Launch intercept (Accessibility).',
-      control: 'Connect → Reach → Phone control (Accessibility → Shelf phone control).',
-      writeSettings: 'Connect → Reach → Change system settings (Settings → Modify system settings → Shelf).',
+      usage: 'Connect → Phone → Usage access (Enable opens Settings).',
+      notifyPolicy: 'Connect → Phone → Notification access.',
+      overlay: 'Connect → Phone → Display over other apps.',
+      launch: 'Connect → Phone → Launch intercept (Accessibility).',
+      control: 'Connect → Phone → Phone control (Accessibility → Shelf phone control).',
+      writeSettings: 'Connect → Phone → Change system settings (Settings → Modify system settings → Shelf).',
       secureSettings:
         'System grayscale write needs: adb shell pm grant com.rohan.shelf android.permission.WRITE_SECURE_SETTINGS — or use grayscaleLevel for a variable wash (overlay).',
     };
     const key = what || 'permission';
     throw new Error(
       key + ' is still ' + st + '. ' +
-      (hints[key] || 'Open Connect → Phone or Connect → Reach.') +
+      (hints[key] || 'Open Connect → Phone.') +
       (['usage', 'notifyPolicy', 'overlay', 'launch', 'control', 'writeSettings', 'secureSettings'].includes(key)
         ? ' Shelf opened (or tried to open) the system Settings screen — enable Shelf there, return to the tool, and retry.'
         : ' Allow the permission when prompted, or open App info if Android stopped asking.')
