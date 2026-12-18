@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone powers</title>
+<!-- Declares the three powers that act on the phone. Saving this under My files
+     asks you to approve them; without approval each button explains what is missing. -->
+<script type="application/shelf-manifest">
+{ "powers": ["overlayPanel", "settings", "control"] }
+</script>
+<h1 class="mast">Phone powers</h1>
+<p class="note" id="out">Each button needs its Android switch on under Connect → Reach.</p>
+<p>
+  <button class="btn" id="hud">Show a floating timer</button>
+  <button class="btn" id="dim">Dim to 20%</button>
+  <button class="btn" id="home">Go Home</button>
+</p>
+<script>
+const out = t => { document.getElementById('out').textContent = t; };
+const run = fn => async () => { try { out(await fn()); } catch (e) { out(e.message); } };
+
+document.getElementById('hud').onclick = run(async () => {
+  await Phone.overlayPanel({
+    id: 'timer', width: 180, height: 80, gravity: 'top-right', x: 8, y: 48,
+    html: '<body style="margin:0;font:600 20px system-ui;background:#123A33;color:#fff;' +
+          'display:flex;align-items:center;justify-content:center;height:100vh" ' +
+          'onclick="ShelfPanel.post({close:1})"><span id=t>0:00</span>' +
+          '<script>var s=0;setInterval(function(){s++;t.textContent=Math.floor(s/60)+":"+("0"+s%60).slice(-2)},1000)<\/script></body>',
+  });
+  Phone.onOverlayMessage(({ message }) => { if (message && message.close) Phone.overlayPanelClose('timer'); });
+  return 'Timer is up. Tap it to close.';
+});
+
+document.getElementById('dim').onclick = run(async () => {
+  await Phone.settings.set({ brightness: 20 });
+  return 'Brightness set to 20%.';
+});
+
+document.getElementById('home').onclick = run(async () => {
+  await Phone.control.global('home');
+  return 'Sent Home.';
+});
+</script>

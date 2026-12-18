@@ -80,7 +80,49 @@
     };
   }
 
-  function phoneForTool(Phone) {
+  /* ---- named powers --------------------------------------------------
+     overlayPanel, control and settings reach further than the rest of Phone,
+     so a tool must declare them in its shelf-manifest AND the person must
+     approve them when saving it under My files. The check lives here, in the
+     facade the tool is handed, with the tool's identity bound in a closure:
+     overwriting window.__app does not change who the facade thinks it is.
+     The check reads grants through a Store handle captured before the seal
+     replaced window.Store. Until the tool iframe is cross-origin this is a
+     consent layer, not a hard wall: code that calls ToolAPI.seal itself can
+     name another tool. */
+  let realHasPower = null;
+
+  function powerError(power) {
+    return new Error(
+      'This tool has not been given the "' + power + '" power. Add { "powers": ["' + power +
+      '"] } to its shelf-manifest, then save it under My files and approve it.'
+    );
+  }
+
+  function powerCheck(app) {
+    return async power => {
+      if (!realHasPower || String(app || '').indexOf('file:') !== 0) return false;
+      try { return !!(await realHasPower(app, power)); } catch (_) { return false; }
+    };
+  }
+
+  function gateFn(fn, power, has) {
+    return async (...a) => {
+      if (!(await has(power))) throw powerError(power);
+      return fn(...a);
+    };
+  }
+
+  function gateObject(obj, power, has, except) {
+    const out = {};
+    for (const k of Object.keys(obj)) {
+      out[k] = (typeof obj[k] === 'function' && except.indexOf(k) < 0)
+        ? gateFn(obj[k], power, has) : obj[k];
+    }
+    return Object.freeze(out);
+  }
+
+  function phoneForTool(Phone, ctx) {
     if (!Phone) return undefined;
     const safe = {};
     for (const key of Object.keys(Phone)) {
@@ -88,6 +130,27 @@
       // the shared key, and API keys remain behind Net.call.
       if (key === 'secure') continue;
       safe[key] = Phone[key];
+    }
+    if (ctx && ctx.app != null) {
+      const has = powerCheck(ctx.app);
+      for (const k of ['overlayPanel', 'overlayPanelPost', 'overlayPanelClose']) {
+        if (typeof safe[k] === 'function') safe[k] = gateFn(safe[k], 'overlayPanel', has);
+      }
+      if (typeof Phone.onOverlayMessage === 'function') {
+        const orig = Phone.onOverlayMessage;
+        safe.onOverlayMessage = fn => {
+          let off = () => {};
+          let dead = false;
+          has('overlayPanel').then(ok => { if (ok && !dead) off = orig(fn); });
+          return () => { dead = true; try { off(); } catch (_) {} };
+        };
+      }
+      if (Phone.control && typeof Phone.control === 'object') {
+        safe.control = gateObject(Phone.control, 'control', has, ['status']);
+      }
+      if (Phone.settings && typeof Phone.settings === 'object') {
+        safe.settings = gateObject(Phone.settings, 'settings', has, []);
+      }
     }
     return Object.freeze(safe);
   }
@@ -379,7 +442,7 @@
     return Object.freeze(Shelf);
   }
 
-  function seal(from) {
+  function seal(from, opts) {
     from = from || window;
     const Keys = from.Keys && from.Keys.forTool
       ? from.Keys.forTool()
@@ -399,7 +462,7 @@
           has: from.Net.has && from.Net.has.bind(from.Net),
         };
 
-    const Phone = phoneForTool(from.Phone);
+    const Phone = phoneForTool(from.Phone, opts);
     const Incoming = incomingForTool(from.Incoming);
     const Outbox = outboxForTool(from.Outbox);
     const Hub = hubForTool(from.Hub);
@@ -449,7 +512,7 @@
     const wakeLit = JSON.stringify(opts.wake && typeof opts.wake === 'object' ? opts.wake : null);
     return (
       '<script>(function(){' +
-      'var api = parent.ToolAPI.seal(parent);' +
+      'var api = parent.ToolAPI.seal(parent, {app:' + JSON.stringify('file:' + String(safeAppName || 'tool')) + '});' +
       'window.__app = "file:" + ' + nameLit + ';' +
       'window.__shelfBackgroundMode = ' + bgLit + ';' +
       'window.__shelfWake = ' + wakeLit + ';' +
@@ -507,12 +570,16 @@
    * Net/Accounts/Phone/Outbox captured their private adapters at load time.
    * Hide the global adapters while a same-origin tool is open.
    */
-  function lockParent() {
+  function lockParent(opts) {
     if (locked) return;
+    const app = String((opts && opts.app) || window.__app || '');
+    if (window.Store && typeof Store.hasPower === 'function') {
+      realHasPower = Store.hasPower.bind(Store);
+    }
     if (window.Guard && Guard.hosts) {
       window.__ShelfGuardHosts = Guard.hosts.bind(Guard);
     }
-    const api = seal(window);
+    const api = seal(window, { app });
     locked = {
       Store: window.Store,
       Bus: window.Bus,

@@ -237,7 +237,7 @@
       plain: 'Draws a small HTML page (a HUD, timer, button, quick-reply) in a floating window above any app. Choose size, corner, and whether taps pass through. The page has no Shelf globals and no network; it talks to your tool only with ShelfPanel.post(obj) and hears back on window.onShelfMessage. Up to 6 panels, 256 KB each. Activity logs open/close and sizes, never the HTML or messages.',
       call: "await Phone.allow('overlay')\nawait Phone.overlayPanel({ id: 'hud', width: 220, height: 90, gravity: 'top-right', x: 8, y: 48,\n  html: '<button onclick=\"ShelfPanel.post({tap:1})\">Snooze</button>' })\nconst off = Phone.onOverlayMessage(({ id, message }) => { /* message.tap */ })\nawait Phone.overlayPanelPost('hud', { text: '4 min left' })   // → window.onShelfMessage(msg)\nawait Phone.overlayPanelClose('hud')   // or no id: close all",
       returns: 'overlayPanel → { shown, id }; overlayPanelPost → { delivered }; overlayPanelClose → { closed }',
-      needs: 'Connect → Reach → Display over other apps (overlay door)',
+      needs: 'Connect → Reach → Display over other apps (overlay door); in a loaded tool also { "powers": ["overlayPanel"] } in its shelf-manifest, approved when you save it',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('overlay');
@@ -257,7 +257,7 @@
       plain: 'Reads what is on screen in the app in front and acts on it: tap or swipe at pixels, click an item by its label, type into the focused field, scroll, Back / Home / Recents, open the notification shade, lock, screenshot, list and open apps. Needs its own Accessibility switch (Shelf phone control) — separate from launch intercept, and not part of Enable all. Shelf refuses to read or act inside itself, system Settings, permission dialogs and the package installer, so a tool cannot approve its own permissions. Password fields come back redacted and are never typed into. Activity logs the kind of action and sizes only — never what was on screen, labels, text typed, coordinates, or app names.',
       call: "await Phone.allow('control')\nconst s = await Phone.control.screen()          // { package, nodes:[{ t, d, id, cls, b:[l,t,r,b], k, s, p }] }\nawait Phone.control.click('Send')                // or { id, desc, text, index }\nawait Phone.control.type('hello')                // focused field\nawait Phone.control.tap(540, 1200)\nawait Phone.control.swipe(540, 1600, 540, 600, 300)\nawait Phone.control.scroll('down')\nawait Phone.control.global('back')               // back home recents notifications quickSettings lock screenshot powerDialog\nawait Phone.control.apps(); await Phone.control.openApp('com.android.chrome')",
       returns: 'screen → { package, nodes, truncated }; actions → { ok | clicked | typed | scrolled | opened }',
-      needs: 'Connect → Reach → Phone control (Accessibility → Shelf phone control)',
+      needs: 'Connect → Reach → Phone control (Accessibility → Shelf phone control); in a loaded tool also { "powers": ["control"] } in its shelf-manifest, approved when you save it',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('control');
@@ -273,7 +273,7 @@
       plain: 'Reads and changes what Android lets an app change: brightness (0–100) and auto-brightness, screen timeout, rotation lock, font size, volumes per stream (0–100), ringer mode, Do Not Disturb, the flashlight. Brightness / timeout / rotation / font size need Settings → Modify system settings (door writeSettings). Silent ringer and Do Not Disturb need Do Not Disturb access; Shelf opens that screen for you. It is an allowlist: unknown keys are refused. Wi-Fi, Bluetooth, airplane mode and mobile data cannot be flipped silently by any normal app — settings.panel() opens the system toggle sheet, or use Phone.control to click the quick-settings tile after global("quickSettings"). Activity logs which keys changed, never the values.',
       call: "await Phone.allow('writeSettings')\nawait Phone.settings.get()\nawait Phone.settings.set({ brightness: 30, screenOffTimeoutMs: 30000, rotationLock: true })\nawait Phone.settings.set({ volume: { media: 40, ring: 70 }, ringerMode: 'vibrate', dnd: 'priority' })\nawait Phone.settings.torch(true)\nawait Phone.settings.panel('wifi')   // internet wifi volume nfc bluetooth airplane",
       returns: 'get → { brightness, brightnessMode, screenOffTimeoutMs, rotationLock, fontScale, ringerMode, dnd, volume:{…} }; set → { applied:[…], skipped:[…] }',
-      needs: 'writeSettings door for brightness / timeout / rotation / font size; Do Not Disturb access for silent + dnd',
+      needs: 'writeSettings door for brightness / timeout / rotation / font size; Do Not Disturb access for silent + dnd; in a loaded tool also { "powers": ["settings"] } in its shelf-manifest, approved when you save it',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const before = await Phone.settings.get();

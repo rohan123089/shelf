@@ -328,6 +328,28 @@ JSON file with every tool's data. Keys are never in it.
 
 ---
 
+### Powers — the doors that reach past the tool
+
+`overlayPanel`, `control` and `settings` are the three powers that act on the phone itself,
+not just inside the tool. A loaded tool must **declare** them and you must **approve** them:
+
+```html
+<script type="application/shelf-manifest">
+{ "powers": ["overlayPanel", "settings"] }
+</script>
+```
+
+Saving the file under My files asks once, in plain words, for any power the tool did not
+already hold. No answer (a background pull, a script) means not granted. Saving the file again
+without the power takes it away. A tool that calls a power it does not hold gets an error
+that says what to add. The check is in the sealed `Phone` the tool is handed, keyed to that
+tool's own name rather than `window.__app`. It is a consent layer: until the tool iframe is
+cross-origin, code that calls `ToolAPI.seal` itself could name another tool. The Android
+system switches (Display over other apps, Accessibility, Modify system settings) are separate
+and still have to be on.
+
+---
+
 ## `Net` — calling APIs
 
 Tools name a service. The key gets attached for them. **Tools never see a key.**

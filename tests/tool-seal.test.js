@@ -482,3 +482,181 @@ describe('ToolAPI egress: no side door around Net.call', () => {
     win.ToolAPI.unlockParent();
   });
 });
+
+describe('Per-tool powers (overlayPanel / control / settings)', () => {
+  const MANIFEST = html =>
+    '<script type="application/shelf-manifest">' + JSON.stringify(html) + '<\/script>';
+
+  function withIncomingStore() {
+    const win = baseWindow();
+    loadShell(win);
+    const grants = {};
+    win.Store.grantManifest = async (id, m) => { grants[id] = m; return m; };
+    win.Store.grants = async () => grants;
+    win.Store.hasPower = async (id, p) => !!(grants[id] && (grants[id].powers || []).includes(p));
+    loadLibs(win, ['www/lib/incoming.js']);
+    return { win, grants };
+  }
+
+  it('parseShelfManifest keeps only known powers', () => {
+    const { win } = withIncomingStore();
+    const m = win.Incoming.parseShelfManifest(
+      MANIFEST({ powers: ['control', 'overlayPanel', 'root', 'settings', 5] })
+    );
+    assert.equal(JSON.stringify(m.powers), '["control","overlayPanel","settings"]');
+    assert.equal(win.Incoming.parseShelfManifest(MANIFEST({ powers: ['root'] })), null);
+  });
+
+  it('powers are granted only when the user confirms, and re-asked only for new ones', async () => {
+    const { win, grants } = withIncomingStore();
+    const asked = [];
+    const html = MANIFEST({ powers: ['control'] });
+
+    await win.Incoming.applyShelfManifest(html, { from: 'file:a.html' });
+    assert.deepEqual(Array.from(grants['file:a.html'].powers), []);
+
+    await win.Incoming.applyShelfManifest(html, {
+      from: 'file:a.html', confirmPowers: async (n, p) => { asked.push(p.join()); return false; },
+    });
+    assert.deepEqual(Array.from(grants['file:a.html'].powers), []);
+
+    await win.Incoming.applyShelfManifest(html, {
+      from: 'file:a.html', confirmPowers: async (n, p) => { asked.push(p.join()); return true; },
+    });
+    assert.deepEqual(Array.from(grants['file:a.html'].powers), ['control']);
+
+    await win.Incoming.applyShelfManifest(html, {
+      from: 'file:a.html', confirmPowers: async () => { asked.push('again'); return true; },
+    });
+    assert.deepEqual(asked, ['control', 'control']);
+
+    const more = MANIFEST({ powers: ['control', 'settings'] });
+    await win.Incoming.applyShelfManifest(more, {
+      from: 'file:a.html', confirmPowers: async (n, p) => { asked.push(p.join()); return true; },
+    });
+    assert.equal(asked[2], 'settings');
+    assert.deepEqual(Array.from(grants['file:a.html'].powers), ['control', 'settings']);
+
+    await win.Incoming.applyShelfManifest(MANIFEST({ publish: ['a:b'] }), { from: 'file:a.html' });
+    assert.deepEqual(Array.from(grants['file:a.html'].powers), []);
+  });
+
+  it('tools cannot reach the confirm hook', () => {
+    const { win } = withIncomingStore();
+    const api = win.ToolAPI.seal(win);
+    assert.equal(typeof api.Incoming.setPowerConfirm, 'undefined');
+    assert.equal(typeof api.Incoming.applyShelfManifest, 'undefined');
+  });
+
+  function phoneWithPlugins() {
+    const win = baseWindow();
+    loadShell(win);
+    const have = {};
+    win.Store.hasPower = async (id, p) => !!(have[id] && have[id].includes(p));
+    const hits = [];
+    const rec = name => async () => { hits.push(name); return { ok: true, shown: true, on: true }; };
+    win.Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: {
+        Overlay: {
+          checkPermissions: async () => ({ overlay: 'granted' }),
+          requestPermissions: async () => ({ overlay: 'granted' }),
+          panel: rec('panel'), panelPost: rec('post'), panelClose: rec('close'),
+        },
+        Control: {
+          checkPermissions: async () => ({ control: 'granted' }),
+          requestPermissions: async () => ({ control: 'granted' }),
+          tap: rec('tap'), screen: rec('screen'),
+        },
+        Display: {
+          checkPermissions: async () => ({ writeSettings: 'granted', secureSettings: 'prompt' }),
+          requestPermissions: async () => ({ writeSettings: 'granted' }),
+          openSettings: async () => ({ ok: true }),
+          getSettings: rec('getSettings'), setSettings: rec('setSettings'),
+          torch: rec('torch'), openPanel: rec('openPanel'),
+        },
+        Clipboard: { write: rec('copy') },
+      },
+    };
+    loadLibs(win, ['www/lib/phone.js']);
+    return { win, have, hits };
+  }
+
+  it('a locked tool is refused every gated power until granted', async () => {
+    const { win, have, hits } = phoneWithPlugins();
+    win.__app = 'file:a.html';
+    win.ToolAPI.lockParent();
+
+    await assert.rejects(() => win.Phone.overlayPanel({ html: '<p>x</p>' }), /power/i);
+    await assert.rejects(() => win.Phone.overlayPanelPost('main', 1), /power/i);
+    await assert.rejects(() => win.Phone.overlayPanelClose(), /power/i);
+    await assert.rejects(() => win.Phone.control.tap(1, 1), /power/i);
+    await assert.rejects(() => win.Phone.control.screen(), /power/i);
+    await assert.rejects(() => win.Phone.settings.get(), /power/i);
+    await assert.rejects(() => win.Phone.settings.set({ volume: { media: 5 } }), /power/i);
+    await assert.rejects(() => win.Phone.settings.torch(true), /power/i);
+    await assert.rejects(() => win.Phone.settings.panel('wifi'), /power/i);
+    assert.deepEqual(hits, []);
+
+    await win.Phone.copy('ungated stays ungated');
+    assert.deepEqual(hits, ['copy']);
+    assert.equal((await win.Phone.control.status()).control, 'granted');
+
+    have['file:a.html'] = ['control'];
+    await win.Phone.control.tap(1, 1);
+    assert.ok(hits.includes('tap'));
+    await assert.rejects(() => win.Phone.settings.get(), /power/i);
+
+    win.ToolAPI.unlockParent();
+  });
+
+  it('powers belong to one tool: a second seal for another app is gated on its own grants', async () => {
+    const { win, have, hits } = phoneWithPlugins();
+    have['file:a.html'] = ['settings'];
+    win.__app = 'file:a.html';
+    win.ToolAPI.lockParent();
+    const asB = win.ToolAPI.seal(win, { app: 'file:b.html' });
+    await assert.rejects(() => asB.Phone.settings.get(), /power/i);
+    const asA = win.ToolAPI.seal(win, { app: 'file:a.html' });
+    await asA.Phone.settings.get();
+    assert.ok(hits.includes('getSettings'));
+    win.ToolAPI.unlockParent();
+  });
+
+  it('overwriting window.__app does not change who the sealed Phone thinks it is', async () => {
+    const { win, have } = phoneWithPlugins();
+    have['file:trusted.html'] = ['control'];
+    win.__app = 'file:evil.html';
+    win.ToolAPI.lockParent();
+    win.__app = 'file:trusted.html';
+    await assert.rejects(() => win.Phone.control.tap(1, 1), /power/i);
+    win.ToolAPI.unlockParent();
+  });
+
+  it('shell pages (no tool open) are not gated', async () => {
+    const { win, hits } = phoneWithPlugins();
+    await win.Phone.control.tap(1, 1);
+    await win.Phone.settings.torch(true);
+    assert.deepEqual(hits.sort(), ['tap', 'torch']);
+  });
+
+  it('onOverlayMessage only registers for a tool that holds overlayPanel', async () => {
+    const { win, have } = phoneWithPlugins();
+    const registered = [];
+    win.Capacitor.Plugins.Overlay.addListener = (n, fn) => { registered.push(n); return { remove() {} }; };
+    win.__app = 'file:a.html';
+    win.ToolAPI.lockParent();
+    const off = win.Phone.onOverlayMessage(() => {});
+    await new Promise(r => setTimeout(r, 5));
+    assert.deepEqual(registered, []);
+    off();
+    win.ToolAPI.unlockParent();
+
+    have['file:a.html'] = ['overlayPanel'];
+    win.ToolAPI.lockParent();
+    win.Phone.onOverlayMessage(() => {});
+    await new Promise(r => setTimeout(r, 5));
+    assert.deepEqual(registered, ['overlayMessage']);
+    win.ToolAPI.unlockParent();
+  });
+});
