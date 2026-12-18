@@ -23,6 +23,7 @@ list. That list is the shell's controls and it stays closed.
 | `jobs-ping.html` | Background job declared in the HTML (`application/shelf-job`) |
 | `messages.html` | Read SMS via `Phone.messages` (Set up → Messages) |
 | `gmail-inbox.html` | List Gmail via `Net.call('gmail', …)` (Connect → Google) |
+| `widget-hours.html` | Home-screen widget (`application/shelf-widget`) + opens from phone search |
 | `share-receiver.html` | Minimal share demo (`application/shelf-share`) |
 | `shelf-inbox.html` | Catch-all inbox — Share / select text / paste / pick CSV (Keep, Claude, banks, RCS text) |
 

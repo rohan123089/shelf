@@ -111,6 +111,7 @@ function wireEscape() {
   }
 
   document.title = app.name || 'Live site';
+  try { if (window.Incoming && Incoming.markOpened) Incoming.markOpened(app.id); } catch (_) {}
   window.__app = 'hosted:' + (app.name || app.url);
   const hold = wireEscape();
   const googleBtn = document.getElementById('google-btn');

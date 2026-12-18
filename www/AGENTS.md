@@ -238,6 +238,20 @@ await Net.call('canvas', '/users/self');
 **Add to home screen** (phone only) asks Android to put a launcher shortcut for that
 tool. Tap it later and Shelf opens that file. See `Phone.pinHome`.
 
+**Home-screen widget:** a tool declares `<script type="application/shelf-widget">{ "label":
+"Hours", "ns": "hours" }</script>` (`{}` is enough). Saving it under My files adds **Add
+widget** to its row, and the widget appears in the launcher's Widgets list as **Shelf tool**.
+A widget is native and cannot run HTML or JS, so it shows only what the tool last handed
+over: with `ns` set it follows every `db.report()` of that Store namespace; otherwise call
+`Phone.widgetSet({ value, label, hint })` (also `Shelf.widget.set`). Tapping it opens the
+tool. To refresh while Shelf is closed, call `widgetSet` from a `Jobs.registerBackgroundTask`
+run. See `examples/widget-hours.html` and **`Phone` — widget and search** below.
+
+**Phone search:** every My files tool is published to Android as a dynamic shortcut, so
+typing its name in the Pixel search bar or app drawer offers it. Nothing for a tool to
+declare. Android caps how many one app may publish (about 15), so the most recently opened
+tools go first. My files has a switch to hide them. Only names reach the launcher.
+
 **Share / select text into Shelf:** Android’s Share sheet and the select-text menu both
 list Shelf (after a synced install). Tools declare `<script type="application/shelf-share">`;
 `examples/shelf-inbox.html` is the catch-all. Use this for sources with no API (Keep,
@@ -865,6 +879,26 @@ await Phone.pinHome({                  // Android home-screen shortcut
   path: 'apps/run.html?id=abc',        // www-relative, no leading /
 });
 ```
+
+### Widget and search
+
+```js
+await Phone.widgetSet({ value: '12', label: 'hours logged', hint: '3 this week' });
+// value ≤24 chars, label ≤60, hint ≤120. Repaints now; the card shows when it was set.
+await Phone.widgetPin();          // ask the launcher to place this tool's widget
+```
+
+- Only the tool that declared `application/shelf-widget` can write or pin its own widget.
+- `ns` in the declaration makes `db.report()` update the widget with no extra call
+  (`Store` hands the report to a shell-only `window.__ShelfLauncher`, which tools do not
+  receive on their sealed `Phone`).
+- Launchers that cannot pin from an app return `{ supported: false }`; the person adds the
+  widget by hand: long-press home → Widgets → Shelf tool.
+- Search is `Incoming.syncLauncher()` → `searchSync`: dynamic shortcuts `tool-<id>`, the same
+  ids `pinHome` uses. It runs on save, remove, open and Shelf start. Activity logs
+  `widget-set` (sizes), `widget-pin`, `search-publish` (a count) — never tool names or values.
+- Native code is `@shelf/homescreen` (`ShelfWidgetProvider`, `ShelfWidgetConfigActivity`,
+  `WidgetStore`). No new plugin, no rebuild of `package.json`.
 
 ---
 

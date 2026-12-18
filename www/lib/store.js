@@ -127,6 +127,12 @@
       async report({ value, label, hint = '' } = {}) {
         await raw.set(`_summary:${name}`, { value, label, hint, at: Date.now() });
         announce({ type: 'summary', ns: name });
+        // A tool that declared application/shelf-widget with this ns gets its
+        // home-screen widget repainted. Fire and forget; never breaks report().
+        try {
+          const L = window.__ShelfLauncher;
+          if (L && L.report) Promise.resolve(L.report(name, { value, label, hint })).catch(() => {});
+        } catch (_) {}
       },
 
       /** Shout something at whatever else is listening. */

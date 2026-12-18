@@ -339,6 +339,10 @@
         flush: opts => run('sync.flush', () => Outbox.flush(opts || {})),
       },
       notify: (...args) => run('notify', () => Phone.notify(...args)),
+      widget: {
+        set: opts => run('widget.set', () => Phone.widgetSet(opts || {})),
+        pin: () => run('widget.pin', () => Phone.widgetPin()),
+      },
       schedule: {
         daily: (...args) => run('schedule.daily', () => daily(...args)),
       },
