@@ -93,6 +93,7 @@ describe('docs name only things a loaded tool can call', () => {
       for (const ref of refsIn(html)) {
         if (ref.startsWith('SERVICES.')) continue;               // ids come from shelf-need at save time
         if (f === 'capability-selftest.html' && ref === 'Phone.secure') continue; // asserts it is absent
+        if (f === 'focus-reason.html' && ref === 'Shelf.goBack') continue;        // feature-detected, has a fallback
         if (!resolve(api, ref)) bad.push(f + ': ' + ref);
       }
     }
