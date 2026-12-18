@@ -87,6 +87,17 @@ describe('Incoming', () => {
     assert.equal(files[0].url, 'https://ask-a-question-56c20.web.app/');
   });
 
+  it('re-adding a live site resets its bridge grants', async () => {
+    const w = win();
+    const r = await w.Incoming.addHostedSite('https://x.example/', { name: 'X' });
+    const files = await w.Store.ns('_apps').get('files', []);
+    files[0].grants = ['net', 'phone'];
+    await w.Store.ns('_apps').set('files', files);
+    await w.Incoming.addHostedSite('https://x.example/', { name: 'X', id: r.id });
+    const after = await w.Store.ns('_apps').get('files', []);
+    assert.equal(JSON.stringify(after[0].grants), '[]');
+  });
+
   it('parseShelfNeed reads connection declarations', () => {
     const w = win();
     const html = `<html><script type="application/shelf-need">

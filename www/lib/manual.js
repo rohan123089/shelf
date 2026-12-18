@@ -916,7 +916,7 @@
       plain: 'Inside a live site opened in Shelf, the page loads vendor/shelf-bridge.js and uses window.Shelf. Outside Shelf the same page runs normally (Firebase sync, etc.).',
       call: "const info = await Shelf.ready();\nif (info.embedded) await Shelf.notify('Hi', 'From the hosted app');",
       returns: 'Promise results from Phone / Store / Net / Accounts',
-      needs: 'site opened via My files → Open live site; shelf-bridge.js on the site',
+      needs: 'site opened via My files → Open live site; shelf-bridge.js on the site. Only notify/copy/share/speak/directions and its own store work by default; for the rest call await Shelf.request([\'phone\'|\'net\'|\'accounts\'|\'jobs\'|\'sync\'|\'fs\'|\'shared\'|\'power\']) and the user approves.',
     },
     {
       id: 'authCredential',
@@ -1367,6 +1367,7 @@
       '1. Serve www/vendor/shelf-bridge.js at /shelf-bridge.js; load it BEFORE app scripts.',
       '2. const info = await Shelf.ready(); if (info.embedded) { /* Shelf.* */ } else { /* browser */ }',
       '3. Never assume window.Phone / Store / Net — only window.Shelf when the bridge is loaded.',
+      '3b. Live sites are default-deny: before using anything beyond notify/copy/share/speak/store, await Shelf.request([group]) (phone, net, accounts, jobs, sync, fs, shared, power) and handle a refusal.',
       '',
       'NOTIFICATIONS: if embedded, Shelf.notify / remind / jobsArm notify steps. Add a Test control when embedded.',
       'DATA: multi-user → Firebase; phone-local → Shelf.store. Store.update cannot cross the bridge.',

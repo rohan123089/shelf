@@ -183,6 +183,28 @@ hosted project, then `await Shelf.notify(…)`, `Shelf.store('ns')`, `Shelf.net(
 Only that site’s origin may call the bridge. Browser visitors without Shelf still use the
 same URL; `Shelf.isEmbedded` is false and the site runs normally.
 
+**Live sites are default-deny.** With no approval a site gets only the `basic` group:
+notify, tap, copy, share, online, device, speak, directions, showOnMap, and its own
+private `Shelf.store(ns)` (silently prefixed `site-<host>-<hash>-` so it can never see
+shell data or another site's). Everything else needs the user to approve a group:
+
+| Group | Opens |
+|---|---|
+| `phone` | camera, scan, location, contacts, messages, calendar, reminders, alarms, files you pick, open/dial/text |
+| `power` | overlays, app-launch blocking, notification muting, usage stats, grayscale |
+| `net` | `Net.call` through your connected services |
+| `accounts` | `Shelf.authCredential`, connect/disconnect |
+| `jobs` | background jobs |
+| `sync` | outbox, hub, inbox |
+| `fs` | `Phone.fs` inside its own `sites/<host>-<hash>/` folder (DATA/CACHE only, no `..`) |
+| `shared` | `Store.publish` / `Store.shared` / Bus |
+
+The site asks with `await Shelf.request(['net'])` (resolves with what is now granted;
+`Shelf.grants()` lists it). The user sees a plain prompt. Grants are stored on the site's
+entry in My files and reset if the site is removed and re-added or its address changes.
+Consent only: the site's own page still runs in an iframe next to Shelf's, so approve groups
+only for sites you trust.
+
 **Google sign-in on a live site:** popup/redirect Google login does **not** work in the
 iframe (Google blocks it). For a site **you did not build**, use **Open in browser** —
 Shelf cannot rewrite someone else’s login. For a site **you build**, sign in once under

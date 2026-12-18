@@ -815,6 +815,7 @@
         origin: u.origin,
         html: '',
         added: now,
+        grants: [], // a site never keeps bridge grants across re-adding or a changed address
       };
       if (i >= 0) {
         id = all[i].id;
