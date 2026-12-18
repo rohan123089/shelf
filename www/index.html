@@ -6,7 +6,7 @@
 <title>Shelf</title>
 <link rel="stylesheet" href="lib/shell.css">
 </head>
-<body>
+<body class="screen">
 
 <header class="mast">
   <h1>Shelf</h1>
@@ -16,7 +16,11 @@
 <!-- Tool status lines from db.report(). Hidden while empty. -->
 <div class="rail" id="rail"></div>
 
+<h2 class="label" id="tools-h" hidden>Your tools</h2>
 <nav class="tabs" id="tabs"></nav>
+
+<h2 class="label menu-h">Shelf</h2>
+<nav class="menu" id="menu"></nav>
 
 <div class="strip">
   <button class="btn" id="backup">Back up</button>
@@ -90,29 +94,28 @@ const tabs = document.getElementById('tabs');
 function tabHtml(a) {
   return `
   <a class="tab" href="${a.file}" style="--accent:${a.accent}">
-    <span class="code">${a.ns}</span>
     <h2>${a.name}</h2>
     <p>${a.blurb}</p>
   </a>`;
 }
 
-function shellTabs() {
-  return SHELL_SCREENS.map(tabHtml).join('');
+function menuHtml(a) {
+  return `<a class="row-link" href="${a.file}" style="--accent:${a.accent}">
+    <span><b>${a.name}</b><small>${a.blurb}</small></span>
+  </a>`;
 }
 
-tabs.innerHTML = shellTabs();
+document.getElementById('menu').innerHTML = SHELL_SCREENS.map(menuHtml).join('');
 
 (async () => {
   const files = await Store.ns('_apps').get('files', []);
-  const tools = files.map(f => tabHtml({
+  document.getElementById('tools-h').hidden = !files.length;
+  document.getElementById('tabs').innerHTML = files.map(f => tabHtml({
     name: f.name,
-    blurb: 'Loaded tool.',
+    blurb: f.type === 'hosted' ? 'Live site' : 'HTML tool',
     file: 'apps/run.html?id=' + encodeURIComponent(f.id),
-    ns: 'file',
     accent: LOADED_ACCENT,
   })).join('');
-  // Tools first, shell controls second.
-  tabs.innerHTML = tools + shellTabs();
 })();
 
 async function drawRail() {
@@ -282,11 +285,11 @@ if (CapApp && CapApp.addListener) {
     if (App && App.getInfo) {
       const info = await App.getInfo();
       el.textContent = 'Installed ' + (info.version || info.build || '—') +
-        '. Tools: My files. Shell: Get update (downloads the APK here).';
+        '. Get update downloads the new app.';
       return;
     }
   } catch (_) {}
-  el.textContent = 'Tools: My files. Shell: Get update.';
+  el.textContent = '';
 })();
 </script>
 </body>
