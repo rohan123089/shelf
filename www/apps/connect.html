@@ -299,7 +299,7 @@ async function drawList() {
       <div class="conn">
         <div>
           <b>${c.label}</b>
-          <span>${c.host || ''}</span>
+          <span>${c.host || ''}${c.auto ? ' · added automatically, lapses after 30 unused days' : ''}</span>
         </div>
         ${c.builtIn
           ? '<span class="lock">Built in</span>'

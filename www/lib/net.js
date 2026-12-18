@@ -286,6 +286,7 @@
     if (svc.shellOnly) {
       throw new Error(`"${serviceId}" is only for Shelf itself — tools cannot call it.`);
     }
+    if (svc.auto && window.Connections && Connections.touch) Connections.touch(serviceId).catch(() => {});
 
     const auth = svc.auth || { in: 'none' };
     const headers = { ...(svc.headers || {}), ...(opts.headers || {}) };

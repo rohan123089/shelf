@@ -22,6 +22,10 @@
   'use strict';
 
   const NS = '_connections';
+  const DAY = 864e5;
+  /** Connections the shell added on its own (e.g. a pulled page's host) lapse
+   *  after this long without a call. Ones you add yourself never do. */
+  const AUTO_TTL = 30 * DAY;
 
   let resolveReady;
   const ready = new Promise(r => { resolveReady = r; });
@@ -65,6 +69,21 @@
   async function load() {
     try {
       const saved = await db().get('list', {});
+      const now = Date.now();
+      const lapsed = Object.entries(saved).filter(([, c]) =>
+        c.auto && now - (c.lastUsed || c.added || 0) > AUTO_TTL);
+      if (lapsed.length) {
+        for (const [id, c] of lapsed) {
+          delete saved[id];
+          if (window.__ShelfAudit) {
+            window.__ShelfAudit.write({
+              kind: 'conn', action: 'expired', target: host(c.base) || id, dir: 'local',
+              note: `${c.label} — added automatically, unused for 30 days, no longer reachable`,
+            });
+          }
+        }
+        await db().set('list', saved);
+      }
       for (const [id, conn] of Object.entries(saved)) {
         // Built-ins win. Leave a conflicting Store entry alone (no wipe) so
         // remove() can clean it up later without deleting the built-in.
@@ -93,6 +112,7 @@
         help: conn.help || '',
         hint: conn.hint || '',
         added: Date.now(),
+        auto: conn.auto ? true : undefined,
       };
       await db().set('list', saved);
 
@@ -107,6 +127,16 @@
       }
 
       return saved[conn.id];
+    },
+
+    /** Record that a connection was just used. Only automatic ones care. */
+    async touch(id) {
+      const svc = window.SERVICES[id];
+      if (!svc || !svc.userAdded || !svc.auto) return;
+      if (Date.now() - (svc.lastUsed || 0) < DAY) return;   // at most once a day
+      svc.lastUsed = Date.now();
+      const saved = await db().get('list', {});
+      if (saved[id]) { saved[id].lastUsed = svc.lastUsed; await db().set('list', saved); }
     },
 
     async remove(id) {

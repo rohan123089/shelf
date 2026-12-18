@@ -349,3 +349,41 @@ describe('Connections file + code export', () => {
     assert.equal(entry.secret, undefined);
   });
 });
+
+describe('automatic connections lapse', () => {
+  const day = 864e5;
+
+  it('drops an auto connection unused for 30 days, keeps hand-added and fresh ones', async () => {
+    const { win, waitConnections } = loadNetHarness();
+    await waitConnections();
+    const old = Date.now() - 40 * day;
+    await win.Store.__ns('_connections').set('list', {
+      'site-old': { label: 'old', base: 'https://old.example.com', auth: { in: 'none' }, auto: true, added: old },
+      'site-used': { label: 'used', base: 'https://used.example.com', auth: { in: 'none' }, auto: true, added: old, lastUsed: Date.now() - 2 * day },
+      mine: { label: 'mine', base: 'https://mine.example.com', auth: { in: 'none' }, added: old },
+    });
+    // Re-run load by loading the library again against the same store.
+    const { loadLibs } = require('./helpers/load');
+    delete win.SERVICES['site-old'];
+    loadLibs(win, ['www/lib/connections.js']);
+    await win.Connections.ready;
+    const ids = (await win.Connections.list()).map(c => c.id).sort();
+    assert.equal(JSON.stringify(ids), JSON.stringify(['mine', 'site-used']));
+    assert.equal(win.SERVICES['site-old'], undefined);
+    assert.ok(win.SERVICES.mine);
+  });
+
+  it('Net.call stamps lastUsed on an auto connection, once a day', async () => {
+    const { win, waitConnections } = loadNetHarness();
+    await waitConnections();
+    await win.Connections.add({ id: 'site-x', label: 'x', base: 'https://x.example.com', auth: { in: 'none' }, auto: true });
+    assert.equal(win.SERVICES['site-x'].auto, true);
+    await win.Net.call('site-x', '/a', { method: 'GET' });
+    await new Promise(r => setTimeout(r, 20));
+    const first = (await win.Connections.list()).find(c => c.id === 'site-x').lastUsed;
+    assert.ok(first > 0);
+    await win.Net.call('site-x', '/b', { method: 'GET' });
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal((await win.Connections.list()).find(c => c.id === 'site-x').lastUsed, first);
+  });
+});
