@@ -147,7 +147,10 @@ Before the tool's HTML, the runner injects, in order: a **sealed** shim from
 `rawFetch` when `__app` is `file:…`); then a strict CSP; then `shell.css` plus a
 full-bleed override; then the file. While the tool is open the parent window is
 also sealed (`ToolAPI.lockParent`) so `parent.Keys.get` cannot steal vaulted
-secrets. Do not re-load `store.js` / `phone.js` / `net.js` in the iframe —
+secrets. While locked, `window.ToolAPI` is a frozen stub with no `seal` or
+`unlockParent`; the unlock closure is returned only to the shell caller of
+`lockParent()`, and the sealed API reaches the iframe through a one-shot
+handoff. Do not re-load `store.js` / `phone.js` / `net.js` in the iframe —
 Capacitor's plugin bridge only exists on the parent.
 
 **Preferred tool API:** loaded tools also receive `window.Shelf`, a nested facade

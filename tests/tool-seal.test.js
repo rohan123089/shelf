@@ -205,10 +205,10 @@ describe('ToolAPI seal', () => {
       err => err && err.code === 'secret_access_denied'
     );
 
-    win.ToolAPI.lockParent();
+    const unlock1 = win.ToolAPI.lockParent();
     assert.equal(typeof win.Phone.secure, 'undefined');
     assert.equal(typeof win.Outbox.setKey, 'undefined');
-    win.ToolAPI.unlockParent();
+    unlock1();
     assert.equal(typeof win.Phone.secure.get, 'function');
     assert.equal(typeof win.Outbox.setKey, 'function');
   });
@@ -219,7 +219,7 @@ describe('ToolAPI seal', () => {
     await win.Keys.set('openai', 'sk-test-secret');
     assert.equal(typeof win.Keys.get, 'function');
 
-    win.ToolAPI.lockParent();
+    const unlock = win.ToolAPI.lockParent();
     assert.equal(typeof win.Keys.get, 'undefined');
     assert.equal(typeof win.Net.raw, 'undefined');
     assert.equal(await win.Keys.has('openai'), true);
@@ -227,10 +227,54 @@ describe('ToolAPI seal', () => {
     assert.equal(typeof win.__ShelfNetRaw, 'undefined');
     assert.equal(typeof win.__ShelfRawFetch, 'undefined');
 
-    win.ToolAPI.unlockParent();
+    unlock();
     assert.equal(typeof win.Keys.get, 'function');
     assert.equal(typeof win.__ShelfKeyVault.get, 'function');
     assert.equal(await win.Keys.get('openai'), 'sk-test-secret');
+  });
+
+  it('tool code cannot restore Keys.get / Net.raw after lockParent', async () => {
+    const win = baseWindow();
+    loadShell(win);
+    await win.Keys.set('openai', 'sk-test-secret');
+    const unlock = win.ToolAPI.lockParent();
+    assert.equal(typeof unlock, 'function');
+
+    // Nothing on window exposes unlock/seal.
+    assert.equal(win.ToolAPI.unlockParent, undefined);
+    assert.equal(win.ToolAPI.seal, undefined);
+    assert.ok(Object.isFrozen(win.ToolAPI));
+    // A second lock returns no unlock closure.
+    assert.equal(win.ToolAPI.lockParent(), null);
+    for (const k of Object.keys(win)) {
+      if (k === 'ToolAPI') continue;
+      assert.notEqual(win[k], unlock, 'unlock leaked on window.' + k);
+    }
+
+    // Shim handoff is one-shot and yields only the sealed API.
+    win.ToolAPI.shimScript('evil.html');
+    const api = win.__shelfHandoff();
+    assert.equal(win.__shelfHandoff, undefined);
+    assert.equal(typeof api.Keys.get, 'undefined');
+    assert.equal(typeof api.Net.raw, 'undefined');
+    for (const name of ['Keys', 'Net', 'Guard']) {
+      for (const fn of ['get', 'raw', 'rawFetch', 'unlock', 'unlockParent']) {
+        assert.equal(typeof api[name][fn], 'undefined', name + '.' + fn);
+      }
+    }
+    assert.equal(api.ToolAPI, undefined);
+
+    // Window still sealed after all of that.
+    assert.equal(typeof win.Keys.get, 'undefined');
+    assert.equal(typeof win.Net.raw, 'undefined');
+    unlock();
+    assert.equal(typeof win.Keys.get, 'function');
+    assert.equal(typeof win.ToolAPI.seal, 'function');
+  });
+
+  it('run.html keeps unlock private', () => {
+    const html = fs.readFileSync(path.join(ROOT, 'www/apps/run.html'), 'utf8');
+    assert.ok(!html.includes('ToolAPI.unlockParent'));
   });
 
   it('Store tool fence blocks _ namespaces', () => {
@@ -275,7 +319,8 @@ describe('ToolAPI seal', () => {
     const win = baseWindow();
     loadShell(win);
     const shim = win.ToolAPI.shimScript('demo.html');
-    assert.ok(shim.includes('ToolAPI.seal'));
+    assert.ok(shim.includes('__shelfHandoff'));
+    assert.ok(!shim.includes('ToolAPI'));
     assert.ok(shim.includes('window.Shelf = api.Shelf'));
     assert.ok(shim.includes('window.Bus = api.Bus'));
     assert.ok(!shim.includes('parent.Keys'));
@@ -369,7 +414,7 @@ describe('ToolAPI seal', () => {
       return realWrite(entry);
     };
 
-    win.ToolAPI.lockParent();
+    const unlockBg = win.ToolAPI.lockParent();
     assert.throws(() => win.Audit.write({}), /Audit\.write is not available/);
     assert.throws(() => win.Store.ns('_jobs'), /shell namespaces/);
 
@@ -391,6 +436,6 @@ describe('ToolAPI seal', () => {
     assert.ok(list.some(j => j.id === 'doorman-lock-test'));
     await win.Jobs.cancel('doorman-lock-test');
 
-    win.ToolAPI.unlockParent();
+    unlockBg();
   });
 });
