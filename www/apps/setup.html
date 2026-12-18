@@ -234,6 +234,22 @@
   </div>
 </details>
 
+<details class="adv" id="safety" style="margin-top:28px">
+  <summary>Safety: run tools in a sandbox (beta)</summary>
+  <div class="inner">
+    <p class="help">
+      Normally a tool you load runs beside Shelf with its powers sealed off. Turn this on and every tool
+      runs in a real sandbox instead: it cannot see Shelf's page or the phone bridge at all, and talks to
+      Shelf only through messages. Tools written for Shelf keep working; a few things change (see
+      the manual: no <code>localStorage</code>, <code>Incoming.parse*</code> is async). Beta: if a tool
+      misbehaves, turn it off.
+    </p>
+    <label style="display:flex; gap:10px; align-items:center">
+      <input type="checkbox" id="isolated"> Run tools in a sandbox
+    </label>
+  </div>
+</details>
+
 <div class="strip" style="border:0; padding:0; margin:28px 0 40px">
   <a class="btn" href="../index.html" id="done">Done</a>
 </div>
@@ -834,6 +850,13 @@ document.getElementById('done').onclick = async () => {
   await shell.set('connectDone', true);
   await shell.set('asked', true);
 };
+
+(async () => {
+  const box = document.getElementById('isolated');
+  if (!box) return;
+  box.checked = (await Store.ns('_shell').get('isolatedTools', false)) === true;
+  box.onchange = () => Store.ns('_shell').set('isolatedTools', box.checked);
+})();
 
 refreshPerms();
 renderAccounts();

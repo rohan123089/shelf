@@ -839,6 +839,41 @@ security boundary):
 
 If no window can be read at all, taps and swipes are refused rather than sent blind.
 
+### Isolated mode (real sandbox, opt-in)
+
+By default a loaded tool runs in a same-origin iframe with its globals sealed. That is a
+**consent layer, not a wall**: same-origin code can still reach whatever the parent exposes
+(for example `parent.androidBridge`). **Connect → Safety → Run tools in a sandbox** (beta)
+switches every tool to `<iframe sandbox="allow-scripts allow-modals">` with **no
+`allow-same-origin`**. The frame gets an opaque origin: it cannot read `parent`, `top`,
+`localStorage`, IndexedDB or the Capacitor bridge, and a page-level CSP still blocks the network.
+The only way out is `postMessage`, handled by [`lib/tool-rpc.js`](lib/tool-rpc.js):
+
+- **Host** (the runner page) accepts a message only when `ev.source === frame.contentWindow`
+  (a page cannot forge that) and resolves the call path against that tool's *sealed* API, so
+  powers, grants and the `Phone.fs` jail apply exactly as before. Unknown paths,
+  `__proto__` / `constructor` and non-functions are refused.
+- **Guest** (inside the frame) rebuilds `Store`, `Phone`, `Net`, … from a shape snapshot, so tool
+  code does not change. `SERVICES` arrives as a copy without `builtinKey`.
+
+What differs from the default runner (tools written to this contract keep working):
+
+| | Default runner | Isolated |
+|---|---|---|
+| `Store.ns(x)` | sync object | sync object (calls go over messages) |
+| `db.update(k, fb, fn)` | `fn` runs in the shell | get → `fn` → set, in the tool |
+| `Bus.on`, `Store.on`, `Phone.on*`, `Shelf.onShare` | returns `off` | returns `off` (also awaitable for the handle) |
+| `Incoming.parse*`, `Audit.bytes/host` | sync | **async** |
+| `localStorage`, `indexedDB`, cookies | shared origin | **not available** — use `Store` |
+| `Net.services()`, `Net.has()`, `Guard.hosts()`, `Phone.metresBetween()` | sync | sync (snapshot / local copy) |
+| `fetch` to the web | blocked | blocked |
+
+Limits, stated plainly: this is **beta and unverified on a phone** (it is verified in desktop
+Chromium: `tests/browser/isolated-e2e.js`). On Android WebViews too old for
+`WebMessageListener`, Capacitor falls back to `addJavascriptInterface`, which injects the native
+bridge into **every** frame including a sandboxed one; there the sandbox does not close that
+door. A tool you approve for `control` or `overlayPanel` is still as powerful as those powers.
+
 ### Overlay panels (your own HTML over other apps)
 
 Same **Display over other apps** door as the overlay card. A panel is a locked-down WebView

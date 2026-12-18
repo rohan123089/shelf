@@ -919,6 +919,15 @@
       needs: 'site opened via My files → Open live site; shelf-bridge.js on the site. Only notify/copy/share/speak/directions and its own store work by default; for the rest call await Shelf.request([\'phone\'|\'net\'|\'accounts\'|\'jobs\'|\'sync\'|\'fs\'|\'shared\'|\'power\']) and the user approves.',
     },
     {
+      id: 'isolated-mode',
+      group: 'APIs',
+      title: 'Run tools in a sandbox (beta)',
+      plain: 'Connect → Safety → Run tools in a sandbox. Tools then run in a cross-origin sandboxed frame and reach Shelf only through messages. Same API, with a few differences: Store.update runs get→fn→set in the tool, Incoming.parse* and Audit.bytes/host are async, and localStorage / IndexedDB do not exist (use Store).',
+      call: "const db = Store.ns('mytool');\nawait db.update('count', 0, n => n + 1);\nconst off = Bus.on('x', v => console.log(v)); // works either way",
+      returns: 'same results as the default runner',
+      needs: 'Connect → Safety toggle; nothing to change in a tool that sticks to Store / Phone / Net',
+    },
+    {
       id: 'authCredential',
       group: 'APIs',
       title: 'Google credential for a live site',
