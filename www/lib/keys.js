@@ -71,8 +71,11 @@
     },
 
     async set(serviceId, value) {
-      const v = String(value || '').trim();
+      // Pastes arrive with quotes, a "Bearer " prefix, or a trailing newline.
+      let v = String(value || '').trim().replace(/^(["'`])(.*)\1$/s, '$2').trim();
+      v = v.replace(/^bearer\s+/i, '');
       if (!v) throw new Error('That key is empty.');
+      if (/\s/.test(v)) throw new Error('That key has spaces or line breaks in it. Paste only the key.');
       await vault.set(serviceId, v);
       // The fact of it, never the value of it.
       if (window.__ShelfAudit) {
@@ -132,12 +135,13 @@
         if (auth.in === 'none') continue;
         if (Keys.isBuiltIn(id)) continue;
         if (!advanced && isAdvancedService(id, svc)) continue;
+        const stored = !!(await vault.get(id));
         out.push({
           id,
           ...svc,
           builtin: false,
-          present: !!(await vault.get(id)),
-          userSet: !!(await vault.get(id)),
+          present: stored,
+          userSet: stored,
           advanced: isAdvancedService(id, svc),
         });
       }

@@ -543,8 +543,8 @@ async function renderAiKeys() {
       const m = document.getElementById('ai-msg-' + id);
       try {
         await Keys.set(id, document.getElementById('ai-in-' + id).value);
-        msg(m, 'Saved. Try Test.', true);
-        renderAiKeys();
+        await renderAiKeys();
+        msg(document.getElementById('ai-msg-' + id), 'Saved. Try Test.', true);
       } catch (e) {
         msg(m, e.message || String(e), false);
       }
@@ -569,7 +569,8 @@ async function renderAiKeys() {
     btn.onclick = async () => {
       const id = btn.getAttribute('data-ai-drop');
       await Keys.clear(id);
-      renderAiKeys();
+      await renderAiKeys();
+      msg(document.getElementById('ai-msg-' + id), 'Removed.', true);
     };
   });
 }

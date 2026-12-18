@@ -1419,7 +1419,11 @@
         },
       });
       const parts = r.candidates?.[0]?.content?.parts || [];
-      return parts.map(p => p.text || '').join('').trim();
+      const out = parts.map(p => p.text || '').join('').trim();
+      if (!out && r.promptFeedback?.blockReason) {
+        throw new Error('Gemini declined this prompt (' + r.promptFeedback.blockReason + '). Rephrase the problem.');
+      }
+      return out;
     }
     if (service === 'openai') {
       const r = await Net.call('openai', '/chat/completions', {
@@ -1436,7 +1440,7 @@
     if (service === 'anthropic') {
       const r = await Net.call('anthropic', '/messages', {
         body: {
-          model: 'claude-sonnet-4-20250514',
+          model: 'claude-sonnet-4-5',
           max_tokens: 4096,
           system,
           messages: [{ role: 'user', content: user }],
