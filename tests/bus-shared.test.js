@@ -231,3 +231,65 @@ describe('Store.shared / Bus', () => {
     await assert.rejects(() => win.Store.shared('weather', 'current'), /grant/);
   });
 });
+
+describe('passive shelf/* activity stream', () => {
+  it('emits opened/closed with no grant, and any tool can read it', async () => {
+    const win = loadShared();
+    win.__app = 'file:pomodoro.html';
+    await win.Bus.__emitActivity('file:pomodoro.html', 'opened', { openedAt: 1 });
+    await win.Bus.__emitActivity('file:pomodoro.html', 'closed', { durationMs: 5 });
+
+    win.__app = 'file:gate.html'; // no manifest at all
+    const last = await win.Bus.get('shelf/activity/pomodoro');
+    assert.equal(last.app, 'pomodoro');
+    assert.equal(last.state, 'closed');
+    assert.equal(last.durationMs, 5);
+
+    const seen = [];
+    await win.Bus.on('shelf/*', (t, p) => seen.push([t, p.state]));
+    assert.deepEqual(seen, [['shelf/activity/pomodoro', 'closed']]);
+  });
+
+  it('private tools emit nothing', async () => {
+    const win = loadShared();
+    await win.Incoming.applyShelfManifest(
+      '<script type="application/shelf-manifest">{ "private": true }</script>',
+      { from: 'file:diary.html' });
+    await win.Bus.__emitActivity('file:diary.html', 'opened', {});
+    win.__app = 'file:gate.html';
+    assert.equal(await win.Bus.get('shelf/activity/diary'), null);
+  });
+
+  it('tools cannot publish under shelf/', async () => {
+    const win = loadShared();
+    await win.Store.grantManifest('file:evil.html',
+      { bus: { publish: ['shelf/activity/pomodoro'] } });
+    win.__app = 'file:evil.html';
+    await assert.rejects(
+      () => win.Bus.publish('shelf/activity/pomodoro', { state: 'closed' }),
+      /shell only/);
+  });
+
+  it('db.report mirrors to shelf/progress unless private', async () => {
+    const win = loadShared();
+    win.__app = 'file:habits.html';
+    await win.Store.ns('habits').report({ value: 3, label: 'done', hint: 'x' });
+    await new Promise(r => setTimeout(r, 20));
+    const p = await win.Bus.get('shelf/progress/habits');
+    assert.equal(p.value, 3);
+    assert.equal(p.label, 'done');
+  });
+
+  it('opted-in tool is woken by shelf/activity', async () => {
+    const win = loadShared();
+    let woke = null;
+    win.Jobs = { wakeConsumers: async (w) => { woke = w; } };
+    await win.Store.grantManifest('file:gate.html',
+      { bus: { consume: ['shelf/*'], wake: ['shelf/activity/*'] } });
+    const targets = await win.Store.findWakeTargets(
+      { busTopic: 'shelf/activity/pomodoro', fromApp: 'file:pomodoro.html' });
+    assert.equal(targets.length, 1);
+    await win.Bus.__emitActivity('file:pomodoro.html', 'opened', {});
+    assert.equal(woke.topic, 'shelf/activity/pomodoro');
+  });
+});

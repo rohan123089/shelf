@@ -134,6 +134,15 @@
       needs: 'My files save; tool HTML under My files',
     },
     {
+      id: 'activity-stream',
+      group: 'Data',
+      title: 'Passive activity stream (shared unless private)',
+      plain: 'Every My files tool is visible to the others by default. While a tool is open Shelf publishes shelf/activity/<tool> ({ state: opened | active | closed, openedAt, at, durationMs }) — a heartbeat every minute — and mirrors db.report() to shelf/progress/<tool>. Any tool can read these with Bus.on / Bus.get, no grant needed. To be woken by one (e.g. Focus Gate when Pomodoro opens) add bus.wake: ["shelf/activity/pomodoro"]. Tools cannot publish under shelf/. To opt out, set "private": true in application/shelf-manifest: nothing is emitted for that tool. Contents are timestamps and your own report() line only; activity logs sizes.',
+      call: "await Bus.on('shelf/activity/pomodoro', (t, p) => { if (p.state === 'opened') startFocusGate(); });\n\n<script type=\"application/shelf-manifest\">\n{ \"private\": true }\n<\/script>",
+      returns: 'retained last activity per tool; private tools emit nothing',
+      needs: 'nothing to read; "private": true in the manifest to opt out',
+    },
+    {
       id: 'shelf-manifest',
       group: 'Data',
       title: 'Declare cross-tool doors in the HTML',
