@@ -68,7 +68,7 @@
         headers: reqHeaders,
         data: body || undefined,
       });
-      if (res.status >= 400) throw httpError(res.status, res.data, full);
+      if (res.status >= 400) throw httpError(res.status, res.data, url);
       return res.data;
     }
 
@@ -81,17 +81,20 @@
     const text = await res.text();
     let data;
     try { data = JSON.parse(text); } catch (_) { data = text; }
-    if (!res.ok) throw httpError(res.status, data, full);
+    if (!res.ok) throw httpError(res.status, data, url);
     return data;
   }
 
+  /** `url` must be the bare endpoint — never one carrying a ?key= param, since e.url reaches tools. */
   function httpError(status, data, url) {
     const detail =
       (data && data.error && (data.error.message || data.error)) ||
       (typeof data === 'string' ? data.slice(0, 200) : JSON.stringify(data).slice(0, 200));
     let message;
-    if (status === 401 || status === 403) {
-      message = `That key was rejected (${status}). Check it on the Keys screen.`;
+    // Gemini answers a bad key with 400 "API key not valid", not 401.
+    const badKey = status === 400 && /api[ _-]?key/i.test(String(detail));
+    if (status === 401 || status === 403 || badKey) {
+      message = `That key was rejected (${status}). Check it under Connect → Advanced (or Keys).`;
     } else if (status === 404) {
       message = `Not found (${status}). Check the service path or model name. ${detail}`;
     } else if (status === 429) {

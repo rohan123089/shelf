@@ -33,6 +33,30 @@ describe('Net.call wiring (mocked HTTP)', () => {
     assert.match(calls[0].url, /[?&]key=AIza-test/);
   });
 
+  it('cleans pasted keys and refuses ones with whitespace inside', async () => {
+    const { win, calls, waitConnections } = loadNetHarness();
+    await waitConnections();
+    await win.Keys.set('openai', '  "Bearer sk-test"\n');
+    await win.Net.call('openai', '/models', { method: 'GET' });
+    assert.equal(calls[0].headers.Authorization, 'Bearer sk-test');
+    await assert.rejects(() => win.Keys.set('openai', 'sk-a\nsk-b'), /spaces or line breaks/);
+  });
+
+  it('reports a bad Gemini key as rejected and keeps the key out of err.url', async () => {
+    const { win, setResponse, waitConnections } = loadNetHarness();
+    await waitConnections();
+    await win.Keys.set('gemini', 'AIza-secret');
+    setResponse({ status: 400, data: { error: { message: 'API key not valid. Please pass a valid API key.' } } });
+    await assert.rejects(
+      () => win.Net.call('gemini', '/models', { method: 'GET' }),
+      err => {
+        assert.match(err.message, /key was rejected/);
+        assert.ok(!String(err.url).includes('AIza-secret'));
+        return true;
+      },
+    );
+  });
+
   it('lists tool-facing services and Net.has', async () => {
     const { win, waitConnections } = loadNetHarness();
     await waitConnections();
