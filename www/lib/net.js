@@ -91,7 +91,7 @@
       (typeof data === 'string' ? data.slice(0, 200) : JSON.stringify(data).slice(0, 200));
     let message;
     if (status === 401 || status === 403) {
-      message = `That key was rejected (${status}). Check it on the Keys screen.`;
+      message = `That key was rejected (${status}). Check it under Connect → Keys.`;
     } else if (status === 404) {
       message = `Not found (${status}). Check the service path or model name. ${detail}`;
     } else if (status === 429) {

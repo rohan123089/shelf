@@ -10,7 +10,7 @@
 
   1. Edit the shelf-need base URL to your HA / Nabu Casa URL.
   2. My files → add this file (Shelf opens the connection).
-  3. Connect → Advanced → paste a Long-Lived Access Token for homeassistant.
+  3. Connect → Keys → paste a Long-Lived Access Token for homeassistant.
   4. Tap Test / Toggle.
 
   Direct Google Home API (Smart Device Management) is not built into Shelf —
@@ -22,7 +22,7 @@
   "label": "Home Assistant",
   "base": "https://YOUR.ui.nabu.casa/api",
   "auth": { "in": "header", "name": "Authorization", "prefix": "Bearer " },
-  "help": "HA → Profile → Long-Lived Access Tokens. Paste under Connect → Advanced after My files save opens the connection. Change base to your real URL in Connect → Connections if needed (remove + re-add with correct base).",
+  "help": "HA → Profile → Long-Lived Access Tokens. Paste under Connect → Keys after My files save opens the connection. Change base to your real URL in Connect → Connections if needed (remove + re-add with correct base).",
   "test": { "path": "/", "method": "GET" }
 }
 </script>
@@ -50,7 +50,7 @@ const entity = () => document.getElementById('eid').value.trim();
 document.getElementById('test').onclick = async () => {
   try {
     if (!(await Keys.has('homeassistant'))) {
-      say('Add the Home Assistant token under Connect → Advanced (service homeassistant).');
+      say('Add the Home Assistant token under Connect → Keys (service homeassistant).');
       return;
     }
     const r = await Net.call('homeassistant', '/', { method: 'GET' });
@@ -60,7 +60,7 @@ document.getElementById('test').onclick = async () => {
 
 async function callService(service, data) {
   if (!(await Keys.has('homeassistant'))) {
-    throw new Error('Paste a Long-Lived token under Connect → Advanced for homeassistant.');
+    throw new Error('Paste a Long-Lived token under Connect → Keys for homeassistant.');
   }
   return Net.call('homeassistant', '/services/homeassistant/' + service, {
     method: 'POST',
@@ -85,7 +85,7 @@ document.getElementById('off').onclick = async () => {
 document.getElementById('states').onclick = async () => {
   try {
     if (!(await Keys.has('homeassistant'))) {
-      say('Token missing under Connect → Advanced.');
+      say('Token missing under Connect → Keys.');
       return;
     }
     const all = await Net.call('homeassistant', '/states', { method: 'GET' });

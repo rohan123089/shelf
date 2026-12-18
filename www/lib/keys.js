@@ -113,7 +113,7 @@
       const svc = (window.SERVICES || {})[serviceId] || {};
       const err = new Error(
         `${svc.label || serviceId} needs a key. ` +
-        `Open Connect → Advanced (or Keys), paste it for "${serviceId}", then try again.`
+        `Open Connect → Keys (or Keys), paste it for "${serviceId}", then try again.`
       );
       err.missingKey = serviceId;
       throw err;

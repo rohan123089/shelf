@@ -3,7 +3,7 @@
    Exposes window.Connections. Load after services.js, before net.js.
 
    services.js holds the connections that ship with the app.
-   This holds the ones you add later, from the Connections screen,
+   This holds the ones you add later, from Connect → APIs,
    without a computer.
 
    Both end up in the same place: window.SERVICES. Which means a

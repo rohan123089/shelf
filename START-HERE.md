@@ -39,8 +39,7 @@ shelf/
     ├── AGENTS.md
     ├── apps/
     │   ├── activity.html
-    │   ├── connect.html
-    │   ├── keys.html
+    │   ├── setup.html
     │   ├── loader.html
     │   ├── manual.html
     │   └── run.html

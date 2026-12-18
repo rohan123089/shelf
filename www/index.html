@@ -19,7 +19,6 @@
 <nav class="tabs" id="tabs"></nav>
 
 <div class="strip">
-  <a class="btn" id="setup" href="apps/setup.html">Connect</a>
   <button class="btn" id="backup">Back up</button>
   <button class="btn" id="restore">Restore</button>
   <button class="btn" id="update">Get update</button>
@@ -59,42 +58,21 @@ const SHELL_SCREENS = [
   },
   {
     name: 'Connect',
-    blurb: 'Sign in or skip. Phone permissions and cloud accounts.',
+    blurb: 'Phone permissions, accounts, keys and APIs.',
     file: 'apps/setup.html',
     ns: 'setup',
     accent: '#5A6B4E',
   },
   {
     name: 'What tools can do',
-    blurb: 'Every door, in plain words and for an AI.',
+    blurb: 'What a tool is allowed to do.',
     file: 'apps/manual.html',
     ns: 'manual',
     accent: '#7A8B99',
   },
   {
-    name: 'Keys',
-    blurb: 'Pasteable API keys (advanced). Prefer Connect for sign-in.',
-    file: 'apps/keys.html',
-    ns: 'keys',
-    accent: '#4A5A66',
-  },
-  {
-    name: 'Accounts',
-    blurb: 'Same sign-ins as Connect (Google, Microsoft, GitHub).',
-    file: 'apps/accounts.html',
-    ns: 'accounts',
-    accent: '#8B5A2B',
-  },
-  {
-    name: 'Connections',
-    blurb: 'Reach something new. No computer needed.',
-    file: 'apps/connect.html',
-    ns: 'connect',
-    accent: '#1F6F63',
-  },
-  {
     name: 'Activity',
-    blurb: 'Everything this shell has called, and where it went.',
+    blurb: 'Everything Shelf reached, and where it went.',
     file: 'apps/activity.html',
     ns: 'activity',
     accent: '#6B5B95',

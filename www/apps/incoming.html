@@ -8,34 +8,18 @@
 <style>
   .preview {
     background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-    padding: 13px 15px; margin: 14px 0 18px; font-size: 13px; line-height: 1.5;
+    padding: 14px 16px; margin: 16px 0 6px; font-size: 14px; line-height: 1.5;
     word-break: break-word;
   }
-  .preview .kind {
-    font-family: var(--mono); font-size: 10px; letter-spacing: .09em; text-transform: uppercase;
-    color: var(--muted); margin-bottom: 6px;
-  }
-  .tool {
-    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-    padding: 13px 15px; margin-bottom: 8px;
-  }
-  .tool b { font-size: 14px; display: block; }
-  .tool .meta {
-    font-family: var(--mono); font-size: 10.5px; color: var(--muted); margin-top: 3px;
-  }
-  .tool button {
-    margin-top: 10px;
-    font-family: var(--mono); font-size: 10px; letter-spacing: .07em; text-transform: uppercase;
-    background: none; border: 1px solid var(--line); border-radius: 2px;
-    color: var(--tab); padding: 6px 9px; cursor: pointer;
-  }
-  .section {
-    font-family: var(--mono); font-size: 10px; letter-spacing: .09em; text-transform: uppercase;
-    color: var(--muted); margin: 18px 0 8px;
-  }
+  .preview .kind { font-family: var(--mono); font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+  .tool { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 10px; }
+  .tool b { font-size: 15px; display: block; }
+  .tool .meta { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; }
+  .tool button { margin-top: 12px; }
+  .section { font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 24px 0 10px; }
 </style>
 </head>
-<body>
+<body class="screen">
 
 <a class="back" href="../index.html">Shelf</a>
 
@@ -43,14 +27,14 @@
   <h1>Send to a tool</h1>
 </header>
 
-<p class="note" style="margin-top:12px">
-  Something was shared or selected into Shelf. Pick a tool to receive it, or add a
-  <code>application/shelf-share</code> block to a tool so it opens automatically next time.
-  Tip: load <code>examples/shelf-inbox.html</code> as a catch-all.
+<p class="lede">
+  Something was shared into Shelf. Pick a tool to receive it. To skip this step next time,
+  add an <code>application/shelf-share</code> block to the tool, or load
+  <code>examples/shelf-inbox.html</code> as a catch-all.
 </p>
 
 <div id="preview"></div>
-<p class="note" id="note"></p>
+<p class="msg" id="note"></p>
 
 <div id="handlers"></div>
 <div id="all"></div>

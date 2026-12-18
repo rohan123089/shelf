@@ -29,7 +29,7 @@ entry in the **same commit**. If it isn't in `MANUAL`, it doesn't exist.
 The shell may contain only plumbing and the screens that operate it:
 
 `lib/` — store, bus, phone, net, keys, accounts, guard, audit, connections, services, manual, jobs, outbox, hub, inbox, bridge, shell.css
-`apps/` — loader, run, run-hosted, manual, keys, accounts, setup, connect, activity
+`apps/` — loader, run, run-hosted, manual, setup (Connect: phone, accounts, keys, APIs, sync), activity, incoming
 `vendor/shelf-bridge.js` — guest script for **live websites** (copy into the hosted project)
 `functions/` — Shelf Firebase Cloud Functions (shared FCM wake + HTTPS for `shelf_fn`)
 
@@ -157,7 +157,7 @@ over the same `Phone` / `Outbox` / `Hub` plumbing. Use `Shelf.contacts.list()`,
 `Shelf.notify()`, and `Shelf.schedule.daily()`. Existing globals remain supported.
 `Shelf.secure.get/set/delete` deliberately reject: returning a token would put a
 secret in the WebView. Configure service tokens under Connect and call `Net.call`;
-configure the hub key under Connect → Hub sync.
+configure the hub key under Connect → Sync.
 
 **Getting back out.** A tool owns the whole screen, so the runner keeps one piece of
 chrome: a hairline grab bar at the top edge that fades until you look for it. Tap it and
@@ -232,7 +232,7 @@ const forecast = await Net.call('weather', forecastPath);
 await Net.call('canvas', '/users/self');
 ```
 
-3. If the connection needs a key, tell the person: **Connect → Advanced** (paste).
+3. If the connection needs a key, tell the person: **Connect → Keys** (paste).
 4. Catch errors and show `err.message`. Optionally gate with `Keys.has` / `Accounts.has`.
 
 **Add to home screen** (phone only) asks Android to put a launcher shortcut for that
@@ -371,7 +371,7 @@ Gate a button ahead of time with `await Keys.has('openai')`.
 **Two places, and only two.** Both end up in `window.SERVICES`, which is what the Keys
 screen reads, what `guard.js` checks hosts against, and what `Net` looks a service up in.
 
-**From the phone** — the Connections screen (`apps/connect.html`). No computer, no rebuild.
+**From the phone** — Connect → APIs (`apps/setup.html`). No computer, no rebuild.
 Saved to `Store`, merged into `SERVICES` at page load by `connections.js`. This is how the
 user adds things you never anticipated. Don't build a second mechanism for it.
 
@@ -548,7 +548,7 @@ same `__shelfBackgroundMode` / `backgroundCheckComplete` contract.
 ## `Outbox` — phone → hub
 
 Append-only push of extracted signal/action items. The shared `hub-sync` key is
-configured under **Connect → Hub sync**, stays in Android secure storage, and is
+configured under **Connect → Sync**, stays in Android secure storage, and is
 never exposed to tools. Shelf writes unique encrypted batches under
 `Documents/shelf-sync/up` for Syncthing and optionally POSTs through an
 `outbox_lan` Connection.
@@ -609,7 +609,7 @@ Or in the HTML (My files arms on save):
 </script>
 ```
 
-Call Shelf functions from a tool (key under Connect → Inbound / Advanced — never in HTML):
+Call Shelf functions from a tool (key under Connect → Sync / Advanced — never in HTML):
 
 ```js
 await Net.call('shelf_fn', '/ping', {
@@ -768,7 +768,7 @@ Not a `Phone.*` door. Reach devices through **HTTPS**:
 
 1. Prefer **Home Assistant** (Nest/Home already linked there).
 2. Load `examples/home-assistant.html` (`application/shelf-need`).
-3. Connect → Advanced → Long-Lived token; then `Net.call('homeassistant', …)`.
+3. Connect → Keys → Long-Lived token; then `Net.call('homeassistant', …)`.
 
 Direct Google Smart Device Management is **not** shipped (Device Access is gated). A
 laptop hub can own Matter and expose an API Shelf calls via Connections.
@@ -801,7 +801,7 @@ person never has to leave the tool to sign in.
 
 **Do not** invent a second OAuth path inside a tool. **Do not** use Accounts for calendar,
 contacts, or SMS. **Do not** expect Claude.ai / ChatGPT / Gemini website logins to unlock
-API keys — those stay under Connect → Advanced (paste).
+API keys — those stay under Connect → Keys (paste).
 
 If Google was already connected before Tasks shipped, disconnect and sign in again once so
 the new Tasks scope is granted. Enable **Google Tasks API** on the same Cloud project as
@@ -880,11 +880,11 @@ attempt. Local loading is untouched. The only egress is `Net.call` → Capacitor
 / the shell's private raw fetch.
 
 A host becomes known **only** by being a service — either shipped in `lib/services.js` or
-added by the user on the Connections screen. There is no third place, and no other door.
+added by the user under Connect → APIs. There is no third place, and no other door.
 (`Guard.allow('host')` exists for rare cases; prefer a service entry.)
 
 **Never call `Connections.add()` from tool code.** Adding a connection opens a host, and
-that is the user's decision to make on the Connections screen, not a tool's to make
+that is the user's decision to make under Connect → APIs, not a tool's to make
 quietly. If a tool needs a host that isn't there, it should fail with the message `Net`
 already gives it and let the user go add it.
 
@@ -958,7 +958,7 @@ you use to build (Cursor, Claude, ChatGPT, …).
 1. **Copy rules** — static buttons for HTML file tool / live website / fix hang.
    Use these anytime, even when an AI key is set up.
 2. **Write prompt** (optional) — paste your problem, pick a kind, tap Write. Needs a
-   Gemini, OpenAI, or Claude key under Connect → Advanced. `SHELF_AI.draft({ kind, problem })`
+   Gemini, OpenAI, or Claude key under Connect → Keys. `SHELF_AI.draft({ kind, problem })`
    returns a plan + builder paste. Shelf (not the LLM) appends the **full** capability
    appendix to every packet.
 

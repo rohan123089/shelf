@@ -35,7 +35,7 @@ describe('SHELF_AI prompts', () => {
     );
     await assert.rejects(
       () => win.SHELF_AI.draft({ kind: 'html', problem: 'remind me to water plants' }),
-      /Connect → Advanced/,
+      /Connect → Keys/,
     );
   });
 

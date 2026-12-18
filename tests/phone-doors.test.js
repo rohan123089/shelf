@@ -142,6 +142,6 @@ describe('Phone doors — every permission HTML tools can use', () => {
       Overlay: { requestPermissions: async () => ({ overlay: 'prompt' }) },
     });
     await assert.rejects(() => win.Phone.requireDoor('location'), /Connect → Phone/);
-    await assert.rejects(() => win.Phone.requireDoor('overlay'), /Connect → Reach/);
+    await assert.rejects(() => win.Phone.requireDoor('overlay'), /Connect → Phone/);
   });
 });

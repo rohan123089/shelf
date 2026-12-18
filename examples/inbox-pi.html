@@ -6,7 +6,7 @@
 <title>Pi inbox</title>
 <!--
   Example TOOL — inbound FCM channel.
-  Load via My files. Connect → Inbound first (push + Shelf functions key).
+  Load via My files. Connect → Sync first (push + Shelf functions key).
 -->
 <script type="application/shelf-inbox">
 { "channel": "pi", "notify": true }
@@ -15,7 +15,7 @@
 <body>
 <header class="mast"><h1>Pi inbox</h1></header>
 <p class="note">
-  When the Pi boots it should POST to Shelf <code>/ping</code> (see Connect → Inbound curl).
+  When the Pi boots it should POST to Shelf <code>/ping</code> (see Connect → Sync curl).
   This screen shows recent pings stashed on the phone. Activity logs each receive.
 </p>
 <div class="strip" style="border:0; padding:0; margin-top:16px">
