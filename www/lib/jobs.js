@@ -46,6 +46,7 @@
   // Prefer __ns (unfenced makeNs). Never close over sealed Store.ns.
   const shellMakeNs =
     window.Store && typeof Store.__ns === 'function' ? Store.__ns : null;
+  const shellStore = window.Store || null;
   const shellNs = (name) => {
     if (shellMakeNs) return shellMakeNs(name);
     throw new Error('Jobs: shell Store.__ns is missing — load store.js before jobs.js.');
@@ -672,8 +673,8 @@
    * Runs immediately if Shelf's UI document is alive; else pendingWake until open.
    */
   async function wakeConsumers({ type, topic, channel, from } = {}) {
-    if (!window.Store || !Store.findWakeTargets) return [];
-    const targets = await Store.findWakeTargets({
+    if (!shellStore || !shellStore.findWakeTargets) return [];
+    const targets = await shellStore.findWakeTargets({
       busTopic: type === 'bus' ? topic : null,
       sharedChannel: type === 'shared' ? channel : null,
       fromApp: from,
@@ -857,4 +858,8 @@
   };
 
   window.Jobs = Jobs;
+  // Let Store/Bus wake tools on publish even while ToolAPI has sealed window.Jobs.
+  if (shellStore && typeof shellStore.__setWakeHandler === 'function') {
+    shellStore.__setWakeHandler(wakeConsumers);
+  }
 })();

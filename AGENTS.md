@@ -4,7 +4,8 @@ The contract for building **tools** in this project lives at
 **[`www/AGENTS.md`](www/AGENTS.md)**.
 
 Shelf is a shell. Tools are HTML files you load on the phone. Read the contract in full
-before writing or changing anything in `www/`. It covers the shared data layer, the API
+before writing or changing anything in `www/`. Building a tool? Start at **Quick start for a
+builder AI** in that file and copy [`examples/starter.html`](examples/starter.html). It covers the shared data layer, the API
 layer, the phone layer, background Jobs, inbound Inbox (FCM), and the two rules enforced
 at runtime:
 

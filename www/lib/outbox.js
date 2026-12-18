@@ -35,7 +35,9 @@
   const MAX_ITEMS = 2000;
   const MAX_FLUSHED = 5000;
 
-  const db = () => (Store.__ns || Store.ns)(OUTBOX_NS);
+  // Capture before ToolAPI.lockParent swaps window.Store for the fenced tool copy.
+  const shellMakeNs = window.Store && typeof Store.__ns === 'function' ? Store.__ns : null;
+  const db = () => (shellMakeNs || window.Store.__ns || window.Store.ns)(OUTBOX_NS);
   const filesystem = () =>
     window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Filesystem;
   // Capture before ToolAPI hides the global adapter from same-origin tools.

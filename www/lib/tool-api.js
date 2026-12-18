@@ -365,6 +365,12 @@
 
   function seal(from) {
     from = from || window;
+    // lockParent has already swapped window.* for sealed copies. The iframe shim
+    // then calls seal(parent); sealing a sealed copy strips forTool() surfaces
+    // (Accounts.ensure/connect/profile, Connections) — so seal the originals.
+    // Match on the sealed Store object lockParent installed — object identity
+    // holds across realms, window identity does not always.
+    if (locked && from && from.Store === locked.sealedStore) from = locked;
     const Keys = from.Keys && from.Keys.forTool
       ? from.Keys.forTool()
       : { has: from.Keys && from.Keys.has && from.Keys.has.bind(from.Keys) };
@@ -472,6 +478,7 @@
     }
     const api = seal(window);
     locked = {
+      sealedStore: api.Store,
       Store: window.Store,
       Bus: window.Bus,
       Phone: window.Phone,

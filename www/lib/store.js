@@ -343,8 +343,23 @@
   }
 
   /* ---------- shell-level ---------- */
+
+  // Headless wake on publish. Jobs registers its handler here at load. We can't
+  // look up window.Jobs.wakeConsumers at publish time: while a loaded tool is
+  // open, ToolAPI.lockParent swaps window.Jobs for a sealed copy that has no
+  // wakeConsumers, so a publish from a tool would never wake anyone.
+  let wakeHandler = null;
+  async function wakeConsumers(event) {
+    const fn = wakeHandler || (window.Jobs && window.Jobs.wakeConsumers);
+    if (typeof fn === 'function') await fn(event);
+  }
+
   const Store = {
     ns,
+
+    /** Shell only (Jobs → Store). Not on the tool seal. */
+    __setWakeHandler(fn) { wakeHandler = typeof fn === 'function' ? fn : null; },
+    __wake: wakeConsumers,
 
     /** Unfenced namespace — Audit, Jobs, Connections, Incoming only. */
     __ns: makeNs,
@@ -368,15 +383,9 @@
         ? window.__ShelfAudit.bytes(payload) : 0;
       auditShared('publish', ch, size, true);
       announce({ type: 'shared', ns: nsName, key });
-      if (window.Jobs && Jobs.wakeConsumers) {
-        try {
-          await Jobs.wakeConsumers({
-            type: 'shared',
-            channel: ch,
-            from: callerApp(),
-          });
-        } catch (_) {}
-      }
+      try {
+        await wakeConsumers({ type: 'shared', channel: ch, from: callerApp() });
+      } catch (_) {}
       return payload;
     },
 

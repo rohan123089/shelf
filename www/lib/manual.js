@@ -89,6 +89,16 @@
       needs: 'another tool listening with Store.on, if you want a reply',
     },
     {
+      id: 'store-on',
+      group: 'Data',
+      title: 'React when data changes',
+      plain: 'Store.on(fn) calls fn with { type, ns, … } for every write by any open tool ("change": ns + key), db.send ("message": ns + payload), db.report ("summary": ns), Store.publish ("shared": ns + key) and a backup restore ("restore"). Returns an unsubscribe function. Only while your tool is open — for work when it is closed, use Jobs or bus.wake.',
+      call: "const off = Store.on(msg => {\n  if (msg.type === 'change' && msg.ns === 'mytool') draw();\n});",
+      returns: 'unsubscribe function',
+      needs: '',
+      live: false,
+    },
+    {
       id: 'publish',
       group: 'Data',
       title: 'Publish durable shared data',
@@ -96,6 +106,7 @@
       call: "await Store.publish('weather', 'current', { tempF: 72, v: 1 })",
       returns: 'the value saved (with v if missing)',
       needs: 'application/shelf-manifest publish list; My files save',
+      live: false,
     },
     {
       id: 'shared',
@@ -105,6 +116,7 @@
       call: "await Store.shared('weather', 'current')",
       returns: 'the published value, or null / fallback',
       needs: 'application/shelf-manifest consume list; My files save',
+      live: false,
     },
     {
       id: 'bus-publish',
@@ -114,6 +126,7 @@
       call: "await Bus.publish('garden/moisture', { pct: 40, v: 1 })",
       returns: 'the payload (with v)',
       needs: 'application/shelf-manifest bus.publish; My files save',
+      live: false,
     },
     {
       id: 'bus-on',
@@ -123,6 +136,17 @@
       call: "const off = await Bus.on('garden/*', (topic, payload) => { })",
       returns: 'unsubscribe function',
       needs: 'application/shelf-manifest bus.consume; My files save',
+      live: false,
+    },
+    {
+      id: 'bus-get',
+      group: 'Data',
+      title: 'Read the last bus value without subscribing',
+      plain: 'One-off read of the retained last value for a topic (no pattern). Returns the fallback when nothing has been published. Requires bus.consume in the manifest.',
+      call: "const last = await Bus.get('garden/moisture', null)",
+      returns: 'the last payload, or the fallback (default null)',
+      needs: 'application/shelf-manifest bus.consume; My files save',
+      live: false,
     },
     {
       id: 'bus-wake',
@@ -132,6 +156,7 @@
       call: '<script type="application/shelf-manifest">\n{\n  "bus": {\n    "consume": ["session/*"],\n    "wake": true\n  }\n}\n<\/script>\n\nif (window.__shelfBackgroundMode) {\n  try {\n    const w = window.__shelfWake; /* { type, topic, from, at } */\n  } finally {\n    Jobs.backgroundCheckComplete();\n  }\n}',
       returns: 'one-shot headless wake queued on matching Bus.publish',
       needs: 'My files save; tool HTML under My files',
+      live: false,
     },
     {
       id: 'shelf-manifest',
@@ -141,15 +166,17 @@
       call: '<script type="application/shelf-manifest">\n{\n  "publish": ["weather:current"],\n  "consume": ["weather:current"],\n  "bus": { "publish": ["garden/moisture"], "consume": ["garden/*"], "wake": true }\n}\n<\/script>',
       returns: 'grants recorded on My files save',
       needs: 'My files add or update',
+      live: false,
     },
     {
       id: 'shelf-api',
       group: 'Data',
       title: 'One Shelf bridge',
-      plain: 'Loaded HTML tools may use window.Shelf as the single door to phone and hub data. It is a compatibility facade over the same audited Phone, Outbox, and Hub plumbing, so older tools keep working. Raw secrets stay blocked: configure tokens under Connect and use Net.call.',
-      call: "await Shelf.contacts.list()\nawait Shelf.sms.query({ sinceId })\nawait Shelf.data.get('digest')",
+      plain: 'Loaded HTML tools get window.Shelf: a thin, optional facade over the same audited Phone, Outbox, and Hub plumbing — everything here is also reachable as Phone.* / Outbox.* / Hub.*. Members: contacts.list, sms.query, camera.capture, ocr.recognize, fs.read, fs.write, outbox.push, sync.flush, notify, schedule.daily, data.get, onShare, onAppUrl. Shelf.secure.get/set/delete always reject (secrets never reach a tool). This is NOT the live-site object from vendor/shelf-bridge.js — that one has Shelf.ready, Shelf.store, Shelf.net and more, and only exists on hosted sites.',
+      call: "await Shelf.contacts.list()\nawait Shelf.sms.query({ sinceId })\nawait Shelf.data.get('digest')\nawait Shelf.notify('Saved', 'Backup written.')\nawait Shelf.schedule.daily('Log hours', '20:00')",
       returns: 'Promises; failures are ShelfError with code, message, and operation',
       needs: 'load the HTML through My files',
+      live: false,
     },
 
     /* ---------- Phone ---------- */
@@ -161,6 +188,7 @@
       call: 'await Phone.ask()',
       returns: '{ notifications, calendar, location, camera, contacts, messages, microphone, scan, usage, notifyPolicy, overlay, launch, secureSettings } status strings',
       needs: 'the installed app',
+      live: false,
     },
     {
       id: 'status',
@@ -179,6 +207,7 @@
       call: 'await Phone.openAppSettings()',
       returns: '{ ok: true }',
       needs: 'the installed app',
+      live: false,
     },
     {
       id: 'usage',
@@ -545,6 +574,7 @@
       call: 'Phone.metresBetween(me, { lat: 41.79, lng: -88.01 })',
       returns: 'integer metres',
       needs: 'coordinates from Phone.where or elsewhere',
+      live: false,
     },
     {
       id: 'watchOrientation',
@@ -554,6 +584,7 @@
       call: "const off = Phone.watchOrientation(o => {\n  // o.heading · o.beta · o.gamma · o.absolute\n});\n// later: off();",
       returns: 'unsubscribe function; each reading is { heading, beta, gamma, absolute }',
       needs: 'motion permission on iOS (prompted once); Android WebView sensors',
+      live: false,
     },
     {
       id: 'scan',
@@ -595,10 +626,20 @@
       id: 'messages',
       group: 'Phone',
       title: 'Read SMS (delta)',
-      plain: 'Reads text messages (SMS) on the phone. Pass sinceId for only new messages since a watermark. No Google login — Android SMS permission. Automatic tracking: arm a Jobs step messages.collect, or listen with Phone.onSms. RCS chat bubbles are not in the SMS provider.',
-      call: "await Phone.messages({ limit: 30 })\nawait Phone.messages({ sinceId: '12345', limit: 100 })\nPhone.onSms(ev => { /* wake */ })",
+      plain: 'Reads text messages (SMS) on the phone. Pass sinceId for only new messages since a watermark. No Google login — Android SMS permission. Automatic tracking: arm a Jobs step messages.collect. RCS chat bubbles are not in the SMS provider.',
+      call: "await Phone.messages({ limit: 30 })\nawait Phone.messages({ sinceId: '12345', limit: 100 })",
       returns: '[{ id, address, body, date, type }, …]',
       needs: 'messages permission (Set up). READ_SMS / RECEIVE_SMS are Play-restricted — sideload only.',
+    },
+    {
+      id: 'sms-watch',
+      group: 'Phone',
+      title: 'Know when new SMS arrived',
+      plain: 'Phone.onSms(fn) fires while the tool is open when a text arrives. Phone.messagesDirty() → { dirty, at } checks cheaply whether new mail arrived since the flag was last cleared (it does not clear it); Phone.consumeMessagesDirty() reads and clears it. Then read the delta with Phone.messages({ sinceId }). SMS permission and the installed app are required.',
+      call: "const off = Phone.onSms(ev => { /* new text */ });\nconst { dirty } = await Phone.messagesDirty();\nif (dirty) { await Phone.consumeMessagesDirty(); const fresh = await Phone.messages({ sinceId }); }",
+      returns: 'onSms → unsubscribe function; messagesDirty / consumeMessagesDirty → { dirty, at }',
+      needs: 'messages permission (Set up); installed app',
+      live: false,
     },
     {
       id: 'fs',
@@ -724,6 +765,7 @@
         if (!Phone.isNative) return 'Needs the installed app.';
         return 'Use Add to home screen on a tool in My files.';
       },
+      live: false,
     },
     {
       id: 'updateShell',
@@ -733,6 +775,7 @@
       call: 'await Phone.updateShell()',
       returns: '{ upToDate, version }',
       needs: 'the installed app; for a private repo, Sign in with GitHub under Connect (or a baked update token)',
+      live: false,
     },
 
     /* ---------- APIs ---------- */
@@ -750,6 +793,15 @@
         });
         return 'PubMed has ' + r.esearchresult.count + ' papers on ayahuasca.';
       },
+    },
+    {
+      id: 'net-format',
+      group: 'APIs',
+      title: 'Net.call request and response shape',
+      plain: 'Net.call(service, path, opts). path starts with "/" and is appended to the service base. opts: params (object → query string), body (object → sent as JSON — JSON only: no FormData, plain-text or binary bodies), method (default POST when there is a body, otherwise GET), headers (object, merged over the service defaults). The reply is parsed JSON, or a string when it is not JSON. On HTTP 400+ it throws an Error with a readable message plus .status and .data (401/403 = key rejected, 404 = wrong path or model, 429 = rate limited). An unknown service or a missing key also throws a message that already says what to do — show err.message.',
+      call: "try {\n  const r = await Net.call('openai', '/chat/completions', {\n    method: 'POST',\n    params: {},\n    headers: {},\n    body: { model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'hi' }] },\n  });\n} catch (err) {\n  say(err.message);   // err.status, err.data when HTTP failed\n}",
+      returns: 'parsed JSON (or a string); throws Error { message, status?, data? }',
+      needs: 'a known service; a key under Connect → Advanced if the service needs one',
     },
     {
       id: 'places-search',
@@ -777,6 +829,7 @@
       call: "const ids = Net.services();\nconst ready = Net.has('gemini') && Net.has('youtube');",
       returns: 'string[] from services(); boolean from has()',
       needs: '',
+      live: false,
     },
     {
       id: 'shelf-need',
@@ -786,6 +839,7 @@
       call: '<script type="application/shelf-need">\n{\n  "id": "canvas",\n  "label": "Canvas",\n  "base": "https://school.instructure.com/api/v1",\n  "auth": { "in": "header", "name": "Authorization", "prefix": "Bearer " },\n  "help": "Canvas → Account → New Access Token"\n}\n</script>\n\nawait Net.call(\'canvas\', \'/users/self\')',
       returns: 'on save: connection added (or already present); then Net.call works',
       needs: 'https base; paste a key under Connect if auth is not "none"',
+      live: false,
     },
     {
       id: 'api-recipe',
@@ -795,6 +849,7 @@
       call: "try {\n  if (!(await Keys.has('openai'))) {\n    say('Add an OpenAI key under Connect → Advanced.');\n    return;\n  }\n  const r = await Net.call('openai', '/models');\n  say('ok');\n} catch (err) {\n  say(err.message);\n}",
       returns: '',
       needs: '',
+      live: false,
     },
     {
       id: 'gmail',
@@ -840,6 +895,7 @@
       call: "await Incoming.pullGithub({ repo: 'owner/name', path: 'tool.html', ref: 'main' })",
       returns: '{ id, name, updated, jobsArmed, source }',
       needs: 'github service; Sign in with GitHub for private repos',
+      live: false,
     },
     {
       id: 'pullHttp',
@@ -849,15 +905,17 @@
       call: "await Incoming.pullHttp('https://example.com/tools/foo.html')",
       returns: '{ id, name, updated, jobsArmed, source }',
       needs: 'https URL; on a laptop browser CORS may block — test on the phone',
+      live: false,
     },
     {
       id: 'addHostedSite',
       group: 'APIs',
-      title: 'Open a live hosted site in Shelf',
-      plain: 'Register a Firebase (or other) https app to open inside Shelf. The site keeps Firebase/CDN; phone powers go through vendor/shelf-bridge.js (Shelf.notify, Shelf.store, Shelf.net). Browser users hit the same URL without Shelf.',
-      call: "await Incoming.addHostedSite('https://your-app.web.app', { name: 'Monthly Question' })",
-      returns: '{ id, name, url, origin, updated }',
+      title: 'Open a live hosted site in Shelf (a person does this, not a tool)',
+      plain: 'NOT callable from an HTML tool — Incoming.addHostedSite is shell-only. The person registers a Firebase (or other) https app under My files → Open live site. The site keeps Firebase/CDN; phone powers go through vendor/shelf-bridge.js (Shelf.notify, Shelf.store, Shelf.net). Browser users hit the same URL without Shelf.',
+      call: '/* shell action: My files → Open live site → paste https://your-app.web.app */',
+      returns: 'the site appears in My files',
       needs: 'https URL; site must include shelf-bridge.js for Phone/Store/Net',
+      live: false,
     },
     {
       id: 'pullSource',
@@ -867,6 +925,7 @@
       call: "await Incoming.pullSource('https://example.com/tool.html')",
       returns: '{ id, name, updated, jobsArmed, source }',
       needs: '',
+      live: false,
     },
     {
       id: 'shelf-bridge',
@@ -876,6 +935,7 @@
       call: "const info = await Shelf.ready();\nif (info.embedded) await Shelf.notify('Hi', 'From the hosted app');",
       returns: 'Promise results from Phone / Store / Net / Accounts',
       needs: 'site opened via My files → Open live site; shelf-bridge.js on the site',
+      for: 'live',
     },
     {
       id: 'authCredential',
@@ -885,6 +945,7 @@
       call: "const { idToken, accessToken } = await Shelf.authCredential('google');\nawait signInWithCredential(auth, GoogleAuthProvider.credential(idToken || null, accessToken));",
       returns: '{ provider, accessToken, idToken }',
       needs: 'Open live site + shelf-bridge.js; Google connected on the phone',
+      for: 'live',
     },
 
     /* ---------- Keys ---------- */
@@ -900,6 +961,7 @@
         const ok = await Keys.has('openai');
         return ok ? 'OpenAI has a key.' : 'No OpenAI key yet. Add one under Connect → Advanced.';
       },
+      live: false,
     },
 
     /* ---------- Accounts ---------- */
@@ -916,6 +978,15 @@
         const ok = await Accounts.has('google');
         return ok ? 'Google is connected.' : 'Google not connected. Open Connect.';
       },
+    },
+    {
+      id: 'account-profile',
+      group: 'Accounts',
+      title: 'Who is signed in',
+      plain: 'The name and email of a connected account, for showing "Signed in as …". Never a token. Accounts.providers() lists the provider ids (google, microsoft, github). In the live-site bridge this is Shelf.accountsProfile.',
+      call: "const me = await Accounts.profile('google');   // { email, name, connectedAt } or null\nconst ids = Accounts.providers();",
+      returns: '{ email, name, connectedAt } (or null when not connected)',
+      needs: 'a connected account under Connect',
     },
     {
       id: 'account-ensure',
@@ -938,10 +1009,40 @@
 
     /* ---------- Limits ---------- */
     {
+      id: 'tool-sandbox',
+      group: 'Limits',
+      title: 'The page a My files tool runs in',
+      plain: 'Full-screen, with the shell.css look and device safe-area padding already applied (no back button needed — a grab bar at the top edge leaves the tool). A Content-Security-Policy locks it down. ALLOWED: inline <script>, inline <style> and style="" attributes, data: and blob: images/audio/video (Phone.photo() returns a data: URL you can put straight in <img src>). BLOCKED: remote <img>, <script src>, <link>, fonts, audio/video, <iframe>, web workers, <form action> posts, and every network call except Net.call. Fonts are system faces only. Keep the whole tool in ONE html file with its code inline. localStorage works but is not part of Back up / Restore — keep data in Store.ns instead.',
+      call: '/* automatic — nothing to call */',
+      returns: '',
+      needs: '',
+      live: false,
+    },
+    {
+      id: 'phone-errors',
+      group: 'Limits',
+      title: 'How Phone calls fail — always guard them',
+      plain: 'In a plain browser most Phone calls log a warning and return null, [] or false. Calls that need a permission (for example notify, remind, where) check the door first and THROW an Error whose message says exactly what to enable ("notifications is still default. Connect → Phone → Notifications…"); the clipboard throws in a browser without permission. So: wrap every Phone.* call in try/catch and show err.message, gate phone-only buttons on Phone.isNative, and never let an unguarded await on Phone.* run at page start — one throw there stops the rest of your boot code.',
+      livePlain: 'On a live site every Shelf.* call rejects when the page is not inside Shelf, and permission-gated ones (notify, remind, where, …) reject with a readable message when the door is off. So: decide with (await Shelf.ready()).embedded (never Shelf.isNative, which is always false on the bridge), wrap every Shelf.* call in try/catch and show err.message, and never let an unguarded await on Shelf.* run at page start — one throw there stops the rest of your boot code.',
+      call: "button.onclick = async () => {\n  try { await Phone.remind('Log hours', '20:00'); say('Set.'); }\n  catch (err) { say(err.message); }\n};",
+      returns: '',
+      needs: '',
+    },
+    {
+      id: 'shelf-blocks-text',
+      group: 'Limits',
+      title: 'Declaration blocks are matched as plain text',
+      plain: 'Every application/shelf-* block (job, need, manifest, inbox, share, source) is found by a text match when the file is saved under My files. HTML comments and JavaScript strings do NOT hide them: a commented-out shelf-job still arms, and a commented-out shelf-need still opens that host. So never write the literal opening tag of a block you do not mean — not in a comment, a string or documentation. To turn one off, delete it. Inside a JavaScript string, write the closing tag as <\/script>.',
+      call: '/* automatic — delete a block to disable it; commenting it out does nothing */',
+      returns: '',
+      needs: '',
+      live: false,
+    },
+    {
       id: 'blocked',
       group: 'Limits',
       title: 'Raw calls out are blocked',
-      plain: 'A tool cannot phone home on its own. A plain fetch, XHR, or WebSocket to a host that isn\'t a known service is refused, and the attempt is written down. Inside a loaded tool a refused call may hang forever with no error rather than throw. That is Shelf working as designed — not a Capacitor, CORS, or Android bug. Do not change native config to get around it; switch the call to Net.call.',
+      plain: 'A tool cannot phone home on its own. A plain fetch, XHR, or WebSocket to a host that isn\'t a known service is refused, and the attempt is written down. Inside a loaded tool the CSP also blocks it, so depending on the path you see a rejected promise ("Blocked: this app tried to reach …") or no response at all. That is Shelf working as designed — not a Capacitor, CORS, or Android bug. Do not change native config to get around it; switch the call to Net.call.',
       call: "fetch('https://example.com')  // refused / hangs — use Net.call instead",
       returns: 'throws or hangs; never reaches the network',
       needs: '',
@@ -992,6 +1093,7 @@
       call: '<script type="application/shelf-job">{ "id": "morning", "when": "08:00", "repeat": "day", "steps": [{ "do": "notify", "title": "Morning", "body": "Check in" }] }<\/script>',
       returns: 'jobs armed on save in My files',
       needs: '',
+      live: false,
     },
     {
       id: 'shelf-share',
@@ -1001,6 +1103,7 @@
       call: '<script type="application/shelf-share">{ "accept": ["text/plain", "text/*"], "auto": true }<\/script>',
       returns: 'share delivered as window.__incomingShare when the tool opens',
       needs: 'installed Android app; Share → Shelf, or select text → Shelf',
+      live: false,
     },
     {
       id: 'incomingShare',
@@ -1010,6 +1113,7 @@
       call: "const share = await Share.take();\n// or: const share = window.__incomingShare;\nShare.on(p => { /* p.url, p.text, p.title */ });",
       returns: 'the share object, or null/undefined if none',
       needs: '',
+      live: false,
     },
     {
       id: 'share-take',
@@ -1019,6 +1123,7 @@
       call: "const p = await Share.take();\nif (p?.url) { /* YouTube / Instagram / text */ }",
       returns: '{ url, text, title } or null',
       needs: 'installed Android app; Share → Shelf',
+      live: false,
     },
     {
       id: 'bring-in',
@@ -1028,6 +1133,7 @@
       call: "await Accounts.ensure('google');\nawait Net.call('tasks', '/users/@me/lists');\nawait Phone.messages({ sinceId });\n// non-SMS: Share → Shelf, or:\nconst text = await Phone.paste();\nconst file = await Phone.pickFile({ accept: '.csv,text/csv' });",
       returns: '',
       needs: 'installed app for Share / select-text; rebuild after Incoming plugin changes',
+      live: false,
     },
     {
       id: 'bring-in-map',
@@ -1037,6 +1143,7 @@
       call: '/* no single call — see bring-in and shelf-share */',
       returns: '',
       needs: '',
+      live: false,
     },
     {
       id: 'jobs-steps',
@@ -1146,6 +1253,7 @@
       call: "await Jobs.registerBackgroundTask({\n  id: 'weather-check',\n  intervalMinutes: 360,\n  tool: 'grove.html',\n})",
       returns: 'the registered task (includes nextRun)',
       needs: 'tool already saved under My files',
+      live: false,
     },
     {
       id: 'jobs-bg-complete',
@@ -1155,6 +1263,7 @@
       call: "if (window.__shelfBackgroundMode) {\n  try {\n    /* check… */\n    await Phone.notify('Heads up', 'Something changed.');\n  } finally {\n    Jobs.backgroundCheckComplete();\n  }\n} else {\n  /* normal UI */\n}",
       returns: 'nothing',
       needs: '',
+      live: false,
     },
     {
       id: 'jobs-bg-cancel',
@@ -1164,6 +1273,7 @@
       call: "await Jobs.cancelBackgroundTask('weather-check')",
       returns: 'nothing',
       needs: '',
+      live: false,
     },
     {
       id: 'jobs-limits',
@@ -1193,6 +1303,7 @@
       call: '<script type="application/shelf-inbox">{ "channel": "pi", "notify": true }<\/script>',
       returns: 'channel subscribed on save in My files',
       needs: 'Connect → Inbound set up',
+      live: false,
     },
     {
       id: 'inbox-recent',
@@ -1214,23 +1325,119 @@
     },
   ];
 
-  /** Full capability dump. Always append to every copyable packet — never filter by problem. */
+  /** examples/starter.html, verbatim (tests keep the two identical). */
+  const STARTER_HTML = [
+    '<!DOCTYPE html>',
+    '<html lang="en">',
+    '<head>',
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
+    '<title>Starter</title>',
+    '</head>',
+    '<body>',
+    '',
+    '<header class="mast">',
+    '  <h1>Starter</h1>',
+    '</header>',
+    '',
+    '<div class="rail">',
+    '  <div class="stat"><b id="count">0</b><span>times tapped</span></div>',
+    '</div>',
+    '',
+    '<div class="strip" style="flex-direction:column; border:0; padding:0; margin-top:20px">',
+    '  <button class="btn" id="bump">Add one</button>',
+    '  <button class="btn" id="remind">Remind me in a minute</button>',
+    '  <button class="btn" id="api">Ask PubMed</button>',
+    '</div>',
+    '<p class="note" id="note">Tap a button.</p>',
+    '',
+    '<script>',
+    '/* Shelf already injected Store, Phone, Net, Jobs, Bus, Keys.has, Accounts.has and shell.css.',
+    '   Do not load them again. Everything below is plain classic script. */',
+    'const db = Store.ns(\'starter\');          // one lowercase namespace per tool, no colon',
+    'const $ = id => document.getElementById(id);',
+    'const say = text => { $(\'note\').textContent = text; };',
+    '',
+    '/* Every handler goes through this. Phone calls that need a permission throw an Error',
+    '   whose message says what to enable; Net.call errors are readable too. Show them. */',
+    'const guarded = fn => async () => {',
+    '  try { await fn(); } catch (err) { say(err.message); }',
+    '};',
+    '',
+    'async function draw() {',
+    '  const n = await db.get(\'count\', 0);    // second argument is the fallback',
+    '  $(\'count\').textContent = n;',
+    '  await db.report({ value: n, label: \'times tapped\' });   // one line for the home screen',
+    '}',
+    '',
+    '$(\'bump\').onclick = guarded(async () => {',
+    '  await db.update(\'count\', 0, n => n + 1);',
+    '  Phone.tap();                           // safe in a browser: does nothing',
+    '  await draw();',
+    '});',
+    '',
+    '$(\'remind\').onclick = guarded(async () => {',
+    '  await Phone.remind(\'Starter\', new Date(Date.now() + 60000), { body: \'One minute is up.\' });',
+    '  say(\'Reminder set for a minute from now.\');',
+    '});',
+    '',
+    '$(\'api\').onclick = guarded(async () => {',
+    '  say(\'Asking PubMed...\');',
+    '  const r = await Net.call(\'pubmed\', \'/esearch.fcgi\', {          // built-in service, no key',
+    '    params: { db: \'pubmed\', term: \'ayahuasca\', retmode: \'json\' },',
+    '  });',
+    '  say(\'PubMed has \' + r.esearchresult.count + \' papers on ayahuasca.\');',
+    '});',
+    '',
+    'guarded(draw)();',
+    '<\/script>',
+    '</body>',
+    '</html>',
+  ].join('\n');
+
+  /**
+   * Does this entry belong in the packet for this kind?
+   *   live: false  → only works in a My files tool (not over the live-site bridge)
+   *   for: 'live'  → only exists on a live site (the bridge object), never in a My files tool
+   */
+  function appliesTo(e, forLive) {
+    if (forLive) return e.live !== false;
+    return e.for !== 'live';
+  }
+
+  /** Full capability dump for the kind. Never filtered by the user's problem. */
   function capabilityAppendix(forLive) {
     const lines = ['', 'CAPABILITIES (from lib/manual.js — if missing here, it does not exist)', ''];
+    if (forLive) {
+      lines.push(
+        'This list is the LIVE SITE subset: what works over the bridge.',
+        'Calls below are already written for the bridge object window.Shelf (vendor/shelf-bridge.js). Await Shelf.ready() first;',
+        'use (await Shelf.ready()).embedded — NOT Shelf.isNative, which is always false on the bridge — to tell if the site is inside Shelf.',
+        'Capabilities that only work in a My files HTML tool (Bus, Store.publish/shared, shelf-* blocks, headless wake, Keys.has) are left out on purpose.',
+        '',
+      );
+    }
     const groups = ['Data', 'Phone', 'APIs', 'Keys', 'Accounts', 'Jobs', 'Outbox', 'Inbox', 'Bring data in', 'Limits'];
     const by = {};
     for (const g of groups) by[g] = [];
-    for (const e of window.MANUAL || []) (by[e.group] || (by[e.group] = [])).push(e);
+    for (const e of window.MANUAL || []) {
+      if (appliesTo(e, forLive)) (by[e.group] || (by[e.group] = [])).push(e);
+    }
     for (const g of groups) {
       if (!by[g] || !by[g].length) continue;
       lines.push('## ' + g);
       for (const e of by[g]) {
         lines.push('');
         lines.push(e.title);
-        lines.push(e.plain);
+        lines.push(forLive && e.livePlain ? e.livePlain : e.plain);
         let call = e.call;
         if (forLive) {
           call = call
+            .replace(/\bPhone\.isNative\b/g, '(await Shelf.ready()).embedded')
+            .replace(/\bInbox\.subscribe\b/g, 'Shelf.inboxSubscribe')
+            .replace(/\bInbox\.unsubscribe\b/g, 'Shelf.inboxUnsubscribe')
+            .replace(/\bInbox\.list\b/g, 'Shelf.inboxList')
+            .replace(/\bInbox\.recent\b/g, 'Shelf.inboxRecent')
             .replace(/\bPhone\./g, 'Shelf.')
             .replace(/\bJobs\.arm\b/g, 'Shelf.jobsArm')
             .replace(/\bJobs\.cancel\b/g, 'Shelf.jobsCancel')
@@ -1269,9 +1476,10 @@
   }
 
   /** Compact titles for the meta-LLM (mapping only). Full list is appended by Shelf after. */
-  function compactManual() {
+  function compactManual(kind) {
     const lines = [];
     for (const e of window.MANUAL || []) {
+      if (!appliesTo(e, kind === 'live')) continue;
       lines.push('- [' + e.group + '] ' + e.title + (e.needs ? ' (needs: ' + e.needs + ')' : ''));
     }
     return lines.join('\n');
@@ -1295,43 +1503,61 @@
     ].join('\n');
   }
 
+  /** What a My files tool's page really is. Shared by every HTML-tool packet and the on-phone brief. */
+  function runtimeFacts() {
+    return [
+      'THE PAGE YOUR TOOL RUNS IN (verified in the real runner)',
+      '- Full screen, same-origin iframe. shell.css is already loaded (classes .mast .rail .stat .strip .btn .note .tab) and body already has safe-area padding. No back button needed.',
+      '- Already injected as globals — do NOT load or import them: Store, Bus, Phone, Net, Keys (has only), Accounts (has/profile/ensure/connect), Jobs, Inbox, Outbox, Hub, Incoming, Share, Shelf, Audit, SERVICES, Connections (read-only).',
+      '- CSP blocks: remote <img>/<script src>/<link>/fonts/audio/video, <iframe>, workers, <form action> posts, and every network call except Net.call. Allowed: inline <script>/<style>, style="", data: and blob: media (Phone.photo() → data: URL → <img src>). Put any library code inline in the file. System fonts only.',
+      '- Storage: const db = Store.ns(\'<lowercase-name>\') (no colon, no leading underscore). db.get(key, fallback) · db.set · db.update(key, fallback, fn) · db.del · db.keys · db.all · db.report({ value, label, hint }). All async. Use this, not localStorage (localStorage works but is not backed up).',
+      '- Classic scripts only: no import/export, no type="module", no npm, no CDN, no framework. Paths relative, never starting with "/".',
+    ];
+  }
+
   function hardRulesHtml() {
     return [
       'KIND: HTML FILE TOOL (My files → Add a tool / Pick from GitHub / Add from link).',
-      'One self-contained .html file. Do NOT add it to SHELL_SCREENS or www/apps/.',
+      'Deliver ONE self-contained .html file. Do NOT add it to SHELL_SCREENS or www/apps/. Everything you need is in this message; you do not need repo access.',
+      '',
+      ...runtimeFacts(),
       '',
       'HARD RULES',
-      '1. Classic scripts only — no modules, no npm, no CDN, no framework.',
-      '2. Every path relative; never start with "/".',
-      '3. Do NOT re-load store/phone/net/jobs/inbox/bus — Shelf injects window.Shelf plus Store, Phone, Net, Bus, Jobs, Outbox, Hub, Inbox, Incoming, Keys, Accounts, Audit, SERVICES, Connections, guard, and shell.css.',
-      '4. One Store namespace: const db = Store.ns(\'<name>\'); call db.report() when useful.',
-      '5. Outside world: ONLY Net.call(service, path, opts). Never fetch / XHR / WebSocket. Guard may hang with no error in a loaded tool — that is design.',
-      '6. Never put an API key or OAuth token in the code. Name a service; Net attaches it.',
-      '7. Device powers: Phone.* (full surface). window.Shelf on HTML tools is a thin helper — not a second permission system. Gate on Phone.isNative when useful.',
-      '8. Background — cannot keep a WebView alive: Jobs.arm / application/shelf-job; Jobs.registerBackgroundTask + __shelfBackgroundMode + backgroundCheckComplete; opt-in bus.wake / wake → __shelfWake. No setInterval / service workers after leave.',
-      '9. Optional blocks: application/shelf-share, shelf-source, shelf-need, shelf-inbox, shelf-manifest, shelf-job.',
-      '10. Permissions = doors under Connect → Phone (Ask) or Connect → Reach (Enable). Hard doors: requireDoor / allow. Cloud mail/GitHub = Connect sign-in. AI keys = Connect → Advanced.',
-      '11. New host → application/shelf-need in the HTML (never Connections.add from the tool). Unknown host without shelf-need → STOP.',
+      '1. Outside world: ONLY Net.call(service, path, { params, body, method, headers }). Never fetch / XHR / WebSocket / EventSource / sendBeacon — they are refused. body is JSON only. Reply is parsed JSON (or a string).',
+      '2. Never put an API key or OAuth token in the code or the Store. Name a service; Net attaches the key. Missing key → Net.call throws a message that says where to paste it: show err.message. AI keys live under Connect → Advanced; Gmail/Tasks/Outlook/GitHub use Connect → Sign in.',
+      '3. Device powers: Phone.* (full list in CAPABILITIES). Gate phone-only buttons on Phone.isNative. In a browser most Phone calls return null/[]; permission-gated ones (notify, remind, where, …) THROW with a readable message — wrap every Phone.* call in try/catch and show err.message; never run an unguarded await on Phone.* at page start.',
+      '4. New API host that is not built in: add <script type="application/shelf-need">{ id, label, base, auth, help }</script> to the HTML (saving under My files opens the host). Never call Connections.add. Unknown host without shelf-need → STOP and say so.',
+      '5. Background work cannot keep a WebView alive: Jobs.arm / <script type="application/shelf-job"> for fixed steps; Jobs.registerBackgroundTask + branch on window.__shelfBackgroundMode + always Jobs.backgroundCheckComplete() for re-running your own logic; opt-in bus.wake / wake → window.__shelfWake. No setInterval / service workers after the user leaves; never draw UI in background mode.',
+      '6. Cross-tool data: <script type="application/shelf-manifest"> grants + Store.publish/shared + Bus. Without the grant, calls throw a message naming the missing grant. An empty bus returns the fallback — your tool must still run.',
+      '7. shelf-* blocks (job, need, manifest, inbox, share, source) are matched as PLAIN TEXT on save. A commented-out block is still active. Never write the literal opening tag unless you mean it; delete a block to disable it. In a JS string write <\\/script>.',
+      '8. Permissions are doors: Connect → Phone (popups) or Connect → Reach (system Settings). Tools call Phone.requireDoor(name) / Phone.allow(name). Tell the person what to enable when a call throws.',
+      '9. Errors say what broke and what to do, never apologize. Buttons say what happens ("Back up", not "Submit"). Sentence case, no exclamation marks. An empty screen invites an action.',
       '',
-      'APIs: prefer built-in Net.call(\'weather\'|\'pubmed\'|…). Cross-tool: shelf-manifest + Store.publish/shared + Bus. Grove-style: registerBackgroundTask + maybe Phone.notify in __shelfBackgroundMode.',
+      'STARTER — copy this shape (one namespace, guarded handlers, built-in API, phone call that fails readably):',
+      STARTER_HTML,
+      '',
+      'APIs: prefer built-in Net.call(\'weather\'|\'pubmed\'|\'openai\'|\'gemini\'|\'anthropic\'|\'gmail\'|…). Net.services() lists ids. Never invent a service id — if it is not built in, declare shelf-need.',
     ].join('\n');
   }
 
   function hardRulesLive() {
     return [
       'KIND: LIVE HOSTED WEBPAGE — NOT a Shelf HTML file tool.',
-      'Do NOT follow the HTML-file rules that ban CDN / Firebase SDK / fetch to your own backend.',
+      'Do NOT follow the HTML-file rules that ban CDN / Firebase SDK / fetch to your own backend: this site keeps its own stack.',
       '',
       'BRIDGE (required for phone powers)',
-      '1. Serve www/vendor/shelf-bridge.js at /shelf-bridge.js; load it BEFORE app scripts.',
-      '2. const info = await Shelf.ready(); if (info.embedded) { /* Shelf.* */ } else { /* browser */ }',
-      '3. Never assume window.Phone / Store / Net — only window.Shelf when the bridge is loaded.',
+      '1. Serve vendor/shelf-bridge.js from the site (for example /shelf-bridge.js) and load it BEFORE app scripts. It defines window.Shelf only.',
+      '2. const info = await Shelf.ready(); if (info.embedded) { /* Shelf.* phone powers */ } else { /* normal browser path */ }',
+      '3. Use info.embedded — never Shelf.isNative (always false on the bridge) — to decide. Never assume window.Phone / Store / Net exist; outside Shelf, Shelf.* calls reject, so catch them and keep the site working on Firebase alone.',
+      '4. Only the registered site origin may call the bridge. The person adds the site once: My files → Open live site → paste the https URL.',
       '',
-      'NOTIFICATIONS: if embedded, Shelf.notify / remind / jobsArm notify steps. Add a Test control when embedded.',
-      'DATA: multi-user → Firebase; phone-local → Shelf.store. Store.update cannot cross the bridge.',
-      'bus.wake / shelf-manifest / headless HTML re-eval are My files features, not live-site bridge doors.',
-      'Google in iframe: no popup/redirect — Shelf.authCredential(\'google\') → Firebase signInWithCredential.',
-      'Permissions: Connect → Phone / Reach on the phone; Shelf.requireDoor / allow when embedded.',
+      'WHAT CROSSES THE BRIDGE: Shelf.notify / remind / alarm / photo / scan / where / contacts / messages / addEvent / listEvents / fs / ocr, Shelf.store(ns) (get set del update keys all report send), Shelf.net(service, path, opts), Shelf.jobs*, Shelf.inbox*, Shelf.outbox*, Shelf.hub*, Shelf.accounts*, Shelf.authCredential(\'google\'), Shelf.onShare / onAppUrl.',
+      'NOT over the bridge (My files tools only): Bus, bus.wake / wake, Store.publish/shared, shelf-manifest and the other shelf-* blocks, headless __shelfBackgroundMode re-eval, Keys.has, Store.on. Do not use them on a live site.',
+      '',
+      'NOTIFICATIONS: if embedded, Shelf.notify / remind / jobsArm notify steps; add a visible Test button when embedded.',
+      'DATA: multi-user → Firebase; phone-local → Shelf.store(ns). Store.update takes a function, which cannot cross the bridge — read, change, then set.',
+      'Google in the iframe: no popup/redirect — Shelf.authCredential(\'google\') → Firebase signInWithCredential. Sign in once under Connect on the phone.',
+      'Permissions: Connect → Phone / Reach on the phone; Shelf.requireDoor / Shelf.allow when embedded. Wrap every Shelf.* call in try/catch and show err.message.',
     ].join('\n');
   }
 
@@ -1339,12 +1565,14 @@
     return [
       'KIND: FIX HANG — Shelf HTML FILE tool (My files), not a live website.',
       '',
+      'DIAGNOSIS',
+      'A fetch / XHR / WebSocket call to any host is refused by Shelf\'s Guard and by the tool page\'s Content-Security-Policy. You see either a rejected promise ("Blocked: this app tried to reach …") or no response at all. That is Shelf working as designed — not Capacitor, CORS or Android.',
+      '',
       'HARD RULES',
-      'Never fetch()/XHR/WebSocket. Only Net.call(). If fetch hangs or says Blocked — that is Guard, not Capacitor/CORS/Android.',
-      'Do NOT edit capacitor.config.json, AndroidManifest, CSP, or network_security_config.',
-      'Globals are already injected — do not re-load them. Never put keys/tokens in code.',
-      'Unknown host → application/shelf-need (or Connect → Connections). Do not Connections.add from the tool.',
-      'Change nothing outside the HTML file.',
+      'Replace every fetch()/XHR/WebSocket with Net.call(service, path, { params, body }) — body is JSON only, the reply is parsed JSON or a string. Wrap in try/catch and show err.message.',
+      'Unknown host → add <script type="application/shelf-need">{ id, label, base, auth, help }</script> to the HTML (saving under My files opens it). Never Connections.add from the tool. Never write that opening tag inside a comment or string — shelf-* blocks are matched as plain text.',
+      'Also look for: remote <script src>/<link>/<img>/fonts (blocked — inline them or drop them), localStorage (works but is not backed up — move to Store.ns), keys or tokens in code (remove; Connect → Advanced), unguarded Phone.* calls at page start (wrap in try/catch).',
+      'Globals are already injected — do not re-load them. Do NOT edit capacitor.config.json, AndroidManifest, CSP, or network_security_config. Change nothing outside the HTML file.',
     ].join('\n');
   }
 
@@ -1398,7 +1626,7 @@
       'Do NOT reproduce the full capability encyclopedia yourself. Do NOT write HTML.',
       '',
       'Capability index (titles only — full docs are appended by Shelf after your reply):',
-      compactManual(),
+      compactManual(kind),
     ].join('\n');
   }
 
@@ -1436,7 +1664,7 @@
     if (service === 'anthropic') {
       const r = await Net.call('anthropic', '/messages', {
         body: {
-          model: 'claude-sonnet-4-20250514',
+          model: 'claude-sonnet-5-5',
           max_tokens: 4096,
           system,
           messages: [{ role: 'user', content: user }],
@@ -1456,12 +1684,16 @@
     capabilityAppendix,
     compactManual,
     pickAiService,
+    /** The canonical first-time-right tool (same text as examples/starter.html). */
+    starterHtml() { return STARTER_HTML; },
+    /** The verified facts about the page a My files tool runs in (lines joined). */
+    runtimeFacts() { return runtimeFacts().join('\n'); },
 
     htmlTool() {
       return withAppendix(
         [
-          'This is Shelf: a Capacitor Android shell that lends phone powers to small HTML tools.',
-          'Read www/AGENTS.md and follow it exactly. Capabilities are listed in www/lib/manual.js — if it is not there, it does not exist.',
+          'This is Shelf: a Capacitor Android shell that lends phone powers (notifications, calendar, location, SMS, camera, background jobs, APIs with keys kept safe) to small single-file HTML tools.',
+          'This message is complete — you do not need the repo. (If you do have it, www/AGENTS.md and www/lib/manual.js say the same thing.) The CAPABILITIES list below is authoritative: if it is not there, it does not exist.',
           '',
           responseProtocol('html'),
           '',
@@ -1478,7 +1710,7 @@
       return withAppendix(
         [
           'This website must work TWO ways: (1) normal browser with its own cloud (Firebase Auth/Firestore/CDN is fine),',
-          '(2) inside Shelf via My files → Open live site, with phone powers (notifications, etc.).',
+          '(2) inside Shelf via My files → Open live site, with phone powers (notifications, etc.). Shelf is a Capacitor Android shell. This message is complete — you do not need the repo.',
           '',
           responseProtocol('live'),
           '',
@@ -1494,8 +1726,8 @@
     fixHang() {
       return withAppendix(
         [
-          'This is a Shelf HTML FILE tool (My files), not a live website.',
-          'Read www/AGENTS.md if you have it.',
+          'This is a Shelf HTML FILE tool (My files), not a live website. Shelf lends phone powers to small single-file HTML tools.',
+          'This message is complete — you do not need the repo.',
           '',
           responseProtocol('fix'),
           '',

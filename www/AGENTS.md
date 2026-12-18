@@ -24,6 +24,59 @@ entry in the **same commit**. If it isn't in `MANUAL`, it doesn't exist.
 
 ---
 
+## Quick start for a builder AI
+
+You are writing **one `.html` file** that the person loads on their phone under **My files**.
+Do this and it works the first time. Everything below was checked against the real runner
+(`apps/run.html`), not just the source.
+
+**Start from [`examples/starter.html`](../examples/starter.html).** It is the canonical shape:
+one namespace, guarded handlers, a built-in API call, a phone call that fails readably.
+`SHELF_AI.starterHtml()` returns the same text and a test keeps them identical.
+
+### What your page is
+
+| Fact | So you… |
+|------|---------|
+| Runs full screen in a same-origin `srcdoc` iframe. `shell.css` is already loaded and `body` already has safe-area padding. | Write markup only. No back button, no `<link>` to `shell.css`, no `<script src="../lib/…">`. |
+| These globals are already there: `Store`, `Bus`, `Phone`, `Net`, `Keys` (`has`, `isBuiltIn`), `Accounts` (`has`, `profile`, `ensure`, `connect`, `providers`), `Jobs`, `Inbox`, `Outbox`, `Hub`, `Incoming`, `Share`, `Shelf`, `Audit`, `SERVICES`, `Connections` (read-only). | Never load or import them. |
+| A strict **CSP** blocks remote `<img>` / `<script src>` / `<link>` / fonts / audio / video, `<iframe>`, workers, `<form action>` posts, and all network calls. Allowed: inline `<script>`, inline `<style>`, `style=""`, `data:` and `blob:` media. | One file, all code inline. System fonts. `Phone.photo()` returns a `data:` URL you can put straight in `<img src>`. |
+| `fetch` / `XMLHttpRequest` / `WebSocket` are refused by `guard.js` and by the CSP. You get a rejected promise (`Blocked: this app tried to reach …`) or no response at all. | Use `Net.call` for every outside request. It is not a Capacitor, CORS or Android problem — never touch native config. |
+| `localStorage` works but is **not** in Back up / Restore. | Use `Store.ns('yourtool')`. |
+| `Store.ns` names: no colon, no leading `_`. Both throw. | Lowercase, one per tool. |
+| `db.get(key, fallback)` returns `fallback`; with no fallback it returns `null`. | Always pass a fallback. |
+| Most `Phone.*` calls in a plain browser warn and return `null` / `[]` / `false`. Permission-gated calls (`notify`, `remind`, `where`, …) **throw** an `Error` whose message says what to enable. | Wrap every `Phone.*` call in `try/catch`, show `err.message`, gate phone-only buttons on `Phone.isNative`, and never run an unguarded `await Phone.*` at page start. |
+| `Net.call(service, path, { params, body, method, headers })`: `body` is sent as JSON (JSON only — no `FormData`, text or binary). The reply is parsed JSON, or a string. HTTP 400+ throws with `.status` and `.data`. An unknown service or missing key throws a message that already says what to do. | `catch (err) { say(err.message) }`. Never invent a service id. |
+| `application/shelf-*` blocks are found by **plain-text match** when the file is saved. A block inside an HTML comment or a JS string is still active. | Never write the literal opening tag of a block you do not want. Delete a block to disable it. In a JS string write `<\/script>`. |
+
+### Pre-flight checklist
+
+1. One `.html` file; classic `<script>` only; no CDN, no remote asset, no `import`.
+2. `const db = Store.ns('…')` — one lowercase name; every read passes a fallback.
+3. No `fetch` / XHR / WebSocket anywhere. Outside calls are `Net.call('<known id>', …)`.
+4. No key or token in the code or the Store. A key-needing service tells the person to use
+   **Connect → Advanced**; Gmail/Tasks/Outlook/GitHub use **Connect → Sign in**.
+5. A host that is not built in → one `shelf-need` block (see below), never `Connections.add`.
+6. Every handler body is in `try/catch` and ends in something the person can read.
+7. Anything that must run while the tool is closed is **declared** (`shelf-job`, `Jobs.arm`,
+   `registerBackgroundTask`, `bus.wake`) — never `setInterval`. In headless mode
+   (`window.__shelfBackgroundMode`) draw no UI and always call `Jobs.backgroundCheckComplete()`.
+8. The first screen does one job with one or two buttons.
+
+### When it fails
+
+| You see | It means | Fix |
+|---------|----------|-----|
+| `Blocked: this app tried to reach …`, or a request that never answers | `fetch`/XHR used | `Net.call` |
+| `No connection called "x"` | not a built-in or saved service | add a `shelf-need` block, save under My files |
+| `… needs a key. Open Connect → Advanced …` | service needs a key | tell the person; gate with `Keys.has(id)` |
+| `notifications is still default. Connect → Phone → …` | permission door not granted | show `err.message`; the person taps Connect |
+| `No publish grant for …` / `No bus consume grant for …` | no `shelf-manifest` grant | add the manifest, save under My files |
+| `Tools cannot use shell namespaces` | `Store.ns('_…')` | pick a plain name |
+| Blank white screen | a path starting with `/`, or a `<script src>` that was blocked | relative paths, inline code |
+
+---
+
 ## What does NOT go in the shell
 
 The shell may contain only plumbing and the screens that operate it:
@@ -71,8 +124,10 @@ shell screen that operates the plumbing). Worked examples belong in `examples/`,
    variable, not in the tool's code. Name a service; `Net` attaches the key or account
    token itself.
 
-7. **Degrade, don't crash.** Every `Phone.*` call is safe in a plain browser — it warns
-   and returns null. Gate phone-only buttons on `Phone.isNative`.
+7. **Degrade, don't crash.** In a plain browser most `Phone.*` calls warn and return
+   `null` / `[]` / `false`; permission-gated ones (`notify`, `remind`, `where`, …) **throw** an
+   `Error` that says what to enable. Gate phone-only buttons on `Phone.isNative` and wrap every
+   `Phone.*` call in `try/catch`.
 
 8. **Background work is declared, not kept alive.** Tools cannot run JS after the user
    leaves. Put what + when in the HTML (`application/shelf-job` or `Jobs.arm`), or
@@ -86,8 +141,9 @@ shell screen that operates the plumbing). Worked examples belong in `examples/`,
 
 ## The header a local file starts with
 
-Exact order. `guard.js` first, always. Use this when opening an HTML file under `www/`
-directly. **Loaded tools skip this** — the runner injects the globals and guard.
+Exact order. `guard.js` first, always. Use this only for an HTML file that lives **inside
+`www/` in this repo** and is opened directly. **Never put these tags in a My files tool** —
+the runner injects the globals and guard, and a second copy breaks the Capacitor bridge.
 
 ```html
 <link rel="stylesheet" href="../lib/shell.css">
@@ -116,12 +172,18 @@ directly. **Loaded tools skip this** — the runner injects the globals and guar
 
 ## Adding a tool
 
-1. Write one HTML file (start from `examples/counter.html` if you want a skeleton).
+1. Write one HTML file (start from `examples/starter.html`; read **Quick start for a builder AI** above).
 2. On the phone: **My files** → add the file (or paste the HTML).
 3. Open it. Edit, add again when you want a new version.
 
 That is the whole loop. Do **not** add a line to `SHELL_SCREENS` in `index.html`. That
 list is the shell's controls and it is closed.
+
+**Declaration blocks** (`shelf-job`, `shelf-need`, `shelf-manifest`, `shelf-inbox`,
+`shelf-share`, `shelf-source`) are read from the file **as text** when you add or update it.
+Commenting one out with `<!-- -->` or putting it in a string does **not** disable it: a
+commented `shelf-job` still arms and a commented `shelf-need` still opens that host. Delete a
+block to turn it off, and never write the literal opening tag unless you mean it.
 
 **Porting an existing HTML page:** swap `localStorage` for `db.get`/`db.set` (they're
 async — `await` them), swap `fetch()` for `Net.call()`, strip CDN links, check every path
@@ -140,21 +202,31 @@ steps later. See **Jobs** below and `examples/jobs-ping.html`.
 (`apps/run.html`) opens one in a same-origin `iframe` with `srcdoc`.
 
 Before the tool's HTML, the runner injects, in order: a **sealed** shim from
-`ToolAPI` (Store without `_` namespaces, `Store.publish`/`shared`, `Bus`,
-`Net.call`/`test` only — no `raw`,
-`Keys.has` only — no `get`, Accounts.has only, read-only Connections, no
-`Guard.rawFetch`); then `guard.js` inside the iframe (which does **not** expose
-`rawFetch` when `__app` is `file:…`); then a strict CSP; then `shell.css` plus a
-full-bleed override; then the file. While the tool is open the parent window is
+`ToolAPI` (Store without `_` namespaces plus `on` / `publish` / `shared`, `Bus`,
+`Net` = `call` / `test` / `services` / `has` — no `raw`, `Keys` = `has` / `isBuiltIn` — no `get`,
+`Accounts` = `has` / `profile` / `ensure` / `connect` / `providers` — never a token,
+read-only `Connections`, no `Guard.rawFetch`); then a strict CSP (`default-src 'none'`,
+`connect-src 'none'`, `img-src data: blob:`, `font-src 'none'`, `frame-src 'none'`,
+`worker-src 'none'`, `form-action 'none'`, inline script and style allowed); then `guard.js`
+inside the iframe (which does **not** expose `rawFetch` when `__app` is `file:…`); then
+`shell.css` plus a full-bleed override with safe-area padding; then the file.
+`tests/tool-runtime.test.js` pins this surface in the same lock-then-seal order the runner uses. While the tool is open the parent window is
 also sealed (`ToolAPI.lockParent`) so `parent.Keys.get` cannot steal vaulted
 secrets. Do not re-load `store.js` / `phone.js` / `net.js` in the iframe —
 Capacitor's plugin bridge only exists on the parent.
 
-**Preferred tool API:** loaded tools also receive `window.Shelf`, a nested facade
+**Two different `Shelf` objects — do not mix them.** A **My files tool** gets the facade below
+(`Shelf.contacts.list()`, `Shelf.notify()`, …). A **live site** gets a different `window.Shelf`
+from `vendor/shelf-bridge.js` (`Shelf.ready()`, `Shelf.store(ns)`, `Shelf.net()`, …) and has no
+`Phone` / `Store` / `Net` globals. Prompts and `MANUAL` keep the two apart (`live:` / `for:` flags).
+
+**Optional tool facade:** loaded tools also receive `window.Shelf`, a nested facade
 over the same `Phone` / `Outbox` / `Hub` plumbing. Use `Shelf.contacts.list()`,
 `Shelf.sms.query()`, `Shelf.camera.capture()`, `Shelf.ocr.recognize()`,
 `Shelf.fs.read/write`, `Shelf.outbox.push()`, `Shelf.sync.flush()`,
-`Shelf.notify()`, and `Shelf.schedule.daily()`. Existing globals remain supported.
+`Shelf.notify()`, `Shelf.schedule.daily()`, `Shelf.data.get()`, `Shelf.onShare()` and
+`Shelf.onAppUrl()`. It is a thin helper over the same `Phone` / `Outbox` / `Hub` calls, not a
+second permission system; every existing global remains supported.
 `Shelf.secure.get/set/delete` deliberately reject: returning a token would put a
 secret in the WebView. Configure service tokens under Connect and call `Net.call`;
 configure the hub key under Connect → Hub sync.
@@ -322,8 +394,10 @@ manifest patterns. If Shelf's UI is not alive, the wake stays `pendingWake` unti
 Values live under a shell-owned `_shared:…` prefix. Existing tool namespaces and shell
 keys (`_apps`, `_jobs`, …) are untouched. Payload objects include `v` (version int).
 
-**Backup:** the home screen already has Back up / Restore. `Store.backup()` writes one
-JSON file with every tool's data. Keys are never in it.
+**Backup:** the home screen already has Back up / Restore, which writes one JSON file with
+every tool's data. Keys are never in it. `Store.backup()` is the shell's call behind that
+button — it is **not** on the tool seal, so a tool cannot call it. Data a tool keeps in
+`localStorage` is not in the backup; keep it in `Store.ns`.
 
 ---
 
@@ -341,8 +415,9 @@ const r = await Net.call('pubmed', '/esearch.fcgi', {
 });
 ```
 
-`method` defaults to POST when there's a `body`, GET otherwise. The response comes back
-parsed. Errors throw with a readable message and a `.status`.
+`method` defaults to POST when there's a `body`, GET otherwise. `body` is sent as **JSON**
+(no `FormData`, plain-text or binary bodies). The response comes back parsed — JSON, or a string
+when the reply is not JSON. Errors throw with a readable message plus `.status` and `.data`.
 
 Calls go out through the phone's own network stack, so **CORS does not apply** — any API
 can be called directly, no server in the middle. In a laptop browser it falls back to
@@ -951,65 +1026,56 @@ data; to wake the closed phone they call Shelf's `/push`.
 **On the phone:** Shelf → **What tools can do** → **For an AI**.
 
 Shelf does **not** generate the HTML tool. It prepares instructions for whatever AI
-you use to build (Cursor, Claude, ChatGPT, …).
+you use to build (Cursor, Claude, ChatGPT, …). The AI may have **no access to this repo**
+(a chat window, a phone app), so every paste is **self-contained**: it carries the page facts,
+the hard rules, the starter tool and the full capability list. Nothing in it says "go read
+`AGENTS.md`".
 
-**Two ways (both always leave Copy rules available):**
+**Three ways to get a paste (all always available):**
 
-1. **Copy rules** — static buttons for HTML file tool / live website / fix hang.
-   Use these anytime, even when an AI key is set up.
+1. **Copy rules** — static buttons: HTML file tool / live website / fix hang. Work anytime,
+   even with no AI key.
 2. **Write prompt** (optional) — paste your problem, pick a kind, tap Write. Needs a
    Gemini, OpenAI, or Claude key under Connect → Advanced. `SHELF_AI.draft({ kind, problem })`
-   returns a plan + builder paste. Shelf (not the LLM) appends the **full** capability
-   appendix to every packet.
-
-Every paste — static or drafted — includes the complete `MANUAL` list via
-`capabilityAppendix`. Problem-specific mapping highlights doors; it never replaces the list.
+   asks that model for a **plan + builder instructions** (it never writes the HTML). Shelf — not
+   the model — appends the **full** capability list, so nothing is dropped or invented.
+3. **Copy full capability brief** — one long general brief covering both kinds, built from the
+   same parts (`SHELF_AI.runtimeFacts()`, `SHELF_AI.starterHtml()`, `MANUAL`).
 
 **Three kinds.** Do not mix them up:
 
-| Building… | Prompt |
-|-----------|--------|
-| One `.html` file for My files | HTML file tool |
-| Firebase / real website + phone notify | Live website |
-| Existing HTML tool whose `fetch` hangs | Fix hang |
+| Building… | Prompt | Capability list |
+|-----------|--------|-----------------|
+| One `.html` file for My files | HTML file tool | everything except `for: 'live'` entries |
+| Firebase / real website + phone notify | Live website | only entries that cross the bridge, written as `Shelf.*` (`live: false` entries are left out) |
+| Existing HTML tool whose `fetch` hangs | Fix hang | same as HTML file tool |
 
-Source of truth for paste text: `lib/manual.js` (`SHELF_AI.htmlTool` / `liveWebsite` /
-`fixHang` / `draft`). Keep this section in sync when those change.
+Source of truth for all paste text: `lib/manual.js` (`SHELF_AI.htmlTool` / `liveWebsite` /
+`fixHang` / `draft` / `runtimeFacts` / `starterHtml`). This section describes it; it does not
+duplicate it.
 
 ### How the builder AI should respond
 
 Every static and drafted builder prompt tells the external AI to, in order:
 
 1. Restate the problem (success on the phone).
-2. Map Shelf doors from the CAPABILITIES appendix (do not invent APIs).
-3. Anticipate Shelf pitfalls (Guard/`fetch`, keys, background WebView, doors, live vs My files).
+2. Map Shelf doors from the CAPABILITIES list (do not invent APIs).
+3. Anticipate Shelf pitfalls (Guard/`fetch`, keys, background WebView, doors, live vs My files,
+   commented-out `shelf-*` blocks, unguarded `Phone.*`).
 4. Offer 2–4 upgrades the user may not have asked for; say include vs skip.
 5. Then build / rewrite / implement.
 
-### 1. HTML file tool (static summary)
+### The three static prompts
 
-> This is Shelf: a Capacitor Android shell that lends phone powers to small HTML tools.
-> Read `www/AGENTS.md`. Capabilities: `www/lib/manual.js` — if missing, it does not exist.
->
-> HOW YOU RESPOND: restate → map doors → pitfalls → options → then build one `.html` file.
->
-> KIND: HTML FILE TOOL (My files). Do **not** add to `SHELL_SCREENS` / `www/apps/`.
-> Classic scripts; relative paths; no CDN; only `Net.call`; no keys in code; `Phone.*` for
-> device; Jobs / shelf-job / `registerBackgroundTask` / bus.wake for background; optional
-> shelf-* blocks; permissions via Connect → Phone / Reach; new host → `shelf-need`.
->
-> Build: \<what I want\>. **Phone:** For an AI → Copy HTML-tool prompt (full capabilities).
-
-### 2. Live website (static summary)
-
-> TWO ways: normal browser (Firebase/CDN OK) + Shelf **Open live site** with `shelf-bridge.js`
-> → `window.Shelf` only. HOW YOU RESPOND then implement. Notifications when embedded.
-> Multi-user data stays in Firebase. Paste: **Copy live-website prompt**.
-
-### 3. Fix hang (static summary)
-
-> My files HTML only. Guard blocks `fetch` — use `Net.call`. Do not edit native config.
-> HOW YOU RESPOND then rewrite the HTML only. Paste: **Copy fix-hang prompt**.
+- **HTML file tool** — page facts (CSP, injected globals, storage, errors), nine hard rules,
+  the starter tool, then CAPABILITIES. Build one `.html` file. Do not touch `SHELL_SCREENS`.
+- **Live website** — two-path site (browser + inside Shelf). Load `shelf-bridge.js` first;
+  decide with `(await Shelf.ready()).embedded` (never `Shelf.isNative`, always false on the
+  bridge); Firebase/CDN are fine; Google sign-in via `Shelf.authCredential('google')`. Bus,
+  `Store.publish/shared`, `shelf-*` blocks and headless wake are My files features and are not
+  offered.
+- **Fix hang** — My files HTML only. `fetch` → `Net.call`; also checks for remote assets,
+  `localStorage`, keys in code, unguarded `Phone.*`. Change nothing outside the HTML file.
 
 ### Write prompt (AI-assisted)
 
@@ -1018,7 +1084,28 @@ const { text, service, plan, builder } = await SHELF_AI.draft({
   kind: 'html', // or 'live' | 'fix'
   problem: 'Log volunteer hours and remind me at 8pm',
 });
-// text = plan + builder instructions + full capabilityAppendix (Shelf-appended)
+// text = plan + builder instructions + full capability list (Shelf-appended)
 ```
 
 Prefer the phone UI. First available key: gemini → openai → anthropic.
+
+---
+
+## Keeping these docs true
+
+The docs are the product for a builder AI, so they are tested like code.
+
+- **Adding or changing a capability** → edit its `MANUAL` entry in the **same commit**. Then
+  decide two flags: `live: false` if it only works in a My files tool (not over the
+  bridge), `for: 'live'` if it only exists on the bridge object. Optional `livePlain` rewrites
+  the prose for the live packet.
+- **`tests/manual-contract.test.js`** fails if `MANUAL`, `examples/*.html`, the starter, or any
+  `js`/`html` code fence in this file names a `Global.method` that a **loaded tool** does not
+  actually have (checked after `lockParent` → `seal`, the order `run.html` uses), or if the live
+  packet names a `Shelf.*` method `vendor/shelf-bridge.js` does not define.
+- **`tests/tool-runtime.test.js`** pins what a loaded tool can really do: `Bus`, `Store.publish`,
+  `Hub`, `Outbox`, `Accounts.ensure`, and wake-on-publish all work from inside a locked tool.
+- **`examples/starter.html`** and `SHELF_AI.starterHtml()` must stay identical (tested).
+- When a doc claim is about runtime behavior (CSP, what throws, what returns `null`), check it
+  in the real runner — serve `www/`, seed `Store.ns('_apps').set('files', […])`, open
+  `apps/run.html?id=…` — rather than from reading the source.

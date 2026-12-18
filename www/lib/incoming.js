@@ -42,8 +42,11 @@
   // Capture before ToolAPI hides the raw shell adapter from same-origin tools.
   const netRaw = window.__ShelfNetRaw || (window.Net && Net.raw);
 
-  function appsDb() { return (Store.__ns || Store.ns)('_apps'); }
-  function shellDb() { return (Store.__ns || Store.ns)('_shell'); }
+  // Capture before ToolAPI.lockParent swaps window.Store for the fenced tool copy.
+  const shellMakeNs = window.Store && typeof Store.__ns === 'function' ? Store.__ns : null;
+  const shellNs = name => (shellMakeNs || window.Store.__ns || window.Store.ns)(name);
+  function appsDb() { return shellNs('_apps'); }
+  function shellDb() { return shellNs('_shell'); }
 
   function uid() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);

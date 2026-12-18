@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Starter</title>
+</head>
+<body>
+
+<header class="mast">
+  <h1>Starter</h1>
+</header>
+
+<div class="rail">
+  <div class="stat"><b id="count">0</b><span>times tapped</span></div>
+</div>
+
+<div class="strip" style="flex-direction:column; border:0; padding:0; margin-top:20px">
+  <button class="btn" id="bump">Add one</button>
+  <button class="btn" id="remind">Remind me in a minute</button>
+  <button class="btn" id="api">Ask PubMed</button>
+</div>
+<p class="note" id="note">Tap a button.</p>
+
+<script>
+/* Shelf already injected Store, Phone, Net, Jobs, Bus, Keys.has, Accounts.has and shell.css.
+   Do not load them again. Everything below is plain classic script. */
+const db = Store.ns('starter');          // one lowercase namespace per tool, no colon
+const $ = id => document.getElementById(id);
+const say = text => { $('note').textContent = text; };
+
+/* Every handler goes through this. Phone calls that need a permission throw an Error
+   whose message says what to enable; Net.call errors are readable too. Show them. */
+const guarded = fn => async () => {
+  try { await fn(); } catch (err) { say(err.message); }
+};
+
+async function draw() {
+  const n = await db.get('count', 0);    // second argument is the fallback
+  $('count').textContent = n;
+  await db.report({ value: n, label: 'times tapped' });   // one line for the home screen
+}
+
+$('bump').onclick = guarded(async () => {
+  await db.update('count', 0, n => n + 1);
+  Phone.tap();                           // safe in a browser: does nothing
+  await draw();
+});
+
+$('remind').onclick = guarded(async () => {
+  await Phone.remind('Starter', new Date(Date.now() + 60000), { body: 'One minute is up.' });
+  say('Reminder set for a minute from now.');
+});
+
+$('api').onclick = guarded(async () => {
+  say('Asking PubMed...');
+  const r = await Net.call('pubmed', '/esearch.fcgi', {          // built-in service, no key
+    params: { db: 'pubmed', term: 'ayahuasca', retmode: 'json' },
+  });
+  say('PubMed has ' + r.esearchresult.count + ' papers on ayahuasca.');
+});
+
+guarded(draw)();
+</script>
+</body>
+</html>
