@@ -339,7 +339,7 @@ describe('ToolAPI seal', () => {
       navigation: { addEventListener: (t, fn) => { if (t === 'navigate') handlers.push(fn); } },
     };
     const fakeParent = {
-      ToolAPI: { seal: () => sealed },
+      __shelfHandoff: () => sealed,
       __ShelfAudit: { write: (e) => logged.push(e) },
     };
     new Function('window', 'parent', code)(fakeWin, fakeParent);
