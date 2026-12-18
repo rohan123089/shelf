@@ -516,6 +516,33 @@
     return r || { enabled: false };
   }
 
+  /**
+   * Real system grayscale through a Mode (Android 15+; needs Do Not Disturb access).
+   *   await Phone.grayscaleMode(true)    // screen goes gray
+   *   await Phone.grayscaleMode(false)
+   * On or off only — no strength. Whether Android honours it for Shelf is
+   * device-dependent: errors say what the phone refused. For a gradient use
+   * Phone.grayscaleLevel (veil).
+   */
+  async function grayscaleMode(on = true) {
+    const N = plugin('NotifyPolicy');
+    if (!N || !N.grayscaleModeSet) {
+      warn('grayscaleMode');
+      if (isNative) throw new Error('This build has no grayscale mode. Update Shelf, then try again.');
+      return null;
+    }
+    const st = N.grayscaleModeGet ? await N.grayscaleModeGet() : null;
+    if (st && st.supported && !st.policyAccess && N.openPolicyAccessSettings) {
+      await N.openPolicyAccessSettings();
+    }
+    const r = await N.grayscaleModeSet({ on: !!on });
+    shelfAudit().write({
+      kind: 'phone', action: 'grayscale-mode', target: 'notify-policy', dir: 'local',
+      note: on ? 'on' : 'off',
+    });
+    return r;
+  }
+
   /* ---------- overlay (SYSTEM_ALERT_WINDOW) ----------
      Special settings permission — Display over other apps. */
 
@@ -622,6 +649,182 @@
       return launchDisarm();
     }
     return launchArm(opts);
+  }
+
+  /* ---- launch rules: the tool supplies ALL policy; Shelf stores + enforces ----
+   *
+   *   await Phone.launchRules([{
+   *     id: 'morning-social',
+   *     packages: ['com.instagram.android', 'com.facebook.katana'],
+   *     days: [1,2,3,4,5],            // 0 = Sun … 6 = Sat; omit = every day
+   *     from: '06:00', to: '12:00',   // omit = all day; to < from wraps midnight
+   *     until: Date.now() + 7 * 864e5,// optional expiry
+   *     action: 'home',               // or { open: { package } } | { open: { path, id } }
+   *   }]);
+   */
+  function hhmm(v, what) {
+    if (v == null || v === '') return -1;
+    if (typeof v === 'number' && v >= 0 && v < 1440) return Math.floor(v);
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(v));
+    if (!m || +m[1] > 23 || +m[2] > 59) {
+      throw new Error('Launch rule ' + what + ' must be "HH:MM". Got ' + JSON.stringify(v) + '.');
+    }
+    return +m[1] * 60 + +m[2];
+  }
+
+  function normalizeLaunchRule(r, i) {
+    if (!r || typeof r !== 'object') throw new Error('Launch rule ' + i + ' must be an object.');
+    const packages = (Array.isArray(r.packages) ? r.packages : []).filter(Boolean).map(String);
+    if (!packages.length) throw new Error('Launch rule ' + i + ' needs at least one package.');
+    const days = (Array.isArray(r.days) ? r.days : []).map(Number);
+    if (days.some(d => !Number.isInteger(d) || d < 0 || d > 6)) {
+      throw new Error('Launch rule ' + i + ' days must be 0 (Sunday) to 6 (Saturday).');
+    }
+    const from = hhmm(r.from, 'from');
+    const to = hhmm(r.to, 'to');
+    if ((from < 0) !== (to < 0)) throw new Error('Launch rule ' + i + ' needs both from and to, or neither.');
+    const out = {
+      id: String(r.id || ('rule-' + i)), packages, days, from, to,
+      until: r.until ? Number(r.until) : 0, action: 'home',
+    };
+    Object.assign(out, launchAction(r.action, 'Launch rule ' + i, false));
+    if (r.allowGrants) out.allowGrants = true;
+    if (r.meter) out.meter = normalizeMeter(r.meter, i);
+    return out;
+  }
+
+  /** "home" | { open: { package } | { path, id } } → native fields. */
+  function launchAction(a, where, allowNone) {
+    if (a == null || a === '' || a === 'none') {
+      if (allowNone) return { action: '' };
+      return { action: 'home' };
+    }
+    if (a === 'home') return { action: 'home' };
+    const open = a.open || a;
+    if (!open || typeof open !== 'object' || (!open.package && !open.path)) {
+      throw new Error(where + ' action must be "home" or { open: { package } | { path } }.');
+    }
+    if (open.path && String(open.path).startsWith('/')) {
+      throw new Error(where + ' open.path must be relative (no leading /).');
+    }
+    return {
+      action: 'open',
+      openPackage: open.package ? String(open.package) : '',
+      openPath: open.path ? String(open.path) : '',
+      openId: open.id ? String(open.id) : '',
+    };
+  }
+
+  /** 90000 | '90s' | '5m' | '1h' → ms. */
+  function duration(v, what) {
+    if (typeof v === 'number' && v >= 0 && isFinite(v)) return Math.floor(v);
+    const m = /^(\d+(?:\.\d+)?)\s*(s|m|h)$/.exec(String(v == null ? '' : v).trim());
+    if (!m) throw new Error(what + ' must be a duration like "90s", "5m", "1h" (or ms). Got ' + JSON.stringify(v) + '.');
+    return Math.round(+m[1] * ({ s: 1e3, m: 6e4, h: 36e5 })[m[2]]);
+  }
+
+  function normalizeMeter(m, i) {
+    if (!m || typeof m !== 'object') throw new Error('Launch rule ' + i + ' meter must be an object.');
+    const per = m.per === 'day' ? 'day' : 'session';
+    if (m.per && m.per !== 'day' && m.per !== 'session') {
+      throw new Error('Launch rule ' + i + ' meter.per must be "session" or "day".');
+    }
+    const steps = (Array.isArray(m.steps) ? m.steps : []).map((st, j) => {
+      const where = 'Launch rule ' + i + ' meter step ' + j;
+      if (!st || typeof st !== 'object') throw new Error(where + ' must be an object.');
+      const out = { at: duration(st.at, where + ' at'), veil: -1, action: '' };
+      if (st.veil != null) {
+        const v = Number(st.veil);
+        if (!(v >= 0 && v <= 1)) throw new Error(where + ' veil must be between 0 and 1.');
+        out.veil = v;
+      }
+      Object.assign(out, launchAction(st.action, where, true));
+      if (out.veil < 0 && !out.action) throw new Error(where + ' needs a veil or an action.');
+      return out;
+    });
+    if (!steps.length) throw new Error('Launch rule ' + i + ' meter needs at least one step.');
+    steps.sort((a, b) => a.at - b.at);
+    return { per, resetAfterMs: m.resetAfter == null ? 60000 : duration(m.resetAfter, 'Launch rule ' + i + ' meter.resetAfter'), steps };
+  }
+
+  async function launchRules(rules) {
+    const L = plugin('Launch');
+    const list = (Array.isArray(rules) ? rules : []).map(normalizeLaunchRule);
+    if (!L || !L.setRules) {
+      warn('launchRules');
+      if (isNative) throw new Error('This build has no launch rules. Update Shelf, then try again.');
+      return null;
+    }
+    await requireDoor('launch');
+    const r = await L.setRules({ rules: list });
+    shelfAudit().write({
+      kind: 'phone', action: 'launch-rules', target: 'launch', dir: 'local', out: list.length,
+    });
+    return r || { ok: true, ruleCount: list.length };
+  }
+
+  /**
+   * Let a rule stand down for a while (the "I have a reason" path). The rule must
+   * have been set with allowGrants: true. minutes or until (Date | ms).
+   */
+  async function launchAllow({ rule, minutes, until } = {}) {
+    const L = plugin('Launch');
+    if (!rule) throw new Error('launchAllow needs the rule id.');
+    const ms = until != null ? (until instanceof Date ? until.getTime() : Number(until))
+      : Date.now() + Number(minutes || 0) * 6e4;
+    if (!ms || ms <= Date.now()) throw new Error('launchAllow needs minutes > 0 or a future `until`.');
+    if (!L || !L.grant) {
+      warn('launchAllow');
+      if (isNative) throw new Error('This build has no launch grants. Update Shelf, then try again.');
+      return null;
+    }
+    await requireDoor('launch');
+    const r = await L.grant({ id: String(rule), until: ms });
+    shelfAudit().write({ kind: 'phone', action: 'launch-allow', target: 'launch', dir: 'local' });
+    return r;
+  }
+
+  async function launchRulesClear() {
+    const L = plugin('Launch');
+    if (!L || !L.clearRules) {
+      warn('launchRulesClear');
+      return { ok: true, ruleCount: 0 };
+    }
+    const r = await L.clearRules();
+    shelfAudit().write({ kind: 'phone', action: 'launch-rules-clear', target: 'launch', dir: 'local' });
+    return r || { ok: true, ruleCount: 0 };
+  }
+
+  /** Freeze launch policy until `until` (Date | ms). Extend only, never shorten. */
+  async function launchLock({ until, blockSettings = false } = {}) {
+    const L = plugin('Launch');
+    const ms = until instanceof Date ? until.getTime() : Number(until);
+    if (!ms || ms <= Date.now()) throw new Error('launchLock needs an `until` time in the future.');
+    if (!L || !L.lock) {
+      warn('launchLock');
+      if (isNative) throw new Error('This build has no launch lock. Update Shelf, then try again.');
+      return null;
+    }
+    await requireDoor('launch');
+    const r = await L.lock({ until: ms, blockSettings: !!blockSettings });
+    shelfAudit().write({
+      kind: 'phone', action: 'launch-lock', target: 'launch', dir: 'local',
+      note: blockSettings ? 'settings' : 'policy',
+    });
+    return r;
+  }
+
+  /** Launchable apps → [{ packageName, label }], for a picker. */
+  async function apps() {
+    const L = plugin('Launch');
+    if (!L || !L.apps) {
+      warn('apps');
+      return [];
+    }
+    const r = await L.apps();
+    const list = (r && r.apps) || [];
+    shelfAudit().write({ kind: 'phone', action: 'apps', target: 'launcher', dir: 'local', in: list.length });
+    return list;
   }
 
   /* ---------- display / settings (grayscale + open screens) ----------
@@ -2002,7 +2205,8 @@
     notifyMute, notifyUnmute,
     overlayShow, overlayHide,
     launchArm, launchDisarm, launchStatus, launchIntercept,
-    settingsOpen, grayscale, grayscaleLevel,
+    launchRules, launchRulesClear, launchAllow, launchLock, apps,
+    settingsOpen, grayscale, grayscaleLevel, grayscaleMode,
     saveFile, pickFile, fs, secure, onAppUrl,
     share, shareFile, tap, open, dial, text,
     copy, paste, online, device, keepAwake, allowSleep, speak, listen,

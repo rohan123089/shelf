@@ -4,7 +4,10 @@ import android.app.NotificationManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Build;
+import android.service.notification.Condition;
 import android.provider.Settings;
 import android.text.TextUtils;
 
@@ -131,6 +134,71 @@ public class NotifyPolicyPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Could not open notification policy settings: " + e.getMessage(), e);
         }
+    }
+
+    /* ---------- grayscale via a Mode (Android 15+ device effects) ----------
+       Shelf owns one automatic rule whose device effect is "display grayscale",
+       with no interruption filter (so DND itself stays off). Activating the rule
+       turns grayscale on; deactivating it turns it off. Whether the system honours
+       the effect for a non-system app is device-dependent, so failures are returned
+       as readable messages rather than swallowed. */
+
+    private static final String GS_PREFS = "shelf_gray_mode";
+    private static final String GS_RULE_ID = "ruleId";
+
+    private JSObject grayStatus(NotificationManager nm, boolean active) {
+        JSObject ret = new JSObject();
+        ret.put("supported", Build.VERSION.SDK_INT >= 35);
+        ret.put("policyAccess", hasPolicyAccess());
+        ret.put("active", active);
+        return ret;
+    }
+
+    @PluginMethod
+    public void grayscaleModeSet(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 35) {
+            call.reject("Grayscale modes need Android 15 or newer. This phone is on API " + Build.VERSION.SDK_INT + ".");
+            return;
+        }
+        if (!hasPolicyAccess()) {
+            call.reject("Do Not Disturb access is off. Phone.grayscaleMode opens that Settings screen — enable Shelf there, then retry.");
+            return;
+        }
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", true));
+        try {
+            Context ctx = getContext();
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            SharedPreferences prefs = ctx.getSharedPreferences(GS_PREFS, Context.MODE_PRIVATE);
+            Uri cond = Uri.parse("shelf://gray-mode");
+            String id = prefs.getString(GS_RULE_ID, null);
+            if (id != null && nm.getAutomaticZenRule(id) == null) id = null;
+            if (id == null) {
+                android.app.AutomaticZenRule rule = new android.app.AutomaticZenRule.Builder("Shelf grayscale", cond)
+                    .setConfigurationActivity(new ComponentName(ctx.getPackageName(), ctx.getPackageName() + ".MainActivity"))
+                    .setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+                    .setDeviceEffects(new android.service.notification.ZenDeviceEffects.Builder()
+                        .setShouldDisplayGrayscale(true).build())
+                    .setEnabled(true)
+                    .build();
+                id = nm.addAutomaticZenRule(rule);
+                prefs.edit().putString(GS_RULE_ID, id).apply();
+            }
+            nm.setAutomaticZenRuleState(id, new Condition(cond, "Shelf grayscale",
+                on ? Condition.STATE_TRUE : Condition.STATE_FALSE));
+            JSObject ret = grayStatus(nm, on);
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Could not switch the grayscale mode: " + e.getClass().getSimpleName() + ": " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void grayscaleModeGet(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("supported", Build.VERSION.SDK_INT >= 35);
+        ret.put("policyAccess", hasPolicyAccess());
+        call.resolve(ret);
     }
 
     /**

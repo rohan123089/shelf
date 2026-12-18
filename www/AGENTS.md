@@ -833,6 +833,45 @@ await Phone.launchStatus();
 await Phone.launchDisarm();
 ```
 
+**Rules, redirect and lock (all policy lives in the tool).** Shelf stores what the tool
+hands it and enforces it natively with no WebView. It decides nothing: not which apps,
+not the hours, not the destination, not how strict the lock is.
+
+```js
+await Phone.launchRules([{                      // replaces all rules
+  id: 'morning-social',
+  packages: ['com.instagram.android', 'com.facebook.katana'],
+  days: [1,2,3,4,5],                            // 0 Sun … 6 Sat; omit = every day
+  from: '06:00', to: '12:00',                   // omit = all day; to < from wraps midnight
+  until: Date.now() + 7 * 864e5,                // optional expiry
+  action: { open: { package: 'com.ichi2.anki' } }, // or 'home' | { open: { path, id } } (a Shelf tool)
+}]);
+await Phone.launchRulesClear();
+await Phone.launchLock({ until: Date.now() + 6 * 36e5, blockSettings: true }); // extend-only
+const list = await Phone.apps();                // [{ packageName, label }] for a picker
+```
+
+**Usage meter, veil and “I have a reason”.** Add a `meter` to a rule and Shelf counts
+foreground time natively (screen-on only), deepens a gray veil and fires an action as you cross
+each step — the tool supplies every number. `per` is `'session'` (resets after `resetAfter` away)
+or `'day'`. Crossing a step with an `action` sends you there; re-opening the app past it is
+gated again. A rule set with `allowGrants: true` can be paused by the tool:
+
+```js
+meter: { per: 'session', resetAfter: '1m', steps: [
+  { at: '5m',  veil: 0.2 }, { at: '10m', veil: 0.5 },
+  { at: '15m', veil: 0.8, action: { open: { path: 'apps/run.html?id=why' } } },
+] }
+await Phone.launchAllow({ rule: 'focus-limit', minutes: 5 });   // veil + gate pause, then return
+```
+
+The veil is a gray wash drawn by the accessibility service, not true desaturation. The reason
+you type stays in the tool's own Store; Activity only logs that an allow happened.
+`launchAllow` works while locked, but only for rules the tool marked `allowGrants`.
+
+While locked, `launchRules` / `launchRulesClear` / `launchArm` / `launchDisarm` are refused.
+Uninstalling Shelf or safe mode still gets around it. See `examples/focus.html` and `examples/focus-reason.html`.
+
 Hard doors and soft doors alike go through `Phone.requireDoor(name)` when an API
 needs them (APIs call it for you). Reach doors open system Settings; Phone doors
 use the normal Android popup. No silent grant.

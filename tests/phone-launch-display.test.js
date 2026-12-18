@@ -128,4 +128,143 @@ describe('Phone launch + display doors', () => {
     assert.equal(await win.Phone.grayscale(), null);
     assert.equal(await win.Phone.settingsOpen('display'), null);
   });
+
+  it('launchRules normalizes times/actions and audits counts only', async () => {
+    let sent = null;
+    const { win, writes } = loadPhone({
+      Launch: {
+        checkPermissions: async () => ({ launch: 'granted' }),
+        requestPermissions: async () => ({ launch: 'granted' }),
+        setRules: async ({ rules }) => { sent = rules; return { ok: true, ruleCount: rules.length }; },
+      },
+    });
+    await win.Phone.launchRules([{
+      id: 'am', packages: ['com.secret.app'], days: [1, 2], from: '06:00', to: '12:30',
+      action: { open: { package: 'com.ichi2.anki' } },
+    }, { packages: ['com.other'], action: { open: { path: 'apps/run.html?id=x', id: 'x' } } }]);
+    assert.equal(sent[0].from, 360);
+    assert.equal(sent[0].to, 750);
+    assert.equal(sent[0].action, 'open');
+    assert.equal(sent[0].openPackage, 'com.ichi2.anki');
+    assert.equal(sent[1].from, -1);
+    assert.equal(sent[1].openPath, 'apps/run.html?id=x');
+    const w = writes.find(l => l.action === 'launch-rules');
+    assert.equal(w.out, 2);
+    assert.equal(JSON.stringify(w).includes('com.secret'), false);
+  });
+
+  it('launchRules rejects bad input before touching the plugin', async () => {
+    const { win } = loadPhone({
+      Launch: {
+        checkPermissions: async () => ({ launch: 'granted' }),
+        setRules: async () => { throw new Error('should not be called'); },
+      },
+    });
+    const L = win.Phone.launchRules;
+    await assert.rejects(() => L([{ packages: [] }]), /at least one package/);
+    await assert.rejects(() => L([{ packages: ['a'], from: '25:00', to: '06:00' }]), /HH:MM/);
+    await assert.rejects(() => L([{ packages: ['a'], from: '06:00' }]), /both from and to/);
+    await assert.rejects(() => L([{ packages: ['a'], days: [7] }]), /Sunday/);
+    await assert.rejects(() => L([{ packages: ['a'], action: { open: { path: '/x' } } }]), /relative/);
+    await assert.rejects(() => L([{ packages: ['a'], action: { open: {} } }]), /action must be/);
+  });
+
+  it('launchLock needs a future time; apps lists from the plugin', async () => {
+    let locked = null;
+    const { win } = loadPhone({
+      Launch: {
+        checkPermissions: async () => ({ launch: 'granted' }),
+        requestPermissions: async () => ({ launch: 'granted' }),
+        lock: async (o) => { locked = o; return { ok: true, locked: true, lockedUntil: o.until }; },
+        apps: async () => ({ apps: [{ packageName: 'a', label: 'A' }] }),
+      },
+    });
+    await assert.rejects(() => win.Phone.launchLock({ until: Date.now() - 1 }), /future/);
+    const until = Date.now() + 1e6;
+    await win.Phone.launchLock({ until, blockSettings: true });
+    assert.equal(locked.until, until);
+    assert.equal(locked.blockSettings, true);
+    assert.deepEqual(await win.Phone.apps(), [{ packageName: 'a', label: 'A' }]);
+  });
+
+  it('launchRules normalizes meter steps (durations, veil, actions, sorted)', async () => {
+    let sent = null;
+    const { win } = loadPhone({
+      Launch: {
+        checkPermissions: async () => ({ launch: 'granted' }),
+        requestPermissions: async () => ({ launch: 'granted' }),
+        setRules: async ({ rules }) => { sent = rules; return { ok: true, ruleCount: rules.length }; },
+      },
+    });
+    await win.Phone.launchRules([{
+      id: 'ig', packages: ['com.instagram.android'], allowGrants: true,
+      meter: { per: 'session', resetAfter: '2m', steps: [
+        { at: '20m', action: { open: { path: 'apps/run.html?id=why' } } },
+        { at: '5m', veil: 0.2 },
+        { at: 600000, veil: 0.5 },
+      ] },
+    }]);
+    const r = sent[0];
+    assert.equal(r.allowGrants, true);
+    assert.equal(r.meter.per, 'session');
+    assert.equal(r.meter.resetAfterMs, 120000);
+    assert.deepEqual(r.meter.steps.map(s => s.at), [300000, 600000, 1200000]);
+    assert.equal(r.meter.steps[0].veil, 0.2);
+    assert.equal(r.meter.steps[2].action, 'open');
+    assert.equal(r.meter.steps[2].openPath, 'apps/run.html?id=why');
+    assert.equal(r.meter.steps[2].veil, -1);
+  });
+
+  it('launchRules rejects bad meters', async () => {
+    const { win } = loadPhone({
+      Launch: { checkPermissions: async () => ({ launch: 'granted' }), setRules: async () => ({}) },
+    });
+    const m = (meter) => win.Phone.launchRules([{ packages: ['a'], meter }]);
+    await assert.rejects(() => m({ steps: [] }), /at least one step/);
+    await assert.rejects(() => m({ steps: [{ at: 'soon', veil: 0.1 }] }), /duration/);
+    await assert.rejects(() => m({ steps: [{ at: '1m', veil: 2 }] }), /between 0 and 1/);
+    await assert.rejects(() => m({ steps: [{ at: '1m' }] }), /veil or an action/);
+    await assert.rejects(() => m({ per: 'week', steps: [{ at: '1m', veil: 0.1 }] }), /session" or "day/);
+  });
+
+  it('launchAllow sends a future until and audits without names', async () => {
+    let got = null;
+    const { win, writes } = loadPhone({
+      Launch: {
+        checkPermissions: async () => ({ launch: 'granted' }),
+        requestPermissions: async () => ({ launch: 'granted' }),
+        grant: async (o) => { got = o; return { ok: true }; },
+      },
+    });
+    await assert.rejects(() => win.Phone.launchAllow({ rule: 'ig', minutes: 0 }), /minutes > 0/);
+    await assert.rejects(() => win.Phone.launchAllow({ minutes: 5 }), /rule id/);
+    await win.Phone.launchAllow({ rule: 'ig', minutes: 5 });
+    assert.equal(got.id, 'ig');
+    assert.ok(got.until > Date.now() + 29e4 && got.until < Date.now() + 31e4);
+    assert.ok(writes.find(l => l.action === 'launch-allow'));
+  });
+
+  it('grayscaleMode calls the NotifyPolicy plugin and audits on/off only', async () => {
+    let got = null;
+    const { win, writes } = loadPhone({
+      NotifyPolicy: {
+        grayscaleModeGet: async () => ({ supported: true, policyAccess: true }),
+        grayscaleModeSet: async (o) => { got = o; return { ok: true, active: o.on }; },
+      },
+    });
+    const r = await win.Phone.grayscaleMode(true);
+    assert.equal(got.on, true);
+    assert.equal(r.active, true);
+    assert.equal(writes.find(l => l.action === 'grayscale-mode').note, 'on');
+  });
+
+  it('grayscaleMode surfaces the phone refusal', async () => {
+    const { win } = loadPhone({
+      NotifyPolicy: {
+        grayscaleModeGet: async () => ({ supported: true, policyAccess: true }),
+        grayscaleModeSet: async () => { throw new Error('SecurityException: not allowed'); },
+      },
+    });
+    await assert.rejects(() => win.Phone.grayscaleMode(true), /SecurityException/);
+  });
 });

@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Focus</title>
+<!--
+  Example TOOL — every decision lives in this file:
+    which apps are "bad", the schedule, where you get sent instead, and how
+    strict the lock is. Shelf only stores the rules natively and enforces them
+    with this tool closed (Phone.launchRules / launchLock / apps).
+  Load via My files. Needs Connect → Reach → Launch intercept (Accessibility).
+-->
+</head>
+<body>
+<header class="mast"><h1>Focus</h1></header>
+
+<p class="note" id="note">Pick the apps, the hours, and where to go instead.</p>
+
+<section class="tab" style="margin-top:12px">
+  <h2>Blocked apps</h2>
+  <div class="strip" style="border:0;padding:0;display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn" id="preset">Social presets</button>
+    <button class="btn" id="load">Pick from installed</button>
+  </div>
+  <div id="picker" style="max-height:220px;overflow:auto;margin-top:8px"></div>
+  <p class="note" id="chosen"></p>
+</section>
+
+<section class="tab" style="margin-top:12px">
+  <h2>When</h2>
+  <label>From <input type="time" id="from" value="06:00"></label>
+  <label>To <input type="time" id="to" value="12:00"></label>
+  <div id="days" style="margin-top:8px"></div>
+</section>
+
+<section class="tab" style="margin-top:12px">
+  <h2>Send me to</h2>
+  <label><input type="radio" name="dest" value="home" checked> Home screen</label><br>
+  <label><input type="radio" name="dest" value="package"> App:
+    <input id="destPkg" placeholder="com.ichi2.anki" style="width:60%"></label><br>
+  <label><input type="radio" name="dest" value="path"> Shelf tool path:
+    <input id="destPath" placeholder="apps/run.html?id=…" style="width:60%"></label>
+</section>
+
+<section class="tab" style="margin-top:12px">
+  <h2>Usage limit</h2>
+  <label><input type="checkbox" id="limitOn"> Gray the screen the longer you stay</label><br>
+  <label>Limit <input type="number" id="limitMin" value="15" min="1" style="width:4em"> min
+    <select id="limitPer"><option value="session">per visit</option><option value="day">per day</option></select></label>
+  <p class="note">The wash deepens at 25%, 50% and 75% of the limit. At the limit you are sent to the
+    “why?” page below, which can grant a few minutes. Which apps: the same list as above.</p>
+  <label>Reason page path <input id="gatePath" placeholder="apps/run.html?id=…" style="width:60%"></label>
+</section>
+
+<section class="tab" style="margin-top:12px">
+  <h2>Lock</h2>
+  <label><input type="checkbox" id="lock"> Lock these rules for
+    <input type="number" id="lockHours" value="6" min="1" max="72" style="width:4em"> hours</label><br>
+  <label><input type="checkbox" id="lockSettings"> Also close Android Settings while locked</label>
+  <p class="note">A lock can be extended, never shortened. Uninstalling Shelf still gets around it.</p>
+</section>
+
+<div class="strip" style="border:0;padding:0;margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+  <button class="btn" id="save">Save and enforce</button>
+  <button class="btn" id="clear">Turn off</button>
+  <button class="btn" id="status">Status</button>
+  <button class="btn" id="grayOn">Test real grayscale</button>
+  <button class="btn" id="grayOff">Grayscale off</button>
+</div>
+
+<script>
+const db = Store.ns('focusgate');
+const $ = id => document.getElementById(id);
+const say = t => { $('note').textContent = t; };
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/* Policy defaults live HERE. Change them freely. */
+const PRESETS = {
+  'Instagram': 'com.instagram.android',
+  'Facebook': 'com.facebook.katana',
+  'X / Twitter': 'com.twitter.android',
+  'TikTok': 'com.zhiliaoapp.musically',
+  'Reddit': 'com.reddit.frontpage',
+  'Snapchat': 'com.snapchat.android',
+  'YouTube': 'com.google.android.youtube',
+};
+
+let state = { packages: [], days: [1, 2, 3, 4, 5], from: '06:00', to: '12:00', dest: 'home' };
+
+function renderDays() {
+  $('days').innerHTML = DAYS.map((d, i) =>
+    '<label style="margin-right:8px"><input type="checkbox" data-d="' + i + '"' +
+    (state.days.includes(i) ? ' checked' : '') + '> ' + d + '</label>').join('');
+}
+function renderChosen() {
+  $('chosen').textContent = state.packages.length
+    ? state.packages.length + ' app(s): ' + state.packages.join(', ')
+    : 'No apps chosen yet.';
+}
+
+$('preset').onclick = () => {
+  state.packages = Array.from(new Set([...state.packages, ...Object.values(PRESETS)]));
+  renderChosen();
+};
+
+$('load').onclick = async () => {
+  try {
+    const apps = (await Phone.apps()).sort((a, b) => a.label.localeCompare(b.label));
+    if (!apps.length) return say('No app list here. Run this on the phone.');
+    $('picker').innerHTML = apps.map(a =>
+      '<label style="display:block"><input type="checkbox" data-p="' + a.packageName + '"' +
+      (state.packages.includes(a.packageName) ? ' checked' : '') + '> ' +
+      a.label.replace(/</g, '&lt;') + '</label>').join('');
+    $('picker').onchange = e => {
+      const p = e.target.dataset.p;
+      if (!p) return;
+      state.packages = e.target.checked
+        ? Array.from(new Set([...state.packages, p]))
+        : state.packages.filter(x => x !== p);
+      renderChosen();
+    };
+  } catch (e) { say(e.message); }
+};
+
+function readForm() {
+  state.from = $('from').value;
+  state.to = $('to').value;
+  state.days = [...document.querySelectorAll('#days input:checked')].map(i => +i.dataset.d);
+  state.dest = document.querySelector('input[name=dest]:checked').value;
+  state.destPkg = $('destPkg').value.trim();
+  state.destPath = $('destPath').value.trim();
+}
+
+/* The wash curve and the gate are decided HERE, not in Shelf. */
+function buildLimitRule() {
+  const lim = Math.max(1, +$('limitMin').value || 15) * 60000;
+  const path = $('gatePath').value.trim();
+  const steps = [
+    { at: Math.round(lim * 0.25), veil: 0.2 },
+    { at: Math.round(lim * 0.5), veil: 0.5 },
+    { at: Math.round(lim * 0.75), veil: 0.8 },
+  ];
+  steps.push(path
+    ? { at: lim, veil: 0.8, action: { open: { path } } }
+    : { at: lim, veil: 1, action: 'home' });
+  return {
+    id: 'focus-limit', packages: state.packages, allowGrants: !!path,
+    meter: { per: $('limitPer').value, resetAfter: '1m', steps },
+  };
+}
+
+function buildRule() {
+  let action = 'home';
+  if (state.dest === 'package' && state.destPkg) action = { open: { package: state.destPkg } };
+  if (state.dest === 'path' && state.destPath) action = { open: { path: state.destPath } };
+  return { id: 'focus', packages: state.packages, days: state.days, from: state.from, to: state.to, action };
+}
+
+$('save').onclick = async () => {
+  try {
+    readForm();
+    if (!state.packages.length) return say('Pick at least one app.');
+    await Phone.requireDoor('launch');
+    const rules = [buildRule()];
+    if ($('limitOn').checked) rules.push(buildLimitRule());
+    await Phone.launchRules(rules);
+    state.limitOn = $('limitOn').checked; state.limitMin = +$('limitMin').value;
+    state.limitPer = $('limitPer').value; state.gatePath = $('gatePath').value.trim();
+    await db.set('policy', state);
+    if ($('lock').checked) {
+      await Phone.launchLock({
+        until: Date.now() + (+$('lockHours').value || 1) * 36e5,
+        blockSettings: $('lockSettings').checked,
+      });
+    }
+    await db.report({ value: state.packages.length, label: 'apps gated', hint: state.from + '–' + state.to });
+    say('Enforcing ' + state.from + '–' + state.to + '. Works with Shelf closed.');
+  } catch (e) { say(e.message || String(e)); }
+};
+
+$('clear').onclick = async () => {
+  try { await Phone.launchRulesClear(); say('Off.'); } catch (e) { say(e.message); }
+};
+
+$('grayOn').onclick = async () => {
+  try { await Phone.grayscaleMode(true); say('Requested grayscale. Is the screen gray?'); }
+  catch (e) { say(e.message || String(e)); }
+};
+$('grayOff').onclick = async () => {
+  try { await Phone.grayscaleMode(false); say('Grayscale off.'); } catch (e) { say(e.message || String(e)); }
+};
+
+$('status').onclick = async () => {
+  const s = await Phone.launchStatus();
+  say('Accessibility ' + (s.serviceEnabled ? 'on' : 'off') + ' · ' + (s.ruleCount || 0) + ' rule(s)' +
+      (s.locked ? ' · locked until ' + new Date(s.lockedUntil).toLocaleString() : ''));
+};
+
+(async () => {
+  const saved = await db.get('policy', null);
+  if (saved) state = Object.assign(state, saved);
+  $('from').value = state.from; $('to').value = state.to;
+  $('limitOn').checked = !!state.limitOn; $('limitMin').value = state.limitMin || 15;
+  $('limitPer').value = state.limitPer || 'session'; $('gatePath').value = state.gatePath || '';
+  renderDays(); renderChosen();
+})();
+</script>
+</body>
+</html>
