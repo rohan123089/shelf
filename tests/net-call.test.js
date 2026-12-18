@@ -293,3 +293,59 @@ describe('Net.test for every tool service (mocked)', () => {
     assert.equal(calls[0].data && calls[0].data.textQuery, 'library Downers Grove');
   });
 });
+
+describe('Connections file + code export', () => {
+  const need = {
+    id: 'canvas', label: 'Canvas', base: 'https://school.instructure.com/api/v1/',
+    auth: { in: 'header', name: 'Authorization', prefix: 'Bearer ' }, help: 'Account → Token',
+    secret: 'must-not-survive',
+  };
+
+  it('exports hosts and auth shape only, then re-imports additively', async () => {
+    const a = loadNetHarness();
+    await a.waitConnections();
+    await a.win.Connections.add(need);
+    const file = await a.win.Connections.exportFile();
+    assert.equal(file.app, 'shelf-connections');
+    assert.equal(file.connections.length, 1);
+    assert.equal(JSON.stringify(file).includes('must-not-survive'), false);
+
+    const b = loadNetHarness();
+    await b.waitConnections();
+    const first = await b.win.Connections.importFile(file);
+    assert.equal(JSON.stringify(first.added), JSON.stringify(['canvas']));
+    assert.equal(b.win.SERVICES.canvas.userAdded, true);
+    const again = await b.win.Connections.importFile(file);
+    assert.equal(JSON.stringify(again.skipped), JSON.stringify(['canvas']));
+    assert.equal(JSON.stringify(again.added), JSON.stringify([]));
+  });
+
+  it('import skips built-ins and reports unsafe entries', async () => {
+    const { win, waitConnections } = loadNetHarness();
+    await waitConnections();
+    const r = await win.Connections.importFile({
+      app: 'shelf-connections', version: 1,
+      connections: [
+        { id: 'weather', label: 'x', base: 'https://example.com' },
+        { id: 'plain', label: 'Plain', base: 'http://example.com' },
+      ],
+    });
+    assert.equal(JSON.stringify(r.skipped), JSON.stringify(['weather']));
+    assert.equal(r.failed.length, 1);
+    assert.match(r.failed[0].error, /https/);
+    assert.equal(win.SERVICES.plain, undefined);
+    await assert.rejects(() => win.Connections.importFile({ nope: 1 }), /not a Shelf connections file/);
+  });
+
+  it('asCode prints a services.js entry that evaluates back to the connection', async () => {
+    const { win, waitConnections } = loadNetHarness();
+    await waitConnections();
+    await win.Connections.add(need);
+    const code = win.Connections.asCode('canvas');
+    assert.match(code, /^  canvas: \{/);
+    const entry = new Function('return {' + code + '}')().canvas;
+    assert.equal(entry.base, 'https://school.instructure.com/api/v1');
+    assert.deepEqual(entry.auth, { in: 'header', name: 'Authorization', prefix: 'Bearer ' });
+    assert.equal(entry.secret, undefined);
+  });
+});
