@@ -38,8 +38,11 @@
     return Store.ns(NS);
   }
 
+  // Captured at load: ToolAPI.lockParent swaps window.Capacitor for a facade
+  // so a same-origin tool cannot reach Plugins (CapacitorHttp, SecureStorage, …).
+  const CAP0 = window.Capacitor;
   function cap() {
-    return window.Capacitor;
+    return CAP0 || window.Capacitor;
   }
 
   function plugin(name) {

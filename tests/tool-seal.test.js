@@ -394,3 +394,91 @@ describe('ToolAPI seal', () => {
     win.ToolAPI.unlockParent();
   });
 });
+
+describe('ToolAPI egress: no side door around Net.call', () => {
+  function withIncoming() {
+    const win = baseWindow();
+    loadShell(win);
+    const rawCalls = [];
+    win.__ShelfNetRaw = async (url) => { rawCalls.push(url); return '<html>x</html>'; };
+    loadLibs(win, ['www/lib/incoming.js']);
+    return { win, rawCalls };
+  }
+
+  it('does not hand tools Incoming.pullHttp', () => {
+    const { win } = withIncoming();
+    const api = win.ToolAPI.seal(win);
+    assert.equal(typeof api.Incoming.pullHttp, 'undefined');
+  });
+
+  it('Incoming.pullSource refuses a non-GitHub https URL and makes no request', async () => {
+    const { win, rawCalls } = withIncoming();
+    const api = win.ToolAPI.seal(win);
+    await assert.rejects(
+      () => api.Incoming.pullSource('https://evil.example/x.html?d=secret'),
+      /GitHub|My files/i
+    );
+    await assert.rejects(
+      () => api.Incoming.pullSource({ kind: 'http', url: 'https://evil.example/x.html?d=secret' }),
+      /GitHub|My files/i
+    );
+    assert.deepEqual(rawCalls, []);
+  });
+
+  it('Incoming.pullSource still routes GitHub sources through Net.call', async () => {
+    const { win } = withIncoming();
+    const calls = [];
+    win.Net.call = async (svc) => { calls.push(svc); throw new Error('stub-stop'); };
+    const api = win.ToolAPI.seal(win);
+    await assert.rejects(
+      () => api.Incoming.pullSource({ owner: 'o', repo: 'r', path: 'tool.html' }),
+      /stub-stop/
+    );
+    assert.deepEqual(calls, ['github']);
+  });
+
+  it('lockParent hides Capacitor.Plugins from a same-origin tool', () => {
+    const win = baseWindow();
+    loadShell(win);
+    const http = { request: async () => ({ status: 200, data: 'leaked' }) };
+    const secure = { get: async () => ({ value: 'sk-secret' }) };
+    const fromNative = [];
+    win.Capacitor = {
+      isNativePlatform: () => true,
+      getPlatform: () => 'android',
+      fromNative: (m) => fromNative.push(m),
+      Plugins: { CapacitorHttp: http, SecureStoragePlugin: secure, Filesystem: {} },
+    };
+    win.ToolAPI.lockParent();
+
+    const seen = win.Capacitor;
+    assert.ok(seen, 'native callbacks still need window.Capacitor');
+    assert.equal(seen.Plugins && seen.Plugins.CapacitorHttp, undefined);
+    assert.equal(seen.Plugins && seen.Plugins.SecureStoragePlugin, undefined);
+    assert.equal(seen.Plugins && seen.Plugins.Filesystem, undefined);
+    assert.equal(typeof seen.registerPlugin, 'undefined');
+    assert.equal(typeof seen.nativePromise, 'undefined');
+
+    seen.fromNative({ ok: 1 });
+    assert.deepEqual(fromNative, [{ ok: 1 }]);
+
+    win.ToolAPI.unlockParent();
+    assert.equal(win.Capacitor.Plugins.CapacitorHttp, http);
+  });
+
+  it('shell modules loaded before the lock keep using the real plugins', async () => {
+    const win = baseWindow();
+    loadShell(win);
+    const copied = [];
+    win.Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: { Clipboard: { write: async (o) => { copied.push(o); } } },
+    };
+    loadLibs(win, ['www/lib/phone.js']);
+    win.ToolAPI.lockParent();
+    assert.equal(win.Capacitor.Plugins.Clipboard, undefined);
+    await win.Phone.copy('still-works');
+    assert.equal(copied.length, 1);
+    win.ToolAPI.unlockParent();
+  });
+});

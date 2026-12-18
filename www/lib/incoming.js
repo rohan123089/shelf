@@ -38,6 +38,11 @@
 (function () {
   'use strict';
 
+  // Captured at load: ToolAPI.lockParent swaps window.Capacitor for a facade
+  // so a same-origin tool cannot reach Plugins (CapacitorHttp, SecureStorage, …).
+  const CAP0 = window.Capacitor;
+  const capNow = () => CAP0 || window.Capacitor;
+
   const MAX = 2 * 1024 * 1024;
   // Capture before ToolAPI hides the raw shell adapter from same-origin tools.
   const netRaw = window.__ShelfNetRaw || (window.Net && Net.raw);
@@ -710,7 +715,7 @@
   }
 
   function wireNative() {
-    const cap = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Incoming;
+    const cap = (capNow() && capNow().Plugins && capNow().Plugins.Incoming);
     if (!cap) return;
 
     (async () => {

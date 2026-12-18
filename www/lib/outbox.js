@@ -13,6 +13,11 @@
 (function () {
   'use strict';
 
+  // Captured at load: ToolAPI.lockParent swaps window.Capacitor for a facade
+  // so a same-origin tool cannot reach Plugins (CapacitorHttp, SecureStorage, …).
+  const CAP0 = window.Capacitor;
+  const capNow = () => CAP0 || window.Capacitor;
+
   function shelfAudit() {
     return window.__ShelfAudit || null;
   }
@@ -37,7 +42,7 @@
 
   const db = () => (Store.__ns || Store.ns)(OUTBOX_NS);
   const filesystem = () =>
-    window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Filesystem;
+    (capNow() && capNow().Plugins && capNow().Plugins.Filesystem);
   // Capture before ToolAPI hides the global adapter from same-origin tools.
   const vault = window.__ShelfKeyVault || window.Keys;
 

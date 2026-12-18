@@ -172,8 +172,9 @@ Adding a file with the **same name** replaces the existing tool in place (same i
 
 **Pick from GitHub** (My files) lists repos after Connect → Sign in with GitHub, then
 pulls one HTML file via the `github` service. Public repos need no sign-in; private ones
-need Sign in with GitHub (or a baked update token). Tools may call `Incoming.pullGithub(…)`
-— never `fetch()`. URL paste remains as a collapsed fallback.
+need Sign in with GitHub (or a baked update token). Tools may call `Incoming.pullGithub(…)` or
+`Incoming.pullSource(…)` for GitHub sources only — there is no `pullHttp` for tools, since it
+would be a side door around `Net.call`. Never `fetch()`. URL paste remains as a collapsed fallback.
 
 **Open live site** (My files) embeds a real https app (Firebase Hosting, etc.) in an
 iframe. The site keeps its own cloud (Firebase SDK works). Shelf powers reach it through

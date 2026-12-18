@@ -38,6 +38,11 @@
 (function () {
   'use strict';
 
+  // Captured at load: ToolAPI.lockParent swaps window.Capacitor for a facade
+  // so a same-origin tool cannot reach Plugins (CapacitorHttp, SecureStorage, …).
+  const CAP0 = window.Capacitor;
+  const capNow = () => CAP0 || window.Capacitor;
+
   function shelfAudit() {
     return window.__ShelfAudit || null;
   }
@@ -157,7 +162,7 @@
   /** Keep a copy the background runner can read (CapacitorKV). */
   async function mirror(list) {
     try {
-      const BR = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.BackgroundRunner;
+      const BR = (capNow() && capNow().Plugins && capNow().Plugins.BackgroundRunner);
       if (BR && BR.dispatchEvent) {
         await BR.dispatchEvent({
           label: 'com.rohan.shelf.jobs',
@@ -335,7 +340,7 @@
   /** Merge schedule advances from the background runner into Store. */
   async function mergeFromBg() {
     try {
-      const BR = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.BackgroundRunner;
+      const BR = (capNow() && capNow().Plugins && capNow().Plugins.BackgroundRunner);
       if (!BR || !BR.dispatchEvent) return;
       const out = await BR.dispatchEvent({
         label: 'com.rohan.shelf.jobs',
@@ -401,7 +406,7 @@
 
   async function mirrorBg(list) {
     try {
-      const BR = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.BackgroundRunner;
+      const BR = (capNow() && capNow().Plugins && capNow().Plugins.BackgroundRunner);
       if (BR && BR.dispatchEvent) {
         await BR.dispatchEvent({
           label: 'com.rohan.shelf.jobs',
@@ -415,7 +420,7 @@
   /** Merge pendingWake / advanced nextRun from the background runner. */
   async function mergeBgFromRunner() {
     try {
-      const BR = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.BackgroundRunner;
+      const BR = (capNow() && capNow().Plugins && capNow().Plugins.BackgroundRunner);
       if (!BR || !BR.dispatchEvent) return;
       const out = await BR.dispatchEvent({
         label: 'com.rohan.shelf.jobs',

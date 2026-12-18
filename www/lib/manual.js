@@ -842,15 +842,6 @@
       needs: 'github service; Sign in with GitHub for private repos',
     },
     {
-      id: 'pullHttp',
-      group: 'APIs',
-      title: 'Pull a hosted HTML page',
-      plain: 'Download an https HTML page into My files so it runs with Store, Phone, and Net. Prefer My files → Add from link. Single-file tools work best. Remembers the URL for Pull update.',
-      call: "await Incoming.pullHttp('https://example.com/tools/foo.html')",
-      returns: '{ id, name, updated, jobsArmed, source }',
-      needs: 'https URL; on a laptop browser CORS may block — test on the phone',
-    },
-    {
       id: 'addHostedSite',
       group: 'APIs',
       title: 'Open a live hosted site in Shelf',
@@ -862,9 +853,9 @@
     {
       id: 'pullSource',
       group: 'APIs',
-      title: 'Pull from GitHub or a link',
-      plain: 'Same as pullGithub or pullHttp depending on the source. Used by My files → Pull update.',
-      call: "await Incoming.pullSource('https://example.com/tool.html')",
+      title: 'Pull from a GitHub link',
+      plain: 'Same as pullGithub, taking a GitHub file link or owner/repo:path. Tools cannot pull other https pages (that would be a way around Net.call); use My files → Add from link.',
+      call: "await Incoming.pullSource('owner/name:tool.html')",
       returns: '{ id, name, updated, jobsArmed, source }',
       needs: '',
     },

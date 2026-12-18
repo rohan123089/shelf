@@ -143,8 +143,24 @@
       parseGithubUrl: Incoming.parseGithubUrl,
       parseHttpUrl: Incoming.parseHttpUrl,
       pullGithub: (...a) => Incoming.pullGithub(...a),
-      pullHttp: (...a) => Incoming.pullHttp(...a),
-      pullSource: (...a) => Incoming.pullSource(...a),
+      // pullHttp is shell-only: it GETs any https URL and opens a Connection
+      // for that host, which would let a tool exfiltrate data in a query
+      // string. Tools may only pull through the declared github service.
+      pullSource: (source, opts) => {
+        // Resolve to a GitHub source ourselves and call pullGithub, so the
+        // http branch of the shell's pullSource is unreachable from a tool.
+        try {
+          const src = typeof source === 'string'
+            ? Incoming.parseGithubUrl(source)
+            : source;
+          if (!src || src.kind === 'http' || !src.owner) throw new Error('not github');
+          return Incoming.pullGithub(src, opts);
+        } catch (_) {
+          return Promise.reject(new Error(
+            'Tools can only pull from GitHub. Use My files → Add from link for other https pages.'
+          ));
+        }
+      },
       listGithubRepos: (...a) => Incoming.listGithubRepos(...a),
       listGithubHtml: (...a) => Incoming.listGithubHtml(...a),
       consumeShare: (...a) => Incoming.consumeShare(...a),
@@ -461,6 +477,32 @@
   let locked = null;
 
   /**
+   * What a tool sees as parent.Capacitor while it is open. Native → JS
+   * callbacks (fromNative, triggerEvent) still have to land, so those forward
+   * to the real object. Plugins is empty and registerPlugin / nativePromise
+   * are absent: the shell captured the real plugins at load.
+   * Not covered here: window.androidBridge, which Android injects per frame.
+   */
+  function capacitorFacade(real) {
+    if (!real) return real;
+    const facade = { Plugins: Object.freeze({}) };
+    for (const name of ['fromNative', 'triggerEvent', 'isNativePlatform',
+                        'getPlatform', 'isPluginAvailable']) {
+      if (typeof real[name] === 'function') facade[name] = real[name].bind(real);
+    }
+    return Object.freeze(facade);
+  }
+
+  function setCapacitor(v) {
+    try { window.Capacitor = v; } catch (_) {}
+    if (window.Capacitor !== v) {
+      try {
+        Object.defineProperty(window, 'Capacitor', { value: v, configurable: true, writable: true });
+      } catch (_) {}
+    }
+  }
+
+  /**
    * Replace parent globals with seals so parent.Keys.get etc. fail.
    * Net/Accounts/Phone/Outbox captured their private adapters at load time.
    * Hide the global adapters while a same-origin tool is open.
@@ -490,7 +532,9 @@
       KeyVault: window.__ShelfKeyVault,
       NetRaw: window.__ShelfNetRaw,
       RawFetch: window.__ShelfRawFetch,
+      Capacitor: window.Capacitor,
     };
+    setCapacitor(capacitorFacade(window.Capacitor));
     if (window.Store && Store.setToolFence) Store.setToolFence(true);
     window.Store = api.Store;
     window.Bus = api.Bus;
@@ -532,6 +576,7 @@
     window.__ShelfKeyVault = locked.KeyVault;
     window.__ShelfNetRaw = locked.NetRaw;
     window.__ShelfRawFetch = locked.RawFetch;
+    setCapacitor(locked.Capacitor);
     if (window.Store && Store.setToolFence) Store.setToolFence(false);
     locked = null;
   }

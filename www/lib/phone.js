@@ -16,7 +16,10 @@
 (function () {
   'use strict';
 
-  const cap = () => window.Capacitor;
+  // Captured at load: ToolAPI.lockParent swaps window.Capacitor for a facade
+  // so a same-origin tool cannot reach Plugins (CapacitorHttp, SecureStorage, …).
+  const CAP0 = window.Capacitor;
+  const cap = () => CAP0 || window.Capacitor;
   const plugin = name => (cap() && cap().Plugins && cap().Plugins[name]) || null;
   const isNative = !!(cap() && cap().isNativePlatform && cap().isNativePlatform());
   // Capture before ToolAPI hides the global adapter from same-origin tools.
