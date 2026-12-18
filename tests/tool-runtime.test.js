@@ -126,7 +126,7 @@ describe('loaded tool surface (lockParent → seal)', () => {
     assert.equal(win.ToolAPI.lockParent(), null, 'lockParent is inert while locked');
     assert.equal(typeof win.Keys.get, 'undefined');
     win.__unlock();
-    assert.equal(typeof win.ToolAPI.unlockParent, 'function', 'shell ToolAPI is restored');
+    assert.equal(typeof win.ToolAPI.seal, 'function', 'shell ToolAPI is restored');
     assert.equal(typeof win.Keys.get, 'function');
   });
 
