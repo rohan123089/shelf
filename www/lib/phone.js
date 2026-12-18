@@ -69,7 +69,7 @@
     if (typeof r.display === 'string') return r.display;
     for (const k of ['location', 'coarseLocation', 'camera', 'photos',
                      'contacts', 'speechRecognition', 'sms', 'receive', 'usage',
-                     'notifyPolicy', 'overlay', 'launch', 'secureSettings',
+                     'notifyPolicy', 'overlay', 'launch', 'control', 'secureSettings',
                      'writeSettings', 'policyAccess']) {
       if (typeof r[k] === 'string') return r[k];
     }
@@ -90,7 +90,7 @@
   const PERM_ORDER = [
     'notifications', 'calendar', 'location', 'camera',
     'contacts', 'messages', 'microphone', 'scan', 'usage',
-    'notifyPolicy', 'overlay', 'launch', 'secureSettings',
+    'notifyPolicy', 'overlay', 'launch', 'control', 'secureSettings',
   ];
 
   /**
@@ -121,6 +121,7 @@
     results.notifyPolicy = await checkOne('notifyPolicy');
     results.overlay = await checkOne('overlay');
     results.launch = await checkOne('launch');
+    results.control = await checkOne('control');
     results.secureSettings = await checkOne('secureSettings');
 
     return results;
@@ -201,6 +202,12 @@
       const L = plugin('Launch');
       if (!L || !L.checkPermissions) return 'unavailable';
       try { return permStatus(await L.checkPermissions()); }
+      catch (_) { return 'unknown'; }
+    }
+    if (what === 'control') {
+      const C = plugin('Control');
+      if (!C || !C.checkPermissions) return 'unavailable';
+      try { return permStatus(await C.checkPermissions()); }
       catch (_) { return 'unknown'; }
     }
     if (what === 'secureSettings' || what === 'display' || what === 'grayscale') {
@@ -326,6 +333,14 @@
         return permStatus(await L.requestPermissions());
       } catch (_) { return 'denied'; }
     }
+    if (what === 'control') {
+      const C = plugin('Control');
+      if (!C || !C.requestPermissions) return 'unavailable';
+      try {
+        // Opens Settings → Accessibility when Shelf control is not enabled.
+        return permStatus(await C.requestPermissions());
+      } catch (_) { return 'denied'; }
+    }
     if (what === 'secureSettings' || what === 'display' || what === 'grayscale') {
       const D = plugin('Display');
       if (!D || !D.requestPermissions) return 'unavailable';
@@ -374,6 +389,7 @@
       notifyPolicy: 'Connect → Reach → Notification access.',
       overlay: 'Connect → Reach → Display over other apps.',
       launch: 'Connect → Reach → Launch intercept (Accessibility).',
+      control: 'Connect → Reach → Phone control (Accessibility → Shelf phone control).',
       secureSettings:
         'System grayscale write needs: adb shell pm grant com.rohan.shelf android.permission.WRITE_SECURE_SETTINGS — or use grayscaleLevel for a variable wash (overlay).',
     };
@@ -381,7 +397,7 @@
     throw new Error(
       key + ' is still ' + st + '. ' +
       (hints[key] || 'Open Connect → Phone or Connect → Reach.') +
-      (['usage', 'notifyPolicy', 'overlay', 'launch', 'secureSettings'].includes(key)
+      (['usage', 'notifyPolicy', 'overlay', 'launch', 'control', 'secureSettings'].includes(key)
         ? ' Shelf opened (or tried to open) the system Settings screen — enable Shelf there, return to the tool, and retry.'
         : ' Allow the permission when prompted, or open App info if Android stopped asking.')
     );
@@ -710,6 +726,164 @@
       if (i >= 0) panelListeners.splice(i, 1);
     };
   }
+
+  /* ---------- phone control (AccessibilityService, separate from launch) ----------
+     Read the screen and act on it: tap, swipe, click by label, type, scroll,
+     Back/Home/Recents, open apps. Its own door ('control') and its own
+     Accessibility entry, because it can read other apps. Native refuses to
+     read or act inside Shelf, system Settings, permission dialogs and the
+     package installer — so a tool cannot grant itself powers. Password
+     fields come back redacted. Activity logs the kind of action and sizes,
+     never coordinates, labels, typed text, package names or screen contents. */
+
+  const CONTROL_GLOBALS = ['back', 'home', 'recents', 'notifications',
+    'quickSettings', 'lock', 'screenshot', 'powerDialog'];
+
+  function ctlPlugin(method) {
+    const C = plugin('Control');
+    if (!C || !C[method]) {
+      warn('control.' + method);
+      if (isNative) throw new Error('This build has no phone control. Update Shelf, then try again.');
+      return null;
+    }
+    return C;
+  }
+
+  function ctlCoord(v, label) {
+    const n = Number(v);
+    if (v == null || v === '' || !isFinite(n) || n < 0 || n > 20000) {
+      throw new Error('control: ' + label + ' must be a number of screen pixels (0–20000).');
+    }
+    return Math.round(n);
+  }
+
+  function ctlAudit(action, extra) {
+    shelfAudit().write(Object.assign({
+      kind: 'phone', action: 'control-' + action, target: 'control', dir: 'local',
+    }, extra || {}));
+  }
+
+  const control = {
+    /** { control: 'granted'|'prompt', serviceEnabled } — no prompt, no door. */
+    async status() {
+      const C = plugin('Control');
+      if (!C || !C.checkPermissions) return { control: 'unavailable', serviceEnabled: false };
+      const r = await C.checkPermissions();
+      return { control: permStatus(r), serviceEnabled: permStatus(r) === 'granted' };
+    },
+
+    /** Accessibility tree of the foreground app: { package, nodes:[{t,d,id,cls,b,k,e,f,s,p}] }. */
+    async screen({ maxNodes = 300 } = {}) {
+      const n = Math.min(1000, Math.max(1, Math.round(Number(maxNodes) || 300)));
+      const C = ctlPlugin('screen'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.screen({ maxNodes: n });
+      const count = (r && r.nodes && r.nodes.length) || 0;
+      ctlAudit('screen', { in: JSON.stringify(r || {}).length, note: count + ' nodes' });
+      return r;
+    },
+
+    async tap(x, y) {
+      const args = { x: ctlCoord(x, 'x'), y: ctlCoord(y, 'y') };
+      const C = ctlPlugin('tap'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.tap(args);
+      ctlAudit('tap');
+      return r;
+    },
+
+    async swipe(x1, y1, x2, y2, durationMs = 300) {
+      if (arguments.length < 4) {
+        throw new Error('control.swipe needs x1, y1, x2, y2 (and optional durationMs).');
+      }
+      const args = {
+        x1: ctlCoord(x1, 'x1'), y1: ctlCoord(y1, 'y1'),
+        x2: ctlCoord(x2, 'x2'), y2: ctlCoord(y2, 'y2'),
+        durationMs: Math.min(5000, Math.max(50, Math.round(Number(durationMs) || 300))),
+      };
+      const C = ctlPlugin('swipe'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.swipe(args);
+      ctlAudit('swipe');
+      return r;
+    },
+
+    /** click('Send') or click({ text, id, desc, index }). Walks up to a clickable parent. */
+    async click(sel) {
+      const s = typeof sel === 'string' ? { text: sel } : (sel || {});
+      const args = {};
+      for (const k of ['text', 'id', 'desc']) {
+        if (s[k] == null) continue;
+        const v = String(s[k]);
+        if (v.length > 200) throw new Error('control.click ' + k + ' is too long (max 200).');
+        if (v) args[k] = v;
+      }
+      if (!args.text && !args.id && !args.desc) {
+        throw new Error('control.click needs text, id or desc.');
+      }
+      args.index = Math.max(0, Math.round(Number(s.index) || 0));
+      const C = ctlPlugin('click'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.click(args);
+      ctlAudit('click');
+      return r;
+    },
+
+    /** Type into the focused field (replaces its text). Refuses password fields. */
+    async type(text) {
+      if (typeof text !== 'string') throw new Error('control.type needs text (a string).');
+      if (text.length > 5000) throw new Error('control.type text is too long (max 5000).');
+      const C = ctlPlugin('type'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.type({ text });
+      ctlAudit('type', { out: text.length });
+      return r;
+    },
+
+    async scroll(direction) {
+      if (!['up', 'down', 'left', 'right'].includes(direction)) {
+        throw new Error('control.scroll direction must be up, down, left or right.');
+      }
+      const C = ctlPlugin('scroll'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.scroll({ direction });
+      ctlAudit('scroll', { note: direction });
+      return r;
+    },
+
+    /** back | home | recents | notifications | quickSettings | lock | screenshot | powerDialog */
+    async global(action) {
+      if (!CONTROL_GLOBALS.includes(action)) {
+        throw new Error('control.global action must be one of: ' + CONTROL_GLOBALS.join(', ') + '.');
+      }
+      const C = ctlPlugin('global'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.global({ action });
+      ctlAudit('global', { note: action });
+      return r;
+    },
+
+    /** Launchable apps: { apps: [{ package, label }] }. */
+    async apps() {
+      const C = ctlPlugin('apps'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.apps();
+      ctlAudit('apps', { note: ((r && r.apps && r.apps.length) || 0) + ' apps' });
+      return r;
+    },
+
+    async openApp(pkg) {
+      const p = String(pkg || '').trim();
+      if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(p)) {
+        throw new Error('control.openApp needs a package name like com.example.app.');
+      }
+      const C = ctlPlugin('openApp'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.openApp({ package: p });
+      ctlAudit('open-app');
+      return r;
+    },
+  };
 
   /* ---------- launch intercept (AccessibilityService) ----------
      User enables Shelf under Settings → Accessibility. Policy persists
@@ -2153,6 +2327,7 @@
     overlayShow, overlayHide,
     overlayPanel, overlayPanelPost, overlayPanelClose, onOverlayMessage,
     launchArm, launchDisarm, launchStatus, launchIntercept,
+    control,
     settingsOpen, grayscale, grayscaleLevel,
     saveFile, pickFile, fs, secure, onAppUrl,
     share, shareFile, tap, open, dial, text,

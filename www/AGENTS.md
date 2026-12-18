@@ -730,6 +730,27 @@ await Phone.overlayHide();
 
 Activity logs show/hide only — never overlay text.
 
+### Phone control (read the screen, act on it)
+
+Its own door, `control`, and its own Accessibility entry (**Shelf phone control**), kept apart
+from launch intercept because it can read other apps. Not part of Set up → Enable all.
+
+```js
+await Phone.requireDoor('control');
+const s = await Phone.control.screen();           // { package, nodes:[{ t, d, id, cls, b, k, s, p }] }
+await Phone.control.click('Send');                // or { id, desc, text, index }
+await Phone.control.type('hello');                // focused field; never a password field
+await Phone.control.tap(x, y);  await Phone.control.swipe(x1, y1, x2, y2, ms);
+await Phone.control.scroll('down');
+await Phone.control.global('back');               // home recents notifications quickSettings lock screenshot powerDialog
+await Phone.control.apps();  await Phone.control.openApp('com.example.app');
+```
+
+Native refuses to read or act inside Shelf, system Settings, permission dialogs and the package
+installer (`ShelfControlService.BLOCKED_PREFIXES`), so a tool cannot approve its own grants or
+read Shelf's screens. Activity logs the action kind and sizes — never screen contents, labels,
+typed text, coordinates, or package names. Not on the live-site bridge.
+
 ### Overlay panels (your own HTML over other apps)
 
 Same **Display over other apps** door as the overlay card. A panel is a locked-down WebView

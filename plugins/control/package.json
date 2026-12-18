@@ -1,0 +1,14 @@
+{
+  "name": "@shelf/control",
+  "version": "1.0.0",
+  "description": "AccessibilityService door — read the screen, tap, type, scroll, open apps",
+  "files": ["android"],
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=7.0.0"
+  }
+}

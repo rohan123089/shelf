@@ -251,6 +251,22 @@
       },
     },
     {
+      id: 'control',
+      group: 'Phone',
+      title: 'Control the phone (read screen, tap, type, open apps)',
+      plain: 'Reads what is on screen in the app in front and acts on it: tap or swipe at pixels, click an item by its label, type into the focused field, scroll, Back / Home / Recents, open the notification shade, lock, screenshot, list and open apps. Needs its own Accessibility switch (Shelf phone control) — separate from launch intercept, and not part of Enable all. Shelf refuses to read or act inside itself, system Settings, permission dialogs and the package installer, so a tool cannot approve its own permissions. Password fields come back redacted and are never typed into. Activity logs the kind of action and sizes only — never what was on screen, labels, text typed, coordinates, or app names.',
+      call: "await Phone.allow('control')\nconst s = await Phone.control.screen()          // { package, nodes:[{ t, d, id, cls, b:[l,t,r,b], k, s, p }] }\nawait Phone.control.click('Send')                // or { id, desc, text, index }\nawait Phone.control.type('hello')                // focused field\nawait Phone.control.tap(540, 1200)\nawait Phone.control.swipe(540, 1600, 540, 600, 300)\nawait Phone.control.scroll('down')\nawait Phone.control.global('back')               // back home recents notifications quickSettings lock screenshot powerDialog\nawait Phone.control.apps(); await Phone.control.openApp('com.android.chrome')",
+      returns: 'screen → { package, nodes, truncated }; actions → { ok | clicked | typed | scrolled | opened }',
+      needs: 'Connect → Reach → Phone control (Accessibility → Shelf phone control)',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        const st = await Phone.allow('control');
+        if (st !== 'granted') return 'Turn on Shelf phone control under Accessibility, then try again. Status: ' + st;
+        await Phone.control.global('home');
+        return 'Sent Home. Check Activity for control-global.';
+      },
+    },
+    {
       id: 'launchIntercept',
       group: 'Phone',
       title: 'Launch intercept',

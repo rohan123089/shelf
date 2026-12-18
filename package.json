@@ -35,6 +35,7 @@
     "@m430/capacitor-app-install": "0.0.3",
     "@shelf/calendar": "file:plugins/calendar",
     "@shelf/clock": "file:plugins/clock",
+    "@shelf/control": "file:plugins/control",
     "@shelf/display": "file:plugins/display",
     "@shelf/homescreen": "file:plugins/homescreen",
     "@shelf/incoming": "file:plugins/incoming",
