@@ -23,6 +23,8 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 
 /**
@@ -443,5 +445,37 @@ public class ControlPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Could not open that app: " + e.getMessage(), e);
         }
+    }
+
+    /* ---------------- shell-only blocklist ---------------- */
+    // The JS seal keeps these off every tool. Names are exact package names.
+
+    @PluginMethod
+    public void setBlocklist(PluginCall call) {
+        JSArray arr = call.getArray("packages");
+        if (arr == null) { call.reject("setBlocklist needs packages."); return; }
+        Set<String> out = new HashSet<>();
+        try {
+            for (int i = 0; i < arr.length() && out.size() < 200; i++) {
+                String p = arr.getString(i);
+                if (p != null && p.matches("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$") && p.length() <= 200) out.add(p);
+            }
+        } catch (Exception e) {
+            call.reject("setBlocklist needs a list of package names.");
+            return;
+        }
+        ShelfControlService.saveBlocklist(getContext(), out);
+        JSObject ret = new JSObject();
+        ret.put("count", out.size());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getBlocklist(PluginCall call) {
+        JSArray arr = new JSArray();
+        for (String p : ShelfControlService.loadBlocklist(getContext())) arr.put(p);
+        JSObject ret = new JSObject();
+        ret.put("packages", arr);
+        call.resolve(ret);
     }
 }

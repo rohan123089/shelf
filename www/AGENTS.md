@@ -825,6 +825,20 @@ installer (`ShelfControlService.BLOCKED_PREFIXES`), so a tool cannot approve its
 read Shelf's screens. Activity logs the action kind and sizes — never screen contents, labels,
 typed text, coordinates, or package names. Not on the live-site bridge.
 
+The refusal covers three things, all best effort across phone makers (it is a guard rail, not a
+security boundary):
+
+1. **Packages** — the built-in list plus a **user blocklist** (`Phone.control.setBlocklist([...])`,
+   exact package names, e.g. a banking app). `setBlocklist` / `getBlocklist` are shell-only: the
+   tool seal removes them, even for a tool with the `control` power.
+2. **Window classes** — the foreground window's class name is tracked, and permission prompts,
+   installers, device-admin / credential prompts and accessibility / notification-access /
+   usage-access screens are refused wherever they come from.
+3. **Text** — any screen showing "Shelf phone control" (the dialog for turning Shelf's control
+   off) is refused.
+
+If no window can be read at all, taps and swipes are refused rather than sent blind.
+
 ### Overlay panels (your own HTML over other apps)
 
 Same **Display over other apps** door as the overlay card. A panel is a locked-down WebView

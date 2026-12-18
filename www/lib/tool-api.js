@@ -194,7 +194,12 @@
         };
       }
       if (Phone.control && typeof Phone.control === 'object') {
-        safe.control = gateObject(Phone.control, 'control', has, ['status']);
+        // The blocklist is the user's, not a tool's: never exposed, power or not.
+        const toolControl = {};
+        for (const k of Object.keys(Phone.control)) {
+          if (k !== 'setBlocklist' && k !== 'getBlocklist') toolControl[k] = Phone.control[k];
+        }
+        safe.control = gateObject(toolControl, 'control', has, ['status']);
       }
       if (Phone.fs && typeof Phone.fs === 'object') safe.fs = jailedFs(Phone.fs, ctx.app);
       if (Phone.settings && typeof Phone.settings === 'object') {

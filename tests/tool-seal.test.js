@@ -610,6 +610,19 @@ describe('Per-tool powers (overlayPanel / control / settings)', () => {
     win.ToolAPI.unlockParent();
   });
 
+  it('a tool cannot see or edit the control blocklist, even with the control power', async () => {
+    const { win, have, hits } = phoneWithPlugins();
+    have['file:a.html'] = ['control'];
+    win.__app = 'file:a.html';
+    win.ToolAPI.lockParent();
+    assert.equal(typeof win.Phone.control.tap, 'function');
+    assert.equal(typeof win.Phone.control.setBlocklist, 'undefined');
+    assert.equal(typeof win.Phone.control.getBlocklist, 'undefined');
+    win.ToolAPI.unlockParent();
+    assert.equal(typeof win.Phone.control.setBlocklist, 'function');
+    assert.deepEqual(hits, []);
+  });
+
   it('powers belong to one tool: a second seal for another app is gated on its own grants', async () => {
     const { win, have, hits } = phoneWithPlugins();
     have['file:a.html'] = ['settings'];

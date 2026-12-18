@@ -904,6 +904,32 @@
       ctlAudit('open-app');
       return r;
     },
+
+    /* Shell only (ToolAPI keeps these off every tool): apps phone control must
+       never read or act in, on top of the built-in list. Package names are
+       exact. The Connect screen is the one caller. */
+    async setBlocklist(packages) {
+      if (!Array.isArray(packages)) throw new Error('control.setBlocklist needs a list of package names.');
+      if (packages.length > 200) throw new Error('control.setBlocklist: too many packages (max 200).');
+      const seen = [];
+      for (const raw of packages) {
+        const p = String(raw || '').trim();
+        if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(p) || p.length > 200) {
+          throw new Error('control.setBlocklist: "' + p.slice(0, 40) + '" is not a package name like com.example.app.');
+        }
+        if (seen.indexOf(p) < 0) seen.push(p);
+      }
+      const C = ctlPlugin('setBlocklist'); if (!C) return null;
+      const r = await C.setBlocklist({ packages: seen });
+      ctlAudit('blocklist', { out: seen.length });
+      return r;
+    },
+
+    async getBlocklist() {
+      const C = ctlPlugin('getBlocklist'); if (!C) return [];
+      const r = await C.getBlocklist();
+      return (r && Array.isArray(r.packages)) ? r.packages.slice() : [];
+    },
   };
 
   /* ---------- settings: change what Android lets an app change ----------

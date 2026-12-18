@@ -132,3 +132,29 @@ describe('Phone.control (accessibility-driven phone control)', () => {
     assert.ok(writes.find(w => w.action === 'control-open-app'));
   });
 });
+
+describe('Phone.control blocklist (shell only)', () => {
+  it('setBlocklist validates package names, caps the list and calls native', async () => {
+    let got;
+    const { win } = loadPhone({ setBlocklist: async o => { got = o; return { count: o.packages.length }; } });
+    await assert.rejects(() => win.Phone.control.setBlocklist('com.bank'), /list/i);
+    await assert.rejects(() => win.Phone.control.setBlocklist(['not a package']), /package/i);
+    await assert.rejects(() => win.Phone.control.setBlocklist(new Array(201).fill('com.a.b')), /too many/i);
+    const r = await win.Phone.control.setBlocklist(['com.bank.app', 'com.bank.app', 'org.wallet.x']);
+    assert.equal(JSON.stringify(got.packages), '["com.bank.app","org.wallet.x"]');
+    assert.equal(r.count, 2);
+  });
+
+  it('getBlocklist returns the list from native', async () => {
+    const { win } = loadPhone({ getBlocklist: async () => ({ packages: ['com.bank.app'] }) });
+    assert.equal(JSON.stringify(await win.Phone.control.getBlocklist()), '["com.bank.app"]');
+  });
+
+  it('audits the count, not the package names', async () => {
+    const { win, writes } = loadPhone({ setBlocklist: async () => ({ count: 1 }) });
+    await win.Phone.control.setBlocklist(['com.secret.bank']);
+    assert.equal(JSON.stringify(writes).includes('secret'), false);
+    assert.ok(writes.some(w => w.action === 'control-blocklist'));
+  });
+});
+
