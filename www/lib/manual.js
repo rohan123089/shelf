@@ -654,7 +654,7 @@
       id: 'fs',
       group: 'Phone',
       title: 'App filesystem',
-      plain: 'Read and write files in app-scoped storage (Directory.Data). Use Phone.saveFile for Documents the person can find in Files.',
+      plain: 'Read and write files in app-scoped storage. Paths are relative (no leading /, no ..). In a loaded tool every path lives in that tool\'s own private folder and only Data or Cache are allowed, so one tool cannot read another\'s files or Shelf\'s own data. Use Phone.saveFile for a file the person can find in Files.',
       call: "await Phone.fs.write('notes/a.txt', 'hello')\nawait Phone.fs.read('notes/a.txt')",
       returns: 'string contents, or the path written',
       needs: 'the installed app',

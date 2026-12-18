@@ -711,3 +711,53 @@ describe('Per-tool powers (overlayPanel / control / settings)', () => {
     assert.equal(JSON.stringify(m.powers), JSON.stringify(all));
   });
 });
+
+describe('Phone.fs jail for loaded tools', () => {
+  function fsWin() {
+    const win = baseWindow();
+    loadShell(win);
+    const calls = [];
+    win.Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: { Filesystem: {
+        readFile: async o => { calls.push(['read', o]); return { data: 'x' }; },
+        writeFile: async o => { calls.push(['write', o]); return {}; },
+        getUri: async o => { calls.push(['uri', o]); return { uri: 'file:///x' }; },
+      } },
+    };
+    loadLibs(win, ['www/lib/phone.js']);
+    return { win, calls };
+  }
+
+  it('a loaded tool is confined to its own folder, DATA or CACHE only', async () => {
+    const { win, calls } = fsWin();
+    win.__app = 'file:My Tool.html';
+    win.ToolAPI.lockParent();
+    await win.Phone.fs.write('notes/a.txt', 'hi');
+    await win.Phone.fs.read('notes/a.txt');
+    const w = calls.find(c => c[0] === 'write')[1];
+    assert.equal(w.directory, 'DATA');
+    assert.match(w.path, /^tools\/[a-z0-9._-]+\/notes\/a\.txt$/);
+    await assert.rejects(() => win.Phone.fs.read('a.txt', { directory: 'DOCUMENTS' }), /directory/i);
+    await assert.rejects(() => win.Phone.fs.read('../other/a.txt'));
+    await assert.rejects(() => win.Phone.fs.read(''));
+    win.ToolAPI.unlockParent();
+  });
+
+  it('Shelf.fs inherits the jail', async () => {
+    const { win, calls } = fsWin();
+    const api = win.ToolAPI.seal(win, { app: 'file:a.html' });
+    await api.Shelf.fs.write('x.txt', '1');
+    assert.match(calls[0][1].path, /^tools\/a\.html-[0-9a-f]+\/x\.txt$/);
+  });
+
+  it('two tools never share a folder', async () => {
+    const { win, calls } = fsWin();
+    const a = win.ToolAPI.seal(win, { app: 'file:a.html' });
+    const b = win.ToolAPI.seal(win, { app: 'file:A.html' });
+    await a.Phone.fs.write('x.txt', '1');
+    await b.Phone.fs.write('x.txt', '2');
+    const paths = calls.filter(c => c[0] === 'write').map(c => c[1].path);
+    assert.notEqual(paths[0], paths[1]);
+  });
+});

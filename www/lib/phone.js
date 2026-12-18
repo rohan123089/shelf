@@ -1780,6 +1780,7 @@
 
   /** Write a file somewhere the person can actually find it. */
   async function saveFile(name, text) {
+    name = cleanRelPath(name, 'Phone.saveFile name');
     const F = plugin('Filesystem');
     shelfAudit().write({ kind: 'phone', action: 'save-file', target: name, dir: 'out',
                   out: shelfAudit().bytes(text) });
@@ -1799,19 +1800,46 @@
    *   await Phone.fs.write('notes/a.txt', 'hello')
    *   await Phone.fs.read('notes/a.txt')
    */
+  // Relative, no climbing, no odd characters. Capacitor does not normalise
+  // paths, so '../' would otherwise leave the directory it names.
+  function cleanRelPath(path, label) {
+    const p = typeof path === 'string' ? path : '';
+    if (!p || p.length > 512 || /[\u0000-\u001f\\]/.test(p) || p.charAt(0) === '/') {
+      throw new Error(label + ' needs a relative path like notes/a.txt (no leading /, no backslashes).');
+    }
+    for (const seg of p.split('/')) {
+      if (seg === '' || seg === '.' || seg === '..') {
+        throw new Error(label + ' path cannot contain empty, "." or ".." parts.');
+      }
+    }
+    return p;
+  }
+
+  // App-scoped directories only. EXTERNAL_STORAGE / ROOT would be the whole card.
+  const FS_DIRECTORIES = ['DATA', 'CACHE', 'DOCUMENTS', 'EXTERNAL'];
+  function fsDirectory(d, label) {
+    const v = d == null ? 'DATA' : String(d);
+    if (FS_DIRECTORIES.indexOf(v) < 0) {
+      throw new Error(label + ' directory must be one of: ' + FS_DIRECTORIES.join(', ') + '.');
+    }
+    return v;
+  }
+
   const fs = {
     async read(path, { directory = 'DATA', encoding = 'utf8' } = {}) {
+      path = cleanRelPath(path, 'Phone.fs.read');
+      directory = fsDirectory(directory, 'Phone.fs.read');
       const F = plugin('Filesystem');
       if (!F) { warn('fs.read'); return null; }
-      if (!path) throw new Error('Phone.fs.read needs a path.');
       shelfAudit().write({ kind: 'phone', action: 'fs-read', target: path, dir: 'in' });
       const r = await F.readFile({ path, directory, encoding });
       return r && r.data;
     },
     async write(path, data, { directory = 'DATA', encoding = 'utf8' } = {}) {
+      path = cleanRelPath(path, 'Phone.fs.write');
+      directory = fsDirectory(directory, 'Phone.fs.write');
       const F = plugin('Filesystem');
       if (!F) { warn('fs.write'); return null; }
-      if (!path) throw new Error('Phone.fs.write needs a path.');
       shelfAudit().write({
         kind: 'phone', action: 'fs-write', target: path, dir: 'out',
         out: shelfAudit().bytes(data),
@@ -1820,6 +1848,8 @@
       return path;
     },
     async uri(path, { directory = 'DATA' } = {}) {
+      path = cleanRelPath(path, 'Phone.fs.uri');
+      directory = fsDirectory(directory, 'Phone.fs.uri');
       const F = plugin('Filesystem');
       if (!F || !F.getUri) return null;
       const r = await F.getUri({ path, directory });

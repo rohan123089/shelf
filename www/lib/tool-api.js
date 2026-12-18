@@ -122,6 +122,41 @@
     return Object.freeze(out);
   }
 
+  /** One folder per tool under app Data/Cache, named from the tool's own name. */
+  function toolFolder(app) {
+    const name = String(app || '').replace(/^file:/, '');
+    let h = 5381;
+    for (let i = 0; i < name.length; i++) h = ((h * 33) ^ name.charCodeAt(i)) >>> 0;
+    const slug = name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+/, '').slice(0, 48) || 'tool';
+    return 'tools/' + slug + '-' + h.toString(16).slice(0, 6);
+  }
+
+  function jailedFs(fs, app) {
+    const root = toolFolder(app);
+    const dirOf = (opts, label) => {
+      const d = opts && opts.directory != null ? String(opts.directory) : 'DATA';
+      if (d !== 'DATA' && d !== 'CACHE') {
+        throw new Error(label + ' directory must be DATA or CACHE for a loaded tool.');
+      }
+      return d;
+    };
+    const rel = (p, label) => {
+      if (typeof p !== 'string' || !p) throw new Error(label + ' needs a relative path.');
+      return root + '/' + p;
+    };
+    return Object.freeze({
+      async read(p, opts) {
+        return fs.read(rel(p, 'Phone.fs.read'), { ...(opts || {}), directory: dirOf(opts, 'Phone.fs.read') });
+      },
+      async write(p, data, opts) {
+        return fs.write(rel(p, 'Phone.fs.write'), data, { ...(opts || {}), directory: dirOf(opts, 'Phone.fs.write') });
+      },
+      async uri(p, opts) {
+        return fs.uri(rel(p, 'Phone.fs.uri'), { ...(opts || {}), directory: dirOf(opts, 'Phone.fs.uri') });
+      },
+    });
+  }
+
   // Which Phone calls each named power opens. Anything not listed here is
   // either a normal runtime permission (camera, contacts, …) or harmless.
   const POWER_FUNCTIONS = {
@@ -161,6 +196,7 @@
       if (Phone.control && typeof Phone.control === 'object') {
         safe.control = gateObject(Phone.control, 'control', has, ['status']);
       }
+      if (Phone.fs && typeof Phone.fs === 'object') safe.fs = jailedFs(Phone.fs, ctx.app);
       if (Phone.settings && typeof Phone.settings === 'object') {
         safe.settings = gateObject(Phone.settings, 'settings', has, []);
       }
