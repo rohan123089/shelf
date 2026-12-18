@@ -234,7 +234,17 @@ if (new URLSearchParams(location.search).get('restore') === '1') {
 (async () => {
   try {
     const shell = Store.ns('_shell');
-    if (await shell.get('connectDone', false) || await shell.get('asked', false)) return;
+    // Existing installs that already ran Connect count as welcomed.
+    if (await shell.get('welcomed', false)) return;
+    if (await shell.get('connectDone', false) || await shell.get('asked', false)) {
+      await shell.set('welcomed', true);
+      return;
+    }
+    // First launch: the welcome tour sets everything up and says what Shelf can do.
+    if (!new URLSearchParams(location.search).has('restore')) {
+      location.replace('apps/welcome.html');
+      return;
+    }
     if (!window.Phone) {
       say('Phone layer did not load. Reinstall Shelf from the latest release.');
       return;

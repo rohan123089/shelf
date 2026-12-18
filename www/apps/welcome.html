@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Welcome</title>
+<link rel="stylesheet" href="../lib/shell.css">
+<style>
+  .dots { display: flex; gap: 6px; margin: 14px 0 4px; }
+  .dots i {
+    flex: 1; height: 3px; border-radius: 2px; background: var(--line);
+  }
+  .dots i.on { background: var(--deep); }
+  .stepname {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .09em;
+    text-transform: uppercase; color: var(--muted); margin: 8px 0 0;
+  }
+  .step { display: none; }
+  .step.show { display: block; }
+  .lead { font-size: 16px; line-height: 1.5; margin: 14px 0 6px; }
+  .help { font-size: 13px; color: var(--muted); line-height: 1.5; margin: 0 0 10px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 13px 15px; margin-bottom: 8px;
+  }
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .card b { font-size: 15px; display: block; }
+  .card .meta { font-size: 13px; color: var(--muted); margin-top: 5px; line-height: 1.45; }
+  .state {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .08em;
+    text-transform: uppercase; padding: 3px 7px; border-radius: 2px; white-space: nowrap;
+  }
+  .state.ok { background: #123A33; color: #DCE5E0; }
+  .state.bad { background: transparent; color: var(--tab); border: 1px solid var(--line); }
+  .state.mid { background: var(--drape-in); color: var(--deep); }
+  .row { display: flex; gap: 7px; margin-top: 10px; flex-wrap: wrap; }
+  .row .btn { flex: 1 1 auto; }
+  .msg { font-family: var(--mono); font-size: 11px; margin-top: 8px; min-height: 1.2em; }
+  .msg.ok { color: var(--deep); }
+  .msg.bad { color: var(--tab); }
+  .nav { display: flex; gap: 8px; margin: 22px 0 40px; }
+  .nav .btn { flex: 1 1 auto; text-align: center; }
+  .nav .ghost { flex: 0 0 auto; opacity: .75; }
+  .promise {
+    border-left: 3px solid var(--deep); padding: 4px 0 4px 12px; margin: 16px 0 6px;
+    font-size: 14px; line-height: 1.5;
+  }
+  ol.first { padding-left: 20px; line-height: 1.6; font-size: 14px; margin: 6px 0 10px; }
+  code { font-family: var(--mono); font-size: 12px; }
+</style>
+</head>
+<body>
+
+<header class="mast">
+  <h1>Welcome</h1>
+</header>
+
+<div class="dots" id="dots"></div>
+<p class="stepname" id="stepname"></p>
+
+<!-- 1 · What Shelf is -->
+<section class="step" data-title="What Shelf does">
+  <p class="lead">
+    Shelf lends small HTML tools the powers of real phone software. You write the tool;
+    Shelf lets it notify, remember, know where you are and reach the internet.
+  </p>
+  <div id="caps"></div>
+  <div class="promise">
+    Tools can only go outside through one door, and every trip through it is logged on
+    <b>Activity</b> — where it went and how much, never the contents. Keys and sign-in
+    tokens stay in Shelf; tools never see them.
+  </div>
+  <p class="help" id="capcount"></p>
+</section>
+
+<!-- 2 · Phone permissions -->
+<section class="step" data-title="Phone permissions">
+  <p class="lead">Allow what your tools will need. Android asks once, all in a row.</p>
+  <p class="help">
+    Notifications, calendar, location, camera, contacts, texts, microphone and barcode
+    scanning. You can change any of these later under Connect.
+  </p>
+  <div class="row" style="margin:0 0 12px">
+    <button class="btn" id="ask">Allow phone permissions</button>
+  </div>
+  <div class="msg" id="perm-msg"></div>
+  <div id="perms"></div>
+</section>
+
+<!-- 3 · Special access -->
+<section class="step" data-title="Special access">
+  <p class="lead">Optional. A few powers live in system Settings, not in popups.</p>
+  <p class="help">
+    Tap Enable, switch Shelf on in the Settings page that opens, then come back.
+    Skip any you don't need — a tool will ask the moment it uses one.
+  </p>
+  <div id="reach"></div>
+  <div class="row"><button class="btn" id="reach-refresh">Check again</button></div>
+  <div class="msg" id="reach-msg"></div>
+</section>
+
+<!-- 4 · Accounts -->
+<section class="step" data-title="Accounts">
+  <p class="lead">Optional. Sign in only for the clouds your tools will reach.</p>
+  <p class="help">
+    Calendar, contacts and texts come from the phone itself, not from these.
+    Sign-in tokens stay in Shelf's encrypted vault.
+  </p>
+  <div id="accounts"></div>
+</section>
+
+<!-- 5 · First tool -->
+<section class="step" data-title="Your first tool">
+  <p class="lead">Shelf is ready. Tools are plain HTML files — no rebuild, no store.</p>
+  <ol class="first">
+    <li>Open <b>My files</b> and add an HTML file (or paste one).</li>
+    <li>Tap it on the home screen. It runs with every power you allowed.</li>
+    <li>Edit the file and add it again to update the same tool in place.</li>
+  </ol>
+  <div class="card">
+    <b>Don't have one yet?</b>
+    <div class="meta">
+      Start from <code>examples/counter.html</code>, or open <b>What tools can do → For an AI</b>
+      and copy a prompt into Claude, ChatGPT or Cursor. It describes every power in plain words.
+    </div>
+    <div class="row">
+      <a class="btn" href="manual.html">What tools can do</a>
+      <a class="btn" href="loader.html">My files</a>
+    </div>
+  </div>
+  <div class="card">
+    <b>More setup, any time</b>
+    <div class="meta">
+      AI keys, push from a Pi or Cloud Function, and hub sync live under <b>Connect</b>.
+      Your own API hosts go under <b>Connections</b>.
+    </div>
+  </div>
+</section>
+
+<div class="nav">
+  <button class="btn ghost" id="back" type="button">Back</button>
+  <button class="btn" id="skip" type="button">Skip</button>
+  <button class="btn" id="next" type="button">Next</button>
+</div>
+
+<script src="../lib/guard.js"></script>
+<script src="../lib/store.js"></script>
+<script src="../lib/bus.js"></script>
+<script src="../lib/audit.js"></script>
+<script src="../lib/secrets.js"></script>
+<script src="../lib/services.js"></script>
+<script src="../lib/connections.js"></script>
+<script src="../lib/keys.js"></script>
+<script src="../lib/accounts.js"></script>
+<script src="../lib/net.js"></script>
+<script src="../lib/phone.js"></script>
+<script src="../lib/jobs.js"></script>
+<script src="../lib/outbox.js"></script>
+<script src="../lib/hub.js"></script>
+<script src="../lib/inbox.js"></script>
+<script src="../lib/manual.js"></script>
+<script>
+const shell = Store.ns('_shell');
+const steps = Array.from(document.querySelectorAll('.step'));
+const $ = id => document.getElementById(id);
+const OPTIONAL = new Set([2, 3]);   // steps that offer Skip
+let cur = 0;
+
+/* What Shelf can do — plain words, grouped. Details live in lib/manual.js. */
+const CAPS = [
+  ['Remember things', 'Each tool keeps its own notes on the phone, and can share data with other tools.'],
+  ['Notify and remind', 'Notifications, timed reminders and Clock alarms, even when the tool is closed.'],
+  ['Know your world', 'Calendar, contacts, texts, location, camera, barcode scans and which apps you use.'],
+  ['Reach the internet, safely', 'Call APIs through one logged door. Keys and sign-ins are attached for the tool, never shown to it.'],
+  ['Work in the background', 'Tools declare what to do and when. Shelf runs it while you are away.'],
+  ['Hear from outside', 'Share text into Shelf, or let a Pi or website wake your phone with a push.'],
+  ['Reach other apps', 'Mute notifications, draw an overlay, send you Home, wash the screen gray.'],
+];
+
+function drawCaps() {
+  const box = $('caps');
+  for (const [title, text] of CAPS) {
+    const d = document.createElement('div');
+    d.className = 'card';
+    const b = document.createElement('b'); b.textContent = title;
+    const m = document.createElement('div'); m.className = 'meta'; m.textContent = text;
+    d.append(b, m);
+    box.append(d);
+  }
+  const n = (window.MANUAL || []).length;
+  $('capcount').textContent = n
+    ? n + ' capabilities in total. The full list is under What tools can do.'
+    : 'The full list is under What tools can do.';
+}
+
+/* ---------- permissions ---------- */
+const PERMS = {
+  notifications: 'Notifications', calendar: 'Calendar', location: 'Location',
+  camera: 'Camera', contacts: 'Contacts', messages: 'Messages',
+  microphone: 'Microphone', scan: 'Barcode scan',
+};
+const REACH = {
+  overlay: ['Display over other apps', 'Draw a veil or message above other apps.'],
+  notifyPolicy: ['Notification access', 'Mute other apps\u2019 notifications.'],
+  launch: ['Launch intercept', 'Send you Home when a listed app opens (Accessibility).'],
+  usage: ['Usage access', 'See which apps were in the foreground.'],
+};
+
+function pill(v) {
+  const s = document.createElement('span');
+  const ok = v === 'granted' || v === 'limited';
+  s.className = 'state ' + (ok ? 'ok' : v === 'denied' ? 'bad' : 'mid');
+  s.textContent = ok ? 'on' : v === 'prompt' ? 'not asked' : v === 'unavailable' ? 'n/a' : v;
+  return s;
+}
+
+function card(title, meta, status, extra) {
+  const c = document.createElement('div'); c.className = 'card';
+  const head = document.createElement('div'); head.className = 'card-head';
+  const left = document.createElement('div');
+  const b = document.createElement('b'); b.textContent = title;
+  left.append(b);
+  if (meta) { const m = document.createElement('div'); m.className = 'meta'; m.textContent = meta; left.append(m); }
+  head.append(left, status);
+  c.append(head);
+  if (extra) c.append(extra);
+  return c;
+}
+
+async function status() {
+  if (!window.Phone || !Phone.isNative) return null;
+  try { return await Phone.status(); } catch (_) { return null; }
+}
+
+async function drawPerms() {
+  const box = $('perms'); box.textContent = '';
+  const r = await status();
+  if (!r) {
+    $('perm-msg').className = 'msg bad';
+    $('perm-msg').textContent = 'Permissions need the installed app. You can carry on and do this on the phone.';
+    $('ask').disabled = true;
+    return;
+  }
+  for (const k of Object.keys(PERMS)) box.append(card(PERMS[k], '', pill(r[k] || 'unknown')));
+}
+
+async function drawReach() {
+  const box = $('reach'); box.textContent = '';
+  const r = await status();
+  for (const k of Object.keys(REACH)) {
+    const v = r ? (r[k] || 'unknown') : 'unavailable';
+    let extra = null;
+    if (r && v !== 'granted' && v !== 'limited' && v !== 'unavailable') {
+      extra = document.createElement('div'); extra.className = 'row';
+      const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = 'Enable';
+      b.onclick = async () => {
+        try {
+          await Phone.allow(k);
+          $('reach-msg').className = 'msg ok';
+          $('reach-msg').textContent = 'Turn Shelf on in Settings, come back, then tap Check again.';
+        } catch (e) {
+          $('reach-msg').className = 'msg bad';
+          $('reach-msg').textContent = e.message || String(e);
+        }
+      };
+      extra.append(b);
+    }
+    box.append(card(REACH[k][0], REACH[k][1], pill(v), extra));
+  }
+  if (!r) {
+    $('reach-msg').className = 'msg bad';
+    $('reach-msg').textContent = 'These open Android Settings, so they need the installed app.';
+  }
+}
+
+/* ---------- accounts ---------- */
+async function drawAccounts() {
+  const box = $('accounts'); box.textContent = '';
+  let rows = [];
+  try { rows = await Accounts.list(); } catch (_) {}
+  if (!rows.length) {
+    const p = document.createElement('p'); p.className = 'help';
+    p.textContent = 'No accounts available in this build. Nothing to do here.';
+    box.append(p);
+    return;
+  }
+  for (const a of rows) {
+    const st = document.createElement('span');
+    st.className = 'state ' + (a.connected ? 'ok' : 'bad');
+    st.textContent = a.connected
+      ? ((a.profile && (a.profile.email || a.profile.name)) || 'connected') : 'not signed in';
+    const extra = document.createElement('div');
+    const row = document.createElement('div'); row.className = 'row';
+    const msg = document.createElement('div'); msg.className = 'msg';
+    if (a.hasClientId || a.connected) {
+      const b = document.createElement('button'); b.className = 'btn'; b.type = 'button';
+      b.textContent = a.connected ? 'Sign in again' : a.signInLabel;
+      b.onclick = async () => {
+        msg.className = 'msg ok'; msg.textContent = 'Opening\u2026';
+        try { await Accounts.connect(a.id); drawAccounts(); }
+        catch (e) { msg.className = 'msg bad'; msg.textContent = e.message || String(e); }
+      };
+      row.append(b);
+    } else {
+      msg.className = 'msg'; msg.textContent = 'This build is not set up for ' + a.label + '. See Connect.';
+    }
+    extra.append(row, msg);
+    box.append(card(a.label, a.blurb, st, extra));
+  }
+}
+
+/* ---------- navigation ---------- */
+function render() {
+  steps.forEach((s, i) => s.classList.toggle('show', i === cur));
+  $('dots').textContent = '';
+  steps.forEach((_, i) => { const d = document.createElement('i'); if (i <= cur) d.className = 'on'; $('dots').append(d); });
+  $('stepname').textContent = (cur + 1) + ' of ' + steps.length + ' \u00b7 ' + steps[cur].dataset.title;
+  const last = cur === steps.length - 1;
+  $('back').style.display = cur === 0 ? 'none' : '';
+  $('skip').style.display = OPTIONAL.has(cur) ? '' : 'none';
+  $('next').textContent = last ? 'Go to Shelf' : cur === 0 ? 'Set up' : 'Next';
+  if (cur === 1) drawPerms();
+  if (cur === 2) drawReach();
+  if (cur === 3) drawAccounts();
+  window.scrollTo(0, 0);
+  shell.set('welcomeStep', cur).catch(() => {});
+}
+
+async function finish() {
+  await shell.set('welcomed', true);
+  await shell.set('connectDone', true);
+  location.href = '../index.html';
+}
+
+$('next').onclick = () => { cur < steps.length - 1 ? (cur++, render()) : finish(); };
+$('skip').onclick = () => { cur++; render(); };
+$('back').onclick = () => { if (cur > 0) { cur--; render(); } };
+
+$('reach-refresh').onclick = drawReach;
+$('ask').onclick = async () => {
+  const btn = $('ask'), m = $('perm-msg');
+  btn.disabled = true; m.className = 'msg'; m.textContent = 'Asking\u2026';
+  try {
+    await Phone.ask();
+    await shell.set('asked', true);
+    m.className = 'msg ok'; m.textContent = 'Done. Anything you declined can be changed under Connect.';
+    await drawPerms();
+  } catch (e) {
+    m.className = 'msg bad'; m.textContent = e.message || String(e);
+  } finally { btn.disabled = false; }
+};
+
+drawCaps();
+(async () => {
+  // ?restart=1 replays from the top; otherwise resume where the person left off.
+  const restart = new URLSearchParams(location.search).get('restart') === '1';
+  const saved = restart ? 0 : await shell.get('welcomeStep', 0).catch(() => 0);
+  cur = Math.min(Math.max(+saved || 0, 0), steps.length - 1);
+  render();
+})();
+</script>
+</body>
+</html>
