@@ -854,9 +854,9 @@
       id: 'addHostedSite',
       group: 'APIs',
       title: 'Open a live hosted site in Shelf',
-      plain: 'Register a Firebase (or other) https app to open inside Shelf. The site keeps Firebase/CDN; phone powers go through vendor/shelf-bridge.js (Shelf.notify, Shelf.store, Shelf.net). Browser users hit the same URL without Shelf.',
-      call: "await Incoming.addHostedSite('https://your-app.web.app', { name: 'Monthly Question' })",
-      returns: '{ id, name, url, origin, updated }',
+      plain: 'Register a Firebase (or other) https app to open inside Shelf. This is a person\'s step, not a tool call: adding a site opens a host, so it is done on the My files screen (Open live site), never from tool code. The site keeps Firebase/CDN; phone powers go through vendor/shelf-bridge.js (Shelf.notify, Shelf.store, Shelf.net). Browser users hit the same URL without Shelf.',
+      call: "My files → Open live site → paste https://your-app.web.app (a screen action a person does; tools cannot do this)",
+      returns: 'the site appears in My files and opens with the bridge',
       needs: 'https URL; site must include shelf-bridge.js for Phone/Store/Net',
     },
     {
