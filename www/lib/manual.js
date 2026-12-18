@@ -1402,17 +1402,73 @@
     ].join('\n');
   }
 
-  async function pickAiService() {
-    const order = ['gemini', 'openai', 'anthropic'];
-    for (const id of order) {
-      if (window.Keys && (await Keys.has(id))) return id;
+  const AI_ORDER = ['gemini', 'openai', 'anthropic'];
+  // Used only when the provider's model list can't be read.
+  const AI_FALLBACK_MODEL = {
+    gemini: 'gemini-3.5-flash',
+    openai: 'gpt-4o-mini',
+    anthropic: 'claude-sonnet-5-5',
+  };
+  const modelCache = {};
+
+  /** Every service that has a key, in preference order. */
+  async function aiServicesWithKeys() {
+    const out = [];
+    for (const id of AI_ORDER) {
+      if (window.Keys && (await Keys.has(id))) out.push(id);
     }
-    return null;
+    return out;
+  }
+
+  async function pickAiService() {
+    return (await aiServicesWithKeys())[0] || null;
+  }
+
+  // "gemini-3.5-flash" -> [3,5]; bigger version wins.
+  function versionOf(id) {
+    const m = String(id).match(/(\d+(?:[.-]\d+)*)/);
+    return m ? m[1].split(/[.-]/).map(Number) : [0];
+  }
+  function newer(a, b) {
+    const x = versionOf(a), y = versionOf(b);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      const d = (x[i] || 0) - (y[i] || 0);
+      if (d) return d > 0;
+    }
+    return false;
+  }
+  function newest(ids) {
+    return ids.reduce((best, id) => (best == null || newer(id, best) ? id : best), null);
+  }
+
+  /** Ask the provider which models exist and take the newest suitable one. */
+  async function newestModel(service) {
+    if (modelCache[service]) return modelCache[service];
+    let pick = null;
+    try {
+      const r = await Net.call(service, '/models', { method: 'GET' });
+      if (service === 'anthropic') {
+        const ids = (r.data || []).map(m => m.id).filter(id => /sonnet/.test(id) && !/latest/.test(id));
+        pick = newest(ids);
+      } else if (service === 'openai') {
+        const ids = (r.data || []).map(m => m.id)
+          .filter(id => /^gpt-[\d.]+(-mini)?$/.test(id));
+        pick = newest(ids.filter(id => /-mini$/.test(id))) || newest(ids);
+      } else if (service === 'gemini') {
+        const ids = (r.models || [])
+          .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+          .map(m => String(m.name || '').replace(/^models\//, ''))
+          .filter(id => /^gemini-[\d.]+-flash$/.test(id));
+        pick = newest(ids);
+      }
+    } catch (_) { /* fall back below */ }
+    return (modelCache[service] = pick || AI_FALLBACK_MODEL[service]);
   }
 
   async function callMetaLlm(service, system, user) {
+    const model = await newestModel(service);
     if (service === 'gemini') {
-      const r = await Net.call('gemini', '/models/gemini-3.5-flash:generateContent', {
+      const r = await Net.call('gemini', '/models/' + model + ':generateContent', {
         method: 'POST',
         body: {
           contents: [{ role: 'user', parts: [{ text: system + '\n\n---\n\n' + user }] }],
@@ -1428,7 +1484,7 @@
     if (service === 'openai') {
       const r = await Net.call('openai', '/chat/completions', {
         body: {
-          model: 'gpt-4o-mini',
+          model,
           messages: [
             { role: 'system', content: system },
             { role: 'user', content: user },
@@ -1440,7 +1496,7 @@
     if (service === 'anthropic') {
       const r = await Net.call('anthropic', '/messages', {
         body: {
-          model: 'claude-sonnet-4-5',
+          model,
           max_tokens: 4096,
           system,
           messages: [{ role: 'user', content: user }],
@@ -1449,6 +1505,24 @@
       return (r.content || []).map(c => c.text || '').join('').trim();
     }
     throw new Error('Unknown AI service: ' + service);
+  }
+
+  /** Try each keyed service in turn; a dead key or retired model moves on to the next. */
+  async function callMetaLlmAny(system, user) {
+    const services = await aiServicesWithKeys();
+    if (!services.length) return null;
+    const failures = [];
+    for (const service of services) {
+      try {
+        const text = await callMetaLlm(service, system, user);
+        if (text) return { service, text };
+        failures.push(service + ': empty reply');
+      } catch (err) {
+        delete modelCache[service];       // re-check the model list next time
+        failures.push(service + ': ' + (err.message || err));
+      }
+    }
+    throw new Error('Write prompt failed. ' + failures.join(' · '));
   }
 
   /**
@@ -1523,8 +1597,7 @@
       const problem = ((opts && opts.problem) || '').trim();
       if (!problem) throw new Error('Describe the problem you want the tool to solve.');
 
-      const service = await pickAiService();
-      if (!service) {
+      if (!(await pickAiService())) {
         throw new Error('Add a Gemini, OpenAI, or Claude key under Connect → Advanced to write a tailored prompt.');
       }
       if (!window.Net) throw new Error('Net is not available.');
@@ -1539,8 +1612,10 @@
         kind === 'live' ? hardRulesLive() : kind === 'fix' ? hardRulesFix() : hardRulesHtml(),
       ].join('\n');
 
-      const raw = await callMetaLlm(service, system, user);
-      if (!raw) throw new Error('The AI returned an empty reply. Try again.');
+      const reply = await callMetaLlmAny(system, user);
+      if (!reply) throw new Error('The AI returned an empty reply. Try again.');
+      const service = reply.service;
+      const raw = reply.text;
 
       let plan = raw;
       let builder = raw;

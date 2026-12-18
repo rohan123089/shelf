@@ -69,4 +69,36 @@ describe('SHELF_AI prompts', () => {
     assert.match(r.text, /CAPABILITIES \(from lib\/manual\.js/);
     assert.ok(r.text.indexOf('CAPABILITIES') > r.text.indexOf('BUILDER_PROMPT'));
   });
+
+  it('picks the newest model from the provider list', async () => {
+    const win = loadManual();
+    win.Keys = { async has(id) { return id === 'anthropic'; } };
+    let used;
+    win.Net = {
+      async call(service, path, opts) {
+        if (path === '/models') {
+          return { data: [{ id: 'claude-sonnet-4-5' }, { id: 'claude-sonnet-5-5' }, { id: 'claude-opus-9' }] };
+        }
+        used = opts.body.model;
+        return { content: [{ text: '## PLAN\nx\n## BUILDER_PROMPT\ny' }] };
+      },
+    };
+    await win.SHELF_AI.draft({ kind: 'html', problem: 'water plants' });
+    assert.equal(used, 'claude-sonnet-5-5');
+  });
+
+  it('falls back to the next keyed service when the first fails', async () => {
+    const win = loadManual();
+    win.Keys = { async has() { return true; } };
+    win.Net = {
+      async call(service, path) {
+        if (path === '/models') throw new Error('no list');
+        if (service === 'gemini') throw new Error('That key was rejected (400).');
+        if (service === 'openai') return { choices: [{ message: { content: '## PLAN\na\n## BUILDER_PROMPT\nb' } }] };
+        throw new Error('unreachable');
+      },
+    };
+    const r = await win.SHELF_AI.draft({ kind: 'html', problem: 'water plants' });
+    assert.equal(r.service, 'openai');
+  });
 });
