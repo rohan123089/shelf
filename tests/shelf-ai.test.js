@@ -101,4 +101,13 @@ describe('SHELF_AI prompts', () => {
     const r = await win.SHELF_AI.draft({ kind: 'html', problem: 'water plants' });
     assert.equal(r.service, 'openai');
   });
+
+  it('geminiAppPrompt + assemble work with no key', () => {
+    const { SHELF_AI } = loadManual();
+    const ask = SHELF_AI.geminiAppPrompt({ kind: 'html', problem: 'water plants' });
+    assert.match(ask, /water plants/);
+    const r = SHELF_AI.assemble({ kind: 'html', reply: '## PLAN\nx\n## BUILDER_PROMPT\ny' });
+    assert.match(r.text, /CAPABILITIES \(from lib\/manual\.js/);
+    assert.throws(() => SHELF_AI.assemble({ reply: ' ' }), /Paste the reply/);
+  });
 });

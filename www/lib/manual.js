@@ -1602,44 +1602,67 @@
       }
       if (!window.Net) throw new Error('Net is not available.');
 
-      const k = kindMeta(kind);
-      const system = metaSystem(kind);
-      const user = [
-        'User problem:',
-        problem,
-        '',
-        'Base hard rules for this kind (embed the substance in BUILDER_PROMPT):',
-        kind === 'live' ? hardRulesLive() : kind === 'fix' ? hardRulesFix() : hardRulesHtml(),
-      ].join('\n');
+      const { system, user } = metaPrompt(kind, problem);
 
       const reply = await callMetaLlmAny(system, user);
       if (!reply) throw new Error('The AI returned an empty reply. Try again.');
-      const service = reply.service;
-      const raw = reply.text;
+      return { service: reply.service, ...assemblePacket(kind, reply.text) };
+    },
 
-      let plan = raw;
-      let builder = raw;
-      const split = raw.split(/##\s*BUILDER_PROMPT\b/i);
-      if (split.length >= 2) {
-        plan = split[0].replace(/^##\s*PLAN\b/i, '').trim();
-        builder = split.slice(1).join('## BUILDER_PROMPT').trim();
-      }
+    /**
+     * No-key route: one block of text to give the Gemini app (power-button
+     * assistant, share sheet). Paste its reply into assemble().
+     */
+    geminiAppPrompt(opts) {
+      const kind = (opts && opts.kind) || 'html';
+      const problem = ((opts && opts.problem) || '').trim();
+      if (!problem) throw new Error('Describe the problem you want the tool to solve.');
+      const { system, user } = metaPrompt(kind, problem);
+      return system + '\n\n---\n\n' + user;
+    },
 
-      const packet = [
-        '## PLAN',
-        plan,
-        '',
-        '## BUILDER_PROMPT',
-        '(Copy everything from here through the end of CAPABILITIES into your builder AI.)',
-        '',
-        builder,
-        '',
-        '---',
-        'The following CAPABILITIES list is complete and authoritative. The builder AI must use it in full.',
-        capabilityAppendix(k.forLive),
-      ].join('\n');
-
-      return { service, text: packet, plan, builder };
+    /** Turn a pasted reply (from the Gemini app or any AI) into the full packet. */
+    assemble(opts) {
+      const raw = ((opts && opts.reply) || '').trim();
+      if (!raw) throw new Error('Paste the reply first.');
+      return assemblePacket((opts && opts.kind) || 'html', raw);
     },
   };
+
+  function metaPrompt(kind, problem) {
+    const system = metaSystem(kind);
+    const user = [
+      'User problem:',
+      problem,
+      '',
+      'Base hard rules for this kind (embed the substance in BUILDER_PROMPT):',
+      kind === 'live' ? hardRulesLive() : kind === 'fix' ? hardRulesFix() : hardRulesHtml(),
+    ].join('\n');
+    return { system, user };
+  }
+
+  function assemblePacket(kind, raw) {
+    const k = kindMeta(kind);
+    let plan = raw;
+    let builder = raw;
+    const split = raw.split(/##\s*BUILDER_PROMPT\b/i);
+    if (split.length >= 2) {
+      plan = split[0].replace(/^##\s*PLAN\b/i, '').trim();
+      builder = split.slice(1).join('## BUILDER_PROMPT').trim();
+    }
+    const packet = [
+      '## PLAN',
+      plan,
+      '',
+      '## BUILDER_PROMPT',
+      '(Copy everything from here through the end of CAPABILITIES into your builder AI.)',
+      '',
+      builder,
+      '',
+      '---',
+      'The following CAPABILITIES list is complete and authoritative. The builder AI must use it in full.',
+      capabilityAppendix(k.forLive),
+    ].join('\n');
+    return { text: packet, plan, builder };
+  }
 })();

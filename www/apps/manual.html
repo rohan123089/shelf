@@ -355,6 +355,14 @@ function buildBrief() {
           : 'Add a Gemini, OpenAI, or Claude key under Connect → Advanced to enable Write prompt. Copy rules below always work.'
       }</p>
       <pre class="ai-draft-out" id="ai-draft-out" hidden></pre>
+      <div class="acts" style="margin-top:12px">
+        <button type="button" class="btn" id="ai-gemini-app">Ask the Gemini app (no key)</button>
+      </div>
+      <p class="ai-hint">Copies the request and opens the share sheet — pick Gemini. Then paste its reply here.</p>
+      <textarea class="ai-field" id="ai-reply" rows="4" placeholder="Paste Gemini's reply"></textarea>
+      <div class="acts" style="margin-top:10px">
+        <button type="button" class="btn" id="ai-paste-build">Build prompt from reply</button>
+      </div>
     </div>
 
     <div class="group">Copy rules (always available)</div>
@@ -426,6 +434,40 @@ function buildBrief() {
     } finally {
       writeBtn.disabled = !(await SHELF_AI.pickAiService());
     }
+  };
+
+  function showDraft(r, how) {
+    lastDraft = r.text;
+    outEl.textContent = r.text;
+    outEl.hidden = false;
+    copyDraftBtn.hidden = false;
+    hintEl.textContent = how + ' Copy into your builder AI. Full capabilities are included at the end.';
+  }
+
+  document.getElementById('ai-gemini-app').onclick = async () => {
+    try {
+      const text = SHELF_AI.geminiAppPrompt({
+        kind: document.getElementById('ai-kind').value,
+        problem: document.getElementById('ai-problem').value,
+      });
+      try { await navigator.clipboard.writeText(text); } catch (_) {}
+      if (window.Phone && Phone.isNative && Phone.share) {
+        await Phone.share(text);
+        say('Pick Gemini, then paste its reply below.');
+      } else {
+        say('Copied. Open Gemini, paste, then paste its reply below.');
+      }
+    } catch (err) { say(err.message || String(err)); }
+  };
+
+  document.getElementById('ai-paste-build').onclick = async () => {
+    try {
+      let reply = document.getElementById('ai-reply').value;
+      if (!reply.trim() && window.Phone && Phone.isNative) reply = (await Phone.paste()) || '';
+      const r = SHELF_AI.assemble({ kind: document.getElementById('ai-kind').value, reply });
+      showDraft(r, 'Built from the pasted reply.');
+      say('Prompt ready — copy it into your builder AI.');
+    } catch (err) { say(err.message || String(err)); }
   };
 
   copyDraftBtn.onclick = () => {
