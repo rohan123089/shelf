@@ -25,6 +25,7 @@ list. That list is the shell's controls and it stays closed.
 | `gmail-inbox.html` | List Gmail via `Net.call('gmail', …)` (Connect → Google) |
 | `share-receiver.html` | Minimal share demo (`application/shelf-share`) |
 | `shelf-inbox.html` | Catch-all inbox — Share / select text / paste / pick CSV (Keep, Claude, banks, RCS text) |
+| `focus.html` | Block or redirect apps on a schedule — all policy in the file; Shelf only enforces (`Phone.launchRules` / `launchLock` / `apps`) |
 
 ### APIs in one minute
 

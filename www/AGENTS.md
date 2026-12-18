@@ -743,6 +743,27 @@ await Phone.launchStatus();
 await Phone.launchDisarm();
 ```
 
+**Rules, redirect and lock (all policy lives in the tool).** Shelf stores what the tool
+hands it and enforces it natively with no WebView. It decides nothing: not which apps,
+not the hours, not the destination, not how strict the lock is.
+
+```js
+await Phone.launchRules([{                      // replaces all rules
+  id: 'morning-social',
+  packages: ['com.instagram.android', 'com.facebook.katana'],
+  days: [1,2,3,4,5],                            // 0 Sun … 6 Sat; omit = every day
+  from: '06:00', to: '12:00',                   // omit = all day; to < from wraps midnight
+  until: Date.now() + 7 * 864e5,                // optional expiry
+  action: { open: { package: 'com.ichi2.anki' } }, // or 'home' | { open: { path, id } } (a Shelf tool)
+}]);
+await Phone.launchRulesClear();
+await Phone.launchLock({ until: Date.now() + 6 * 36e5, blockSettings: true }); // extend-only
+const list = await Phone.apps();                // [{ packageName, label }] for a picker
+```
+
+While locked, `launchRules` / `launchRulesClear` / `launchArm` / `launchDisarm` are refused.
+Uninstalling Shelf or safe mode still gets around it. See `examples/focus.html`.
+
 Hard doors and soft doors alike go through `Phone.requireDoor(name)` when an API
 needs them (APIs call it for you). Reach doors open system Settings; Phone doors
 use the normal Android popup. No silent grant.

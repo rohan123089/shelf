@@ -128,4 +128,62 @@ describe('Phone launch + display doors', () => {
     assert.equal(await win.Phone.grayscale(), null);
     assert.equal(await win.Phone.settingsOpen('display'), null);
   });
+
+  it('launchRules normalizes times/actions and audits counts only', async () => {
+    let sent = null;
+    const { win, writes } = loadPhone({
+      Launch: {
+        checkPermissions: async () => ({ launch: 'granted' }),
+        requestPermissions: async () => ({ launch: 'granted' }),
+        setRules: async ({ rules }) => { sent = rules; return { ok: true, ruleCount: rules.length }; },
+      },
+    });
+    await win.Phone.launchRules([{
+      id: 'am', packages: ['com.secret.app'], days: [1, 2], from: '06:00', to: '12:30',
+      action: { open: { package: 'com.ichi2.anki' } },
+    }, { packages: ['com.other'], action: { open: { path: 'apps/run.html?id=x', id: 'x' } } }]);
+    assert.equal(sent[0].from, 360);
+    assert.equal(sent[0].to, 750);
+    assert.equal(sent[0].action, 'open');
+    assert.equal(sent[0].openPackage, 'com.ichi2.anki');
+    assert.equal(sent[1].from, -1);
+    assert.equal(sent[1].openPath, 'apps/run.html?id=x');
+    const w = writes.find(l => l.action === 'launch-rules');
+    assert.equal(w.out, 2);
+    assert.equal(JSON.stringify(w).includes('com.secret'), false);
+  });
+
+  it('launchRules rejects bad input before touching the plugin', async () => {
+    const { win } = loadPhone({
+      Launch: {
+        checkPermissions: async () => ({ launch: 'granted' }),
+        setRules: async () => { throw new Error('should not be called'); },
+      },
+    });
+    const L = win.Phone.launchRules;
+    await assert.rejects(() => L([{ packages: [] }]), /at least one package/);
+    await assert.rejects(() => L([{ packages: ['a'], from: '25:00', to: '06:00' }]), /HH:MM/);
+    await assert.rejects(() => L([{ packages: ['a'], from: '06:00' }]), /both from and to/);
+    await assert.rejects(() => L([{ packages: ['a'], days: [7] }]), /Sunday/);
+    await assert.rejects(() => L([{ packages: ['a'], action: { open: { path: '/x' } } }]), /relative/);
+    await assert.rejects(() => L([{ packages: ['a'], action: { open: {} } }]), /action must be/);
+  });
+
+  it('launchLock needs a future time; apps lists from the plugin', async () => {
+    let locked = null;
+    const { win } = loadPhone({
+      Launch: {
+        checkPermissions: async () => ({ launch: 'granted' }),
+        requestPermissions: async () => ({ launch: 'granted' }),
+        lock: async (o) => { locked = o; return { ok: true, locked: true, lockedUntil: o.until }; },
+        apps: async () => ({ apps: [{ packageName: 'a', label: 'A' }] }),
+      },
+    });
+    await assert.rejects(() => win.Phone.launchLock({ until: Date.now() - 1 }), /future/);
+    const until = Date.now() + 1e6;
+    await win.Phone.launchLock({ until, blockSettings: true });
+    assert.equal(locked.until, until);
+    assert.equal(locked.blockSettings, true);
+    assert.deepEqual(await win.Phone.apps(), [{ packageName: 'a', label: 'A' }]);
+  });
 });

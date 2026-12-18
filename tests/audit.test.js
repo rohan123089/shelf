@@ -16,6 +16,7 @@ const PHONE_ACTIONS = [
   'usage', 'usageActive',
   'notifyMute', 'notifyUnmute', 'overlayShow', 'overlayHide',
   'launchArm', 'launchDisarm', 'launchStatus', 'launchIntercept',
+  'launchRules', 'launchRulesClear', 'launchLock', 'apps',
   'settingsOpen', 'grayscale', 'grayscaleLevel',
   'saveFile', 'pickFile', 'onAppUrl',
   'share', 'shareFile', 'tap', 'open', 'dial', 'text',

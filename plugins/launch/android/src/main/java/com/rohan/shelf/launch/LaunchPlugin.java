@@ -3,6 +3,8 @@ package com.rohan.shelf.launch;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.provider.Settings;
 import android.text.TextUtils;
 
@@ -13,7 +15,11 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -57,6 +63,9 @@ public class LaunchPlugin extends Plugin {
         ret.put("armed", LaunchState.isArmed(ctx));
         ret.put("packageCount", LaunchState.packageCount(ctx));
         ret.put("action", LaunchState.action(ctx));
+        ret.put("ruleCount", LaunchState.ruleCount(ctx));
+        ret.put("locked", LaunchState.isLocked(ctx));
+        ret.put("lockedUntil", LaunchState.isLocked(ctx) ? LaunchState.lockUntil(ctx) : 0);
         return ret;
     }
 
@@ -104,6 +113,7 @@ public class LaunchPlugin extends Plugin {
      */
     @PluginMethod
     public void arm(PluginCall call) {
+        if (rejectIfLocked(call)) return;
         if (!hasAccessibilityAccess()) {
             call.reject(
                 "Accessibility is off. Tap Set up, or call Phone.allow('launch') and enable Shelf launch intercept."
@@ -141,9 +151,90 @@ public class LaunchPlugin extends Plugin {
 
     @PluginMethod
     public void disarm(PluginCall call) {
+        if (rejectIfLocked(call)) return;
         LaunchState.disarm(getContext());
         JSObject ret = statusObject();
         ret.put("ok", true);
+        call.resolve(ret);
+    }
+
+    private boolean rejectIfLocked(PluginCall call) {
+        if (!LaunchState.isLocked(getContext())) return false;
+        call.reject("Launch policy is locked until " + LaunchState.lockUntil(getContext()) + " (epoch ms).");
+        return true;
+    }
+
+    /**
+     * Replace every rule. Each rule: { id, packages[], days[0-6], from, to (minutes),
+     * until (epoch ms), action: "home"|"open", openPackage | openPath [, openId] }.
+     * The tool decides all of it; this only stores and enforces.
+     */
+    @PluginMethod
+    public void setRules(PluginCall call) {
+        if (rejectIfLocked(call)) return;
+        if (!hasAccessibilityAccess()) {
+            call.reject("Accessibility is off. Tap Set up, or call Phone.allow('launch') and enable Shelf launch intercept.");
+            return;
+        }
+        JSArray arr = call.getArray("rules");
+        JSONArray out = arr == null ? new JSONArray() : arr;
+        LaunchState.setRules(getContext(), out);
+        JSObject ret = statusObject();
+        ret.put("ok", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void clearRules(PluginCall call) {
+        if (rejectIfLocked(call)) return;
+        LaunchState.setRules(getContext(), new JSONArray());
+        JSObject ret = statusObject();
+        ret.put("ok", true);
+        call.resolve(ret);
+    }
+
+    /** Freeze policy until a time. Can be extended, never shortened. */
+    @PluginMethod
+    public void lock(PluginCall call) {
+        Long until = call.getLong("until");
+        if (until == null || until <= System.currentTimeMillis()) {
+            call.reject("lock needs an `until` time in the future (epoch ms).");
+            return;
+        }
+        long existing = LaunchState.isLocked(getContext()) ? LaunchState.lockUntil(getContext()) : 0;
+        if (until < existing) {
+            call.reject("Lock can be extended, not shortened.");
+            return;
+        }
+        boolean blockSettings = Boolean.TRUE.equals(call.getBoolean("blockSettings", false));
+        if (LaunchState.isLocked(getContext()) && !blockSettings && LaunchState.lockBlocksSettings(getContext())) {
+            blockSettings = true; // cannot loosen while locked
+        }
+        LaunchState.lock(getContext(), until, blockSettings);
+        JSObject ret = statusObject();
+        ret.put("ok", true);
+        call.resolve(ret);
+    }
+
+    /** Launchable apps, so a tool can offer a picker. Labels + package names. */
+    @PluginMethod
+    public void apps(PluginCall call) {
+        PackageManager pm = getContext().getPackageManager();
+        Intent main = new Intent(Intent.ACTION_MAIN);
+        main.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> list = pm.queryIntentActivities(main, 0);
+        JSArray out = new JSArray();
+        Set<String> seen = new HashSet<>();
+        for (ResolveInfo ri : list) {
+            String pkg = ri.activityInfo.packageName;
+            if (!seen.add(pkg)) continue;
+            JSObject o = new JSObject();
+            o.put("packageName", pkg);
+            o.put("label", String.valueOf(ri.loadLabel(pm)));
+            out.put(o);
+        }
+        JSObject ret = new JSObject();
+        ret.put("apps", out);
         call.resolve(ret);
     }
 

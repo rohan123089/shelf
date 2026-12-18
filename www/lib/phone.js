@@ -624,6 +624,118 @@
     return launchArm(opts);
   }
 
+  /* ---- launch rules: the tool supplies ALL policy; Shelf stores + enforces ----
+   *
+   *   await Phone.launchRules([{
+   *     id: 'morning-social',
+   *     packages: ['com.instagram.android', 'com.facebook.katana'],
+   *     days: [1,2,3,4,5],            // 0 = Sun … 6 = Sat; omit = every day
+   *     from: '06:00', to: '12:00',   // omit = all day; to < from wraps midnight
+   *     until: Date.now() + 7 * 864e5,// optional expiry
+   *     action: 'home',               // or { open: { package } } | { open: { path, id } }
+   *   }]);
+   */
+  function hhmm(v, what) {
+    if (v == null || v === '') return -1;
+    if (typeof v === 'number' && v >= 0 && v < 1440) return Math.floor(v);
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(v));
+    if (!m || +m[1] > 23 || +m[2] > 59) {
+      throw new Error('Launch rule ' + what + ' must be "HH:MM". Got ' + JSON.stringify(v) + '.');
+    }
+    return +m[1] * 60 + +m[2];
+  }
+
+  function normalizeLaunchRule(r, i) {
+    if (!r || typeof r !== 'object') throw new Error('Launch rule ' + i + ' must be an object.');
+    const packages = (Array.isArray(r.packages) ? r.packages : []).filter(Boolean).map(String);
+    if (!packages.length) throw new Error('Launch rule ' + i + ' needs at least one package.');
+    const days = (Array.isArray(r.days) ? r.days : []).map(Number);
+    if (days.some(d => !Number.isInteger(d) || d < 0 || d > 6)) {
+      throw new Error('Launch rule ' + i + ' days must be 0 (Sunday) to 6 (Saturday).');
+    }
+    const from = hhmm(r.from, 'from');
+    const to = hhmm(r.to, 'to');
+    if ((from < 0) !== (to < 0)) throw new Error('Launch rule ' + i + ' needs both from and to, or neither.');
+    const out = {
+      id: String(r.id || ('rule-' + i)), packages, days, from, to,
+      until: r.until ? Number(r.until) : 0, action: 'home',
+    };
+    const a = r.action;
+    if (a && a !== 'home') {
+      const open = a.open || a;
+      if (!open || typeof open !== 'object' || (!open.package && !open.path)) {
+        throw new Error('Launch rule ' + i + ' action must be "home" or { open: { package } | { path } }.');
+      }
+      if (open.path && String(open.path).startsWith('/')) {
+        throw new Error('Launch rule ' + i + ' open.path must be relative (no leading /).');
+      }
+      out.action = 'open';
+      out.openPackage = open.package ? String(open.package) : '';
+      out.openPath = open.path ? String(open.path) : '';
+      out.openId = open.id ? String(open.id) : '';
+    }
+    return out;
+  }
+
+  async function launchRules(rules) {
+    const L = plugin('Launch');
+    const list = (Array.isArray(rules) ? rules : []).map(normalizeLaunchRule);
+    if (!L || !L.setRules) {
+      warn('launchRules');
+      if (isNative) throw new Error('This build has no launch rules. Update Shelf, then try again.');
+      return null;
+    }
+    await requireDoor('launch');
+    const r = await L.setRules({ rules: list });
+    shelfAudit().write({
+      kind: 'phone', action: 'launch-rules', target: 'launch', dir: 'local', out: list.length,
+    });
+    return r || { ok: true, ruleCount: list.length };
+  }
+
+  async function launchRulesClear() {
+    const L = plugin('Launch');
+    if (!L || !L.clearRules) {
+      warn('launchRulesClear');
+      return { ok: true, ruleCount: 0 };
+    }
+    const r = await L.clearRules();
+    shelfAudit().write({ kind: 'phone', action: 'launch-rules-clear', target: 'launch', dir: 'local' });
+    return r || { ok: true, ruleCount: 0 };
+  }
+
+  /** Freeze launch policy until `until` (Date | ms). Extend only, never shorten. */
+  async function launchLock({ until, blockSettings = false } = {}) {
+    const L = plugin('Launch');
+    const ms = until instanceof Date ? until.getTime() : Number(until);
+    if (!ms || ms <= Date.now()) throw new Error('launchLock needs an `until` time in the future.');
+    if (!L || !L.lock) {
+      warn('launchLock');
+      if (isNative) throw new Error('This build has no launch lock. Update Shelf, then try again.');
+      return null;
+    }
+    await requireDoor('launch');
+    const r = await L.lock({ until: ms, blockSettings: !!blockSettings });
+    shelfAudit().write({
+      kind: 'phone', action: 'launch-lock', target: 'launch', dir: 'local',
+      note: blockSettings ? 'settings' : 'policy',
+    });
+    return r;
+  }
+
+  /** Launchable apps → [{ packageName, label }], for a picker. */
+  async function apps() {
+    const L = plugin('Launch');
+    if (!L || !L.apps) {
+      warn('apps');
+      return [];
+    }
+    const r = await L.apps();
+    const list = (r && r.apps) || [];
+    shelfAudit().write({ kind: 'phone', action: 'apps', target: 'launcher', dir: 'local', in: list.length });
+    return list;
+  }
+
   /* ---------- display / settings (grayscale + open screens) ----------
      Opening a settings screen needs no special grant.
      System grayscale write needs WRITE_SECURE_SETTINGS (adb pm grant). */
@@ -2002,6 +2114,7 @@
     notifyMute, notifyUnmute,
     overlayShow, overlayHide,
     launchArm, launchDisarm, launchStatus, launchIntercept,
+    launchRules, launchRulesClear, launchLock, apps,
     settingsOpen, grayscale, grayscaleLevel,
     saveFile, pickFile, fs, secure, onAppUrl,
     share, shareFile, tap, open, dial, text,
