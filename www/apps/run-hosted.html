@@ -177,7 +177,7 @@ function wireEscape() {
     }
   } catch (_) {}
 
-  ShelfBridge.listen({ allowedOrigin: origin, targetWindow: frame.contentWindow });
+  ShelfBridge.listen({ allowedOrigin: origin, targetWindow: frame.contentWindow, appId: app.id });
 
   frame.src = app.url;
 })();

@@ -116,10 +116,8 @@
    * short plain strings, validated here, never rendered as HTML.
    *   { "icon": "⏱", "color": "#C45C26", "title": "Focus", "note": "Pomodoro" }
    */
-  function parseShelfTile(html) {
-    const blocks = parseScriptBlocks(html, 'application/shelf-tile');
-    if (!blocks.length || !blocks[0] || typeof blocks[0] !== 'object' || Array.isArray(blocks[0])) return null;
-    const raw = blocks[0];
+  function normalizeTile(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const clip = (v, n) => Array.from(String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').trim()).slice(0, n).join('');
     const tile = {};
     const icon = clip(raw.icon, 3);
@@ -132,6 +130,28 @@
     const note = clip(raw.note, 24);
     if (note) tile.note = note;
     return Object.keys(tile).length ? tile : null;
+  }
+
+  function parseShelfTile(html) {
+    const blocks = parseScriptBlocks(html, 'application/shelf-tile');
+    return blocks.length ? normalizeTile(blocks[0]) : null;
+  }
+
+  /**
+   * A live site sets its own tile through the bridge (Shelf.tile). The bridge
+   * only passes the id of the site it is bound to, so a site can style only
+   * its own box.
+   */
+  async function setTile(id, raw) {
+    const tile = normalizeTile(raw);
+    const all = await files();
+    const i = all.findIndex(f => f.id === id);
+    if (i < 0) throw new Error('That site is not in My files.');
+    if (JSON.stringify(all[i].tile || null) !== JSON.stringify(tile)) {
+      if (tile) all[i].tile = tile; else delete all[i].tile;
+      await appsDb().set('files', all);
+    }
+    return tile;
   }
 
   /**
@@ -768,6 +788,8 @@
     parseShelfSource,
     parseShelfNeed,
     parseShelfTile,
+    normalizeTile,
+    setTile,
     applyShelfNeeds,
     parseShelfManifest,
     applyShelfManifest,

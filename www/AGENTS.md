@@ -248,6 +248,11 @@ All four are optional: `icon` is an emoji or up to 3 characters, `color` is `#RG
 text only. My files saves it with the file; a tool with no block gets a colour and initial
 from its name.
 
+A **live site** sets its tile through the bridge: `await Shelf.tile({ icon, color, title, note })`,
+or the same JSON in a `<script type="application/shelf-tile">` block in its page, which
+`shelf-bridge.js` applies when the site opens inside Shelf. It can only style its own box, and
+the look shows after the first open.
+
 **Add to home screen** (phone only) asks Android to put a launcher shortcut for that
 tool. Tap it later and Shelf opens that file. See `Phone.pinHome`.
 

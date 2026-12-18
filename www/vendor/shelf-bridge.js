@@ -170,6 +170,17 @@
 
     call: call,
 
+    /**
+     * How this site's tile looks on the Shelf home screen. All optional.
+     *   Shelf.tile({ icon: '🌱', color: '#5A6B4E', title: 'Garden', note: 'Soil + frost' });
+     * Or put the same JSON in the page once:
+     *   <script type="application/shelf-tile">{ "icon": "🌱", "color": "#5A6B4E" }</script>
+     * and it is applied automatically when the site opens inside Shelf.
+     */
+    tile: function (spec) {
+      return call('Shelf.tile', [spec || {}]);
+    },
+
     data: {
       get: dataGet,
     },
@@ -394,4 +405,20 @@
   });
 
   root.Shelf = Shelf;
+
+  // A <script type="application/shelf-tile"> block in the page is applied on open.
+  try {
+    var doc = root.document;
+    if (doc && embedded()) {
+      var applyTile = function () {
+        var el = doc.querySelector('script[type="application/shelf-tile"]');
+        if (!el) return;
+        var spec;
+        try { spec = JSON.parse(el.textContent); } catch (_) { return; }
+        Shelf.tile(spec).catch(function () {});
+      };
+      if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', applyTile);
+      else applyTile();
+    }
+  } catch (_) {}
 })(typeof window !== 'undefined' ? window : this);

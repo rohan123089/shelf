@@ -28,6 +28,13 @@ if (info.embedded) {
 You do **not** need a Firestore Connection in Shelf for sync when the live site uses the
 Firebase SDK. Bridge notifications are local (Shelf → Android), not FCM.
 
+## Tile look on the Shelf home screen
+
+Give the site its own box: `await Shelf.tile({ icon: '🌱', color: '#5A6B4E', title: 'Garden', note: 'Soil + frost' })`,
+or add `<script type="application/shelf-tile">{ "icon": "🌱", "color": "#5A6B4E" }</script>` to the page and
+`shelf-bridge.js` applies it when the site opens inside Shelf. All fields are optional. The look shows after the
+first open, and a site can only style its own box.
+
 ## Google / Firebase Auth inside Shelf
 
 **Sites you did not build:** Shelf cannot change their Google login. Use **Browser**

@@ -103,7 +103,7 @@
     } catch (_) {}
   }
 
-  async function runOp(op, args) {
+  async function runOp(op, args, ctx) {
     args = Array.isArray(args) ? args : [];
 
     if (op === 'Shelf.ping' || op === 'ping') {
@@ -112,6 +112,13 @@
         isNative: !!(window.Phone && Phone.isNative),
         app: window.__app || null,
       };
+    }
+
+    if (op === 'Shelf.tile') {
+      // Look of this site's own tile on the home screen. Presentation only.
+      if (!ctx || !ctx.appId) throw new Error('Shelf.tile only works for a site opened from My files.');
+      if (!window.Incoming || !Incoming.setTile) throw new Error('Tiles are not available.');
+      return await Incoming.setTile(ctx.appId, args[0]);
     }
 
     if (PHONE_OPS[op]) {
@@ -229,7 +236,7 @@
    * Start listening. allowedOrigin is the https origin of the iframe site
    * (e.g. https://ask-a-question-56c20.web.app).
    */
-  function listen({ allowedOrigin, targetWindow } = {}) {
+  function listen({ allowedOrigin, targetWindow, appId } = {}) {
     if (!allowedOrigin) throw new Error('Bridge needs allowedOrigin.');
     const origin = String(allowedOrigin).replace(/\/$/, '');
 
@@ -243,7 +250,7 @@
       const id = data.id;
       const op = data.op;
       try {
-        const result = await runOp(op, data.args);
+        const result = await runOp(op, data.args, { appId });
         reply(ev.source, ev.origin, id, { ok: true, result, reply: true });
         if (window.Audit && Audit.write) {
           Audit.write({

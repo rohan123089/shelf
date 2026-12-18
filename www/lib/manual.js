@@ -788,6 +788,15 @@
       needs: 'My files save; color as #RGB or #RRGGBB',
     },
     {
+      id: 'shelf-tile-live',
+      group: 'Data',
+      title: 'Live site: choose its tile look',
+      plain: 'A live site sets its own home-screen box with Shelf.tile({ icon, color, title, note }), or by putting a shelf-tile JSON block in its page, which shelf-bridge.js applies when the site opens inside Shelf. A site can only style its own box. The look appears after the first time the site is opened.',
+      call: "await Shelf.tile({ icon: '🌱', color: '#5A6B4E', title: 'Garden', note: 'Soil + frost' });",
+      returns: 'the cleaned tile that was saved, or null',
+      needs: 'Open live site; shelf-bridge.js in the hosted project',
+    },
+    {
       id: 'shelf-need',
       group: 'APIs',
       title: 'Declare a connection the tool needs',
