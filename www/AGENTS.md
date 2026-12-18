@@ -82,7 +82,7 @@ one namespace, guarded handlers, a built-in API call, a phone call that fails re
 The shell may contain only plumbing and the screens that operate it:
 
 `lib/` — store, bus, phone, net, keys, accounts, guard, audit, connections, services, manual, jobs, outbox, hub, inbox, bridge, shell.css
-`apps/` — loader, run, run-hosted, manual, keys, accounts, setup, connect, activity
+`apps/` — loader, run, run-hosted, manual, keys, accounts, setup, welcome, connect, activity
 `vendor/shelf-bridge.js` — guest script for **live websites** (copy into the hosted project)
 `functions/` — Shelf Firebase Cloud Functions (shared FCM wake + HTTPS for `shelf_fn`)
 
@@ -184,6 +184,11 @@ list is the shell's controls and it is closed.
 Commenting one out with `<!-- -->` or putting it in a string does **not** disable it: a
 commented `shelf-job` still arms and a commented `shelf-need` still opens that host. Delete a
 block to turn it off, and never write the literal opening tag unless you mean it.
+
+**First launch:** `index.html` sends a fresh install to `apps/welcome.html` (a stepped
+tour: what Shelf can do → phone permissions → Reach doors → accounts → first tool). It
+sets `_shell.welcomed`; installs that already ran Connect are marked welcomed silently.
+Replay: `apps/welcome.html?restart=1` (linked from Connect).
 
 **Porting an existing HTML page:** swap `localStorage` for `db.get`/`db.set` (they're
 async — `await` them), swap `fetch()` for `Net.call()`, strip CDN links, check every path
