@@ -166,6 +166,29 @@ function wireEscape() {
 
   frame.srcdoc = csp + shim + shareScript + guard + css + (app.html || '');
 
+  // Fallback for WebViews without the Navigation API (< Chromium 102): if the
+  // tool frame ever ends up somewhere other than its own srcdoc, blank it and
+  // log it. Reading location of a cross-origin page throws, which also counts.
+  if (!(frame.contentWindow && 'navigation' in frame.contentWindow) && !('navigation' in window)) {
+    let first = true;
+    frame.addEventListener('load', () => {
+      if (first) { first = false; return; }
+      let ok = false;
+      try { ok = frame.contentWindow.location.href === 'about:srcdoc'; } catch (_) {}
+      if (ok) return;
+      try {
+        window.__ShelfAudit && __ShelfAudit.write({
+          kind: 'blocked', action: 'navigate', target: 'frame',
+          dir: 'out', ok: false, note: 'Navigation out of the tool - frame blanked.',
+        });
+      } catch (_) {}
+      frame.removeAttribute('srcdoc');
+      frame.src = 'about:blank';
+      frame.hidden = true;
+      miss.hidden = false;
+    });
+  }
+
   // Catch up armed jobs + due headless background tasks while a tool is open.
   try {
     if (window.Jobs && Jobs.runDue) Jobs.runDue();
