@@ -513,8 +513,8 @@
       }
     } catch (_) {}
     wake.iframe = null;
-    if (wake.locked && window.ToolAPI && ToolAPI.unlockParent) {
-      try { ToolAPI.unlockParent(); } catch (_) {}
+    if (wake.locked && wake.unlock) {
+      try { wake.unlock(); } catch (_) {}
     }
     wake.locked = false;
     try { wake.resolve(result); } catch (_) {}
@@ -556,20 +556,23 @@
     const prevApp = window.__app;
     window.__app = 'file:' + app.name;
 
+    // Capture before locking: while locked, window.ToolAPI is only `seal`.
+    const toolApi = window.ToolAPI;
     let locked = false;
+    let unlock = null;
     try {
-      if (ToolAPI.lockParent) {
-        ToolAPI.lockParent();
+      if (toolApi.lockParent) {
+        unlock = toolApi.lockParent();
         locked = true;
       }
     } catch (_) { locked = false; }
 
-    const shim = ToolAPI.shimScript(app.name, {
+    const shim = toolApi.shimScript(app.name, {
       background: true,
       wake: task.wake || null,
     });
     const guard = '<script src="' + shellLibHref('guard.js') + '"><\/script>';
-    const csp = ToolAPI.cspMeta ? ToolAPI.cspMeta() : '';
+    const csp = toolApi.cspMeta ? toolApi.cspMeta() : '';
     const css =
       '<link rel="stylesheet" href="' + shellLibHref('shell.css') + '">' +
       '<style>html,body{margin:0!important;padding:0!important;}</style>';
@@ -588,6 +591,7 @@
           id: task.id,
           iframe,
           locked,
+          unlock,
           timer: null,
           resolve,
         };

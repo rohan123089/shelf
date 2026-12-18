@@ -471,8 +471,10 @@
    * Net/Accounts/Phone/Outbox captured their private adapters at load time.
    * Hide the global adapters while a same-origin tool is open.
    */
+  let fullApi = null;
+
   function lockParent() {
-    if (locked) return;
+    if (locked) return unlockParent;
     if (window.Guard && Guard.hosts) {
       window.__ShelfGuardHosts = Guard.hosts.bind(Guard);
     }
@@ -517,6 +519,13 @@
     window.__ShelfKeyVault = undefined;
     window.__ShelfNetRaw = undefined;
     window.__ShelfRawFetch = undefined;
+    // The iframe can reach parent.ToolAPI. Leave it only `seal` (which returns
+    // sealed copies) so tool code cannot call unlockParent and get Keys.get /
+    // Net.raw back. Shell code captures the full ToolAPI before locking and
+    // unlocks with the function lockParent returns.
+    fullApi = window.ToolAPI;
+    window.ToolAPI = Object.freeze({ seal });
+    return unlockParent;
   }
 
   function unlockParent() {
@@ -539,6 +548,8 @@
     window.__ShelfKeyVault = locked.KeyVault;
     window.__ShelfNetRaw = locked.NetRaw;
     window.__ShelfRawFetch = locked.RawFetch;
+    if (fullApi) window.ToolAPI = fullApi;
+    fullApi = null;
     if (window.Store && Store.setToolFence) Store.setToolFence(false);
     locked = null;
   }

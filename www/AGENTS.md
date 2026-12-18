@@ -210,7 +210,10 @@ read-only `Connections`, no `Guard.rawFetch`); then a strict CSP (`default-src '
 `worker-src 'none'`, `form-action 'none'`, inline script and style allowed); then `guard.js`
 inside the iframe (which does **not** expose `rawFetch` when `__app` is `file:…`); then
 `shell.css` plus a full-bleed override with safe-area padding; then the file.
-`tests/tool-runtime.test.js` pins this surface in the same lock-then-seal order the runner uses. While the tool is open the parent window is
+`tests/tool-runtime.test.js` pins this surface in the same lock-then-seal order the runner uses.
+While a tool is open, `window.ToolAPI` on the parent is cut down to `seal`; shell code captures the
+full `ToolAPI` before calling `lockParent()` and unlocks with the function it returns, so tool code
+cannot call `parent.ToolAPI.unlockParent()` to get `Keys.get` or `Net.raw` back. While the tool is open the parent window is
 also sealed (`ToolAPI.lockParent`) so `parent.Keys.get` cannot steal vaulted
 secrets. Do not re-load `store.js` / `phone.js` / `net.js` in the iframe —
 Capacitor's plugin bridge only exists on the parent.

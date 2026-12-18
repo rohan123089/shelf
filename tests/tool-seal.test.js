@@ -205,10 +205,10 @@ describe('ToolAPI seal', () => {
       err => err && err.code === 'secret_access_denied'
     );
 
-    win.ToolAPI.lockParent();
+    const unlock = win.ToolAPI.lockParent();
     assert.equal(typeof win.Phone.secure, 'undefined');
     assert.equal(typeof win.Outbox.setKey, 'undefined');
-    win.ToolAPI.unlockParent();
+    unlock();
     assert.equal(typeof win.Phone.secure.get, 'function');
     assert.equal(typeof win.Outbox.setKey, 'function');
   });
@@ -219,7 +219,7 @@ describe('ToolAPI seal', () => {
     await win.Keys.set('openai', 'sk-test-secret');
     assert.equal(typeof win.Keys.get, 'function');
 
-    win.ToolAPI.lockParent();
+    const unlock = win.ToolAPI.lockParent();
     assert.equal(typeof win.Keys.get, 'undefined');
     assert.equal(typeof win.Net.raw, 'undefined');
     assert.equal(await win.Keys.has('openai'), true);
@@ -227,7 +227,7 @@ describe('ToolAPI seal', () => {
     assert.equal(typeof win.__ShelfNetRaw, 'undefined');
     assert.equal(typeof win.__ShelfRawFetch, 'undefined');
 
-    win.ToolAPI.unlockParent();
+    unlock();
     assert.equal(typeof win.Keys.get, 'function');
     assert.equal(typeof win.__ShelfKeyVault.get, 'function');
     assert.equal(await win.Keys.get('openai'), 'sk-test-secret');
@@ -264,9 +264,9 @@ describe('ToolAPI seal', () => {
   it('run.html injects ToolAPI and CSP, not bare parent.Keys', () => {
     const html = fs.readFileSync(path.join(ROOT, 'www/apps/run.html'), 'utf8');
     assert.ok(html.includes('tool-api.js'));
-    assert.ok(html.includes('ToolAPI.lockParent'));
-    assert.ok(html.includes('ToolAPI.shimScript'));
-    assert.ok(html.includes('ToolAPI.cspMeta'));
+    assert.ok(html.includes('toolApi.lockParent'));
+    assert.ok(html.includes('toolApi.shimScript'));
+    assert.ok(html.includes('toolApi.cspMeta'));
     assert.ok(!html.includes("window.Keys = parent.Keys"));
     assert.ok(!html.includes("window.Net = parent.Net"));
   });
@@ -369,7 +369,7 @@ describe('ToolAPI seal', () => {
       return realWrite(entry);
     };
 
-    win.ToolAPI.lockParent();
+    const unlock = win.ToolAPI.lockParent();
     assert.throws(() => win.Audit.write({}), /Audit\.write is not available/);
     assert.throws(() => win.Store.ns('_jobs'), /shell namespaces/);
 
@@ -391,6 +391,6 @@ describe('ToolAPI seal', () => {
     assert.ok(list.some(j => j.id === 'doorman-lock-test'));
     await win.Jobs.cancel('doorman-lock-test');
 
-    win.ToolAPI.unlockParent();
+    unlock();
   });
 });

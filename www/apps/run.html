@@ -134,10 +134,13 @@ function wireEscape() {
   }
 
   // Seal parent.* so the same-origin iframe cannot reach Keys.get / Net.raw.
-  ToolAPI.lockParent();
-  window.addEventListener('pagehide', () => ToolAPI.unlockParent());
+  // Capture the full ToolAPI first: while locked, window.ToolAPI is only `seal`,
+  // so tool code in the iframe cannot call unlockParent.
+  const toolApi = ToolAPI;
+  const unlock = toolApi.lockParent();
+  window.addEventListener('pagehide', () => unlock());
 
-  const shim = ToolAPI.shimScript(app.name);
+  const shim = toolApi.shimScript(app.name);
 
   let shareScript = '';
   if (incomingShare) {
@@ -154,7 +157,7 @@ function wireEscape() {
   }
 
   const guard = '<script src="../lib/guard.js"><\/script>';
-  const csp = ToolAPI.cspMeta();
+  const csp = toolApi.cspMeta();
   // shell.css for classes/fonts, then undo the shell's page chrome so the
   // tool owns the full screen. Phone back leaves this page.
   const css =

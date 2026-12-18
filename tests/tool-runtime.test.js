@@ -43,7 +43,7 @@ function runnerWindow() {
 /** Exactly what run.html does: lock the parent, then the shim seals the parent. */
 function toolSurface(win, app) {
   win.__app = 'file:' + app;
-  win.ToolAPI.lockParent();
+  win.__unlock = win.ToolAPI.lockParent();
   return win.ToolAPI.seal(win);
 }
 
@@ -116,6 +116,18 @@ describe('loaded tool surface (lockParent → seal)', () => {
     assert.equal(await api.Outbox.hasKey(), false);
   });
 
+  it('tool code cannot unlock the parent or reach the shell ToolAPI', () => {
+    const win = runnerWindow();
+    toolSurface(win, 'sneaky.html');
+    assert.deepEqual(Object.keys(win.ToolAPI), ['seal']);
+    assert.equal(typeof win.ToolAPI.unlockParent, 'undefined');
+    assert.equal(typeof win.ToolAPI.lockParent, 'undefined');
+    assert.equal(typeof win.Keys.get, 'undefined');
+    win.__unlock();
+    assert.equal(typeof win.ToolAPI.unlockParent, 'function', 'shell ToolAPI is restored');
+    assert.equal(typeof win.Keys.get, 'function');
+  });
+
   it('tool code still cannot open shell namespaces', () => {
     const win = runnerWindow();
     const api = toolSurface(win, 'sneaky.html');
@@ -144,7 +156,7 @@ describe('loaded tool surface (lockParent → seal)', () => {
     // Jobs.wakeConsumers is not on the sealed Jobs — publish must still reach it.
     assert.equal(typeof win.Jobs.wakeConsumers, 'undefined');
     await api.Bus.publish('demo/x', { n: 1 });
-    win.ToolAPI.unlockParent();
+    win.__unlock();
     const ids = (await win.Jobs.listBackgroundTasks()).map(t => t.id);
     assert.ok(ids.includes('wake:file:sub.html'), 'queued wake for ' + JSON.stringify(ids));
   });
