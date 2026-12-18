@@ -122,6 +122,17 @@
     return Object.freeze(out);
   }
 
+  // Which Phone calls each named power opens. Anything not listed here is
+  // either a normal runtime permission (camera, contacts, …) or harmless.
+  const POWER_FUNCTIONS = {
+    overlayPanel: ['overlayPanel', 'overlayPanelPost', 'overlayPanelClose'],
+    overlay: ['overlayShow', 'overlayHide', 'grayscaleLevel'],
+    launch: ['launchArm', 'launchDisarm', 'launchStatus', 'launchIntercept'],
+    notifyPolicy: ['notifyMute', 'notifyUnmute'],
+    usage: ['usage', 'usageActive'],
+    settings: ['grayscale'],
+  };
+
   function phoneForTool(Phone, ctx) {
     if (!Phone) return undefined;
     const safe = {};
@@ -133,8 +144,10 @@
     }
     if (ctx && ctx.app != null) {
       const has = powerCheck(ctx.app);
-      for (const k of ['overlayPanel', 'overlayPanelPost', 'overlayPanelClose']) {
-        if (typeof safe[k] === 'function') safe[k] = gateFn(safe[k], 'overlayPanel', has);
+      for (const [power, keys] of Object.entries(POWER_FUNCTIONS)) {
+        for (const k of keys) {
+          if (typeof safe[k] === 'function') safe[k] = gateFn(safe[k], power, has);
+        }
       }
       if (typeof Phone.onOverlayMessage === 'function') {
         const orig = Phone.onOverlayMessage;

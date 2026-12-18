@@ -659,4 +659,55 @@ describe('Per-tool powers (overlayPanel / control / settings)', () => {
     assert.deepEqual(registered, ['overlayMessage']);
     win.ToolAPI.unlockParent();
   });
+
+  it('older powers are gated too: overlay, launch, notifyPolicy, usage, grayscale', async () => {
+    const win = baseWindow();
+    loadShell(win);
+    const have = {};
+    win.Store.hasPower = async (id, p) => !!(have[id] && have[id].includes(p));
+    const hits = [];
+    const rec = n => async () => { hits.push(n); return { ok: true, level: 0, shown: true, on: true }; };
+    win.Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: {
+        Overlay: { checkPermissions: async () => ({ overlay: 'granted' }),
+          requestPermissions: async () => ({ overlay: 'granted' }), show: rec('show'), hide: rec('hide'), setWash: rec('wash'), getWash: rec('getwash') },
+        Launch: { checkPermissions: async () => ({ launch: 'granted' }),
+          requestPermissions: async () => ({ launch: 'granted' }), arm: rec('arm'), disarm: rec('disarm'), status: rec('lstatus') },
+        NotifyPolicy: { checkPermissions: async () => ({ notifyPolicy: 'granted' }),
+          requestPermissions: async () => ({ notifyPolicy: 'granted' }), setMute: rec('mute') },
+        Usage: { checkPermissions: async () => ({ usage: 'granted' }),
+          requestPermissions: async () => ({ usage: 'granted' }), query: rec('usage'), getUsage: rec('usage'), active: rec('active') },
+        Display: { checkPermissions: async () => ({ secureSettings: 'granted' }),
+          requestPermissions: async () => ({ secureSettings: 'granted' }), grayscaleSet: rec('gray'), grayscaleGet: rec('grayget') },
+      },
+    };
+    loadLibs(win, ['www/lib/phone.js']);
+    win.__app = 'file:a.html';
+    win.ToolAPI.lockParent();
+
+    const calls = {
+      overlay: [() => win.Phone.overlayShow({ title: 'x' }), () => win.Phone.overlayHide(), () => win.Phone.grayscaleLevel(0.3)],
+      launch: [() => win.Phone.launchArm({ packages: ['com.a.b'] }), () => win.Phone.launchDisarm(), () => win.Phone.launchStatus()],
+      notifyPolicy: [() => win.Phone.notifyMute(), () => win.Phone.notifyUnmute()],
+      usage: [() => win.Phone.usage(), () => win.Phone.usageActive()],
+      settings: [() => win.Phone.grayscale(true)],
+    };
+    for (const [power, fns] of Object.entries(calls)) {
+      for (const f of fns) await assert.rejects(f, /power/i, power);
+    }
+    assert.deepEqual(hits, []);
+    have['file:a.html'] = ['launch'];
+    await win.Phone.launchStatus();
+    assert.ok(hits.includes('lstatus'));
+    await assert.rejects(() => win.Phone.notifyMute(), /power/i);
+    win.ToolAPI.unlockParent();
+  });
+
+  it('manifest accepts every named power and still drops unknown ones', () => {
+    const { win } = withIncomingStore();
+    const all = ['overlayPanel', 'control', 'settings', 'overlay', 'launch', 'notifyPolicy', 'usage'];
+    const m = win.Incoming.parseShelfManifest(MANIFEST({ powers: all.concat(['root']) }));
+    assert.equal(JSON.stringify(m.powers), JSON.stringify(all));
+  });
 });

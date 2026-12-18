@@ -330,8 +330,19 @@ JSON file with every tool's data. Keys are never in it.
 
 ### Powers — the doors that reach past the tool
 
-`overlayPanel`, `control` and `settings` are the three powers that act on the phone itself,
-not just inside the tool. A loaded tool must **declare** them and you must **approve** them:
+These powers act on the phone itself, not just inside the tool, so a loaded tool must
+**declare** them and you must **approve** them. The list is closed:
+
+| Power | Opens |
+|---|---|
+| `overlayPanel` | `overlayPanel`, `overlayPanelPost`, `overlayPanelClose`, `onOverlayMessage` |
+| `overlay` | `overlayShow`, `overlayHide`, `grayscaleLevel` |
+| `control` | `Phone.control.*` (except `status`) |
+| `settings` | `Phone.settings.*`, `grayscale` |
+| `launch` | `launchArm`, `launchDisarm`, `launchStatus`, `launchIntercept` |
+| `notifyPolicy` | `notifyMute`, `notifyUnmute` |
+| `usage` | `usage`, `usageActive` |
+
 
 ```html
 <script type="application/shelf-manifest">

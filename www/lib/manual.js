@@ -187,7 +187,7 @@
       plain: 'Reads how long each app was in the foreground in a time window (Android Usage access). You must enable Shelf under system Settings → Usage access — not a normal permission dialog. Activity logs the count, never package lists.',
       call: "await Phone.allow('usage')\nawait Phone.usage()\nawait Phone.usage({ since: Date.now() - 7*864e5, limit: 20 })\nawait Phone.usageActive()",
       returns: 'usage → [{ packageName, label, totalTimeForegroundMs, lastTimeUsed }]; usageActive → { packageName, label } or null',
-      needs: 'Connect → Reach → Usage access (or Phone.allow(\'usage\') / requireDoor)',
+      needs: 'Connect → Reach → Usage access (or Phone.allow(\'usage\') / requireDoor); in a loaded tool also { "powers": ["usage"] } in its shelf-manifest, approved when you save it',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('usage');
@@ -204,7 +204,7 @@
       plain: 'While armed, Shelf cancels notifications from other apps (Notification access listener). Pass packages to limit the filter, or omit to mute all others. Activity logs counts only — never titles, bodies, or package names.',
       call: "await Phone.allow('notifyPolicy')\nawait Phone.notifyMute()\nawait Phone.notifyMute({ packages: ['com.example.app'] })\nawait Phone.notifyUnmute()",
       returns: '{ enabled, packageCount, listening, … }',
-      needs: 'Connect → Reach → Notification access (or Phone.allow(\'notifyPolicy\'))',
+      needs: 'Connect → Reach → Notification access (or Phone.allow(\'notifyPolicy\')); in a loaded tool also { "powers": ["notifyPolicy"] } in its shelf-manifest, approved when you save it',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('notifyPolicy');
@@ -221,7 +221,7 @@
       plain: 'Shows a full-screen overlay above other apps (Display over other apps). Activity logs show/hide only — never the overlay text.',
       call: "await Phone.allow('overlay')\nawait Phone.overlayShow({ title: 'Focus', body: 'Stay on task' })\nawait Phone.overlayHide()",
       returns: '{ shown: true|false }',
-      needs: 'Connect → Reach → Display over other apps (or Phone.allow(\'overlay\'))',
+      needs: 'Connect → Reach → Display over other apps (or Phone.allow(\'overlay\')); in a loaded tool also { "powers": ["overlay"] } in its shelf-manifest, approved when you save it',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('overlay');
@@ -287,7 +287,7 @@
       plain: 'When armed, Shelf sends you Home if a listed app comes to the front (AccessibilityService). Policy survives with the tool closed. Activity logs package counts only — never names.',
       call: "await Phone.allow('launch')\nawait Phone.launchArm({ packages: ['com.instagram.android'] })\nawait Phone.launchStatus()\nawait Phone.launchDisarm()\n// alias: await Phone.launchIntercept({ packages: [...] })",
       returns: '{ armed, serviceEnabled, packageCount, action }',
-      needs: 'Connect → Reach → Launch intercept (Accessibility), or Phone.allow(\'launch\')',
+      needs: 'Connect → Reach → Launch intercept (Accessibility), or Phone.allow(\'launch\'); in a loaded tool also { "powers": ["launch"] } in its shelf-manifest, approved when you save it',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('launch');
@@ -319,7 +319,7 @@
       plain: 'Turns Android color correction to full monochrome. Writing needs WRITE_SECURE_SETTINGS via adb. For a slider 0–1, use grayscaleLevel instead.',
       call: "await Phone.grayscale()              // { on, canWrite }\nawait Phone.grayscale(true)         // needs adb grant\nawait Phone.grayscale(false)",
       returns: '{ on, canWrite? } or { on, ok }',
-      needs: 'WRITE_SECURE_SETTINGS for set; optional for get',
+      needs: 'WRITE_SECURE_SETTINGS for set; optional for get; in a loaded tool also { "powers": ["settings"] } in its shelf-manifest, approved when you save it',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const cur = await Phone.grayscale();
@@ -340,7 +340,7 @@
       plain: 'Gray veil over other apps at a strength you choose. Taps pass through. Needs Display over other apps. This is not true OS desaturation (Android blocks that for apps) — it washes color. For full system mono use grayscale(true).',
       call: "await Phone.allow('overlay')\nawait Phone.grayscaleLevel(0.45)\nawait Phone.grayscaleLevel()       // { level, shown }\nawait Phone.grayscaleLevel(0)     // off",
       returns: '{ level, shown }',
-      needs: 'Connect → Reach → Display over other apps (overlay door)',
+      needs: 'Connect → Reach → Display over other apps (overlay door); in a loaded tool also { "powers": ["overlay"] } in its shelf-manifest, approved when you save it',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('overlay');

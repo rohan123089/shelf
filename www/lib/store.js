@@ -191,7 +191,7 @@
    * Grant publish/consume for one tool (from application/shelf-manifest).
    * Idempotent — replaces that tool's grants, leaves others alone.
    */
-  const KNOWN_POWERS = ['overlayPanel', 'control', 'settings'];
+  const KNOWN_POWERS = ['overlayPanel', 'control', 'settings', 'overlay', 'launch', 'notifyPolicy', 'usage'];
 
   /** Has this tool been granted a named power? Shell-only (tools get the sealed Store). */
   async function hasPower(toolId, power) {

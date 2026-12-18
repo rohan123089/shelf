@@ -124,7 +124,7 @@
    * publish / consume — Store.publish / Store.shared channels ("ns:key").
    * bus.publish / bus.consume — Bus topics (and patterns like "garden/*").
    */
-  const KNOWN_POWERS = ['overlayPanel', 'control', 'settings'];
+  const KNOWN_POWERS = ['overlayPanel', 'control', 'settings', 'overlay', 'launch', 'notifyPolicy', 'usage'];
 
   function parseShelfManifest(html) {
     const blocks = parseScriptBlocks(html, 'application/shelf-manifest');
