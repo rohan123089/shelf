@@ -31,6 +31,14 @@
        "help": "Canvas → Account → New Access Token" }
      </script>
 
+   A tool can get a home-screen widget by declaring one. It shows the tool's
+   db.report() (set "ns" to the Store namespace) or whatever it passes to
+   Phone.widgetSet; tapping it opens the tool:
+
+     <script type="application/shelf-widget">
+     { "label": "Volunteer", "ns": "volunteer" }
+     </script>
+
      await Incoming.pullGithub('https://github.com/owner/name/blob/main/tools/foo.html');
      await Incoming.pullHttp('https://example.com/tools/foo.html');
      await Incoming.pullSource(urlOrSource);
@@ -46,6 +54,8 @@
   const MAX = 2 * 1024 * 1024;
   // Capture before ToolAPI hides the raw shell adapter from same-origin tools.
   const netRaw = window.__ShelfNetRaw || (window.Net && Net.raw);
+  // Same reason: a loaded tool seals window.Phone, the shell must keep its own door.
+  const launcher = window.__ShelfLauncher || null;
 
   // Capture before ToolAPI.lockParent swaps window.Store for the fenced tool copy.
   const shellMakeNs = window.Store && typeof Store.__ns === 'function' ? Store.__ns : null;
@@ -76,6 +86,21 @@
 
   function parseShelfShare(html) {
     return parseScriptBlocks(html, 'application/shelf-share');
+  }
+
+  /**
+   * application/shelf-widget → { label, ns } or null. `{}` is enough.
+   * label: shown on the widget (defaults to the tool name).
+   * ns: Store namespace whose db.report() the widget mirrors automatically.
+   */
+  function parseShelfWidget(html) {
+    const blocks = parseScriptBlocks(html, 'application/shelf-widget');
+    if (!blocks.length) return null;
+    const raw = blocks[0];
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const label = String(raw.label || '').trim().slice(0, 40);
+    const ns = String(raw.ns || '').trim().toLowerCase();
+    return { label, ns: /^[a-z0-9_-]+$/.test(ns) && ns.charAt(0) !== '_' ? ns : '' };
   }
 
   /** First application/shelf-source block, normalized, or null. */
@@ -662,10 +687,17 @@
       manifest = await applyShelfManifest(html, { from: 'file:' + name });
     } catch (_) {}
 
+    let widget = null;
+    try {
+      widget = parseShelfWidget(html);
+      await syncLauncher();
+    } catch (_) {}
+
     return {
       id,
       name,
       updated: i >= 0,
+      widget: !!widget,
       jobsArmed,
       inboxChannels,
       source: nextSource,
@@ -674,6 +706,84 @@
       needsMissingKey: needs.missingKey,
       manifestGranted: !!manifest,
     };
+  }
+
+  /* ---------- launcher: home-screen widgets + phone search ---------- */
+
+  function toolLabel(f) {
+    return String(f.name || '').replace(/\.html?$/i, '') || String(f.name || 'tool');
+  }
+
+  function toolPath(f) {
+    return (f.type === 'hosted' ? 'apps/run-hosted.html?id=' : 'apps/run.html?id=') +
+      encodeURIComponent(f.id);
+  }
+
+  /** Is the tool list published to the launcher's search? On unless turned off. */
+  async function searchEnabled() {
+    const prefs = await shellDb().get('launcherPrefs', {});
+    return !(prefs && prefs.search === false);
+  }
+
+  async function setSearchEnabled(on) {
+    const prefs = (await shellDb().get('launcherPrefs', {})) || {};
+    prefs.search = !!on;
+    await shellDb().set('launcherPrefs', prefs);
+    return syncLauncher();
+  }
+
+  /**
+   * Tell the phone which tools have a widget and which are searchable.
+   * Safe to call any time; a plain browser or an older build just returns null.
+   * Search lists recently opened tools first, because Android caps how many
+   * shortcuts one app may publish.
+   */
+  async function syncLauncher() {
+    if (!launcher) return null;
+    const all = await files();
+    const recent = (await shellDb().get('toolRecent', {})) || {};
+    const ordered = all.slice().sort((a, b) =>
+      ((recent[b.id] || 0) - (recent[a.id] || 0)) || ((b.added || 0) - (a.added || 0))
+    );
+
+    const widgets = [];
+    for (const f of all) {
+      if (f.type === 'hosted') continue;
+      const spec = parseShelfWidget(f.html);
+      if (!spec) continue;
+      widgets.push({
+        tool: f.name,
+        id: f.id,
+        label: spec.label || toolLabel(f),
+        ns: spec.ns,
+        path: toolPath(f),
+      });
+    }
+
+    const out = { widgets: null, search: null };
+    try { out.widgets = await launcher.widgetSync(widgets); } catch (_) {}
+    try {
+      if (await searchEnabled()) {
+        out.search = await launcher.searchSync(
+          ordered.map(f => ({ id: f.id, label: toolLabel(f), path: toolPath(f) }))
+        );
+      } else {
+        out.search = await launcher.searchClear();
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  /** Remember that a tool was just opened (search ranking), then republish. */
+  async function markOpened(id) {
+    if (!id) return;
+    const recent = (await shellDb().get('toolRecent', {})) || {};
+    recent[id] = Date.now();
+    const keep = Object.keys(recent).sort((a, b) => recent[b] - recent[a]).slice(0, 60);
+    const next = {};
+    for (const k of keep) next[k] = recent[k];
+    await shellDb().set('toolRecent', next);
+    syncLauncher().catch(() => {});
   }
 
   async function findHandlers(payload) {
@@ -830,9 +940,15 @@
         all.unshift({ id, ...entry });
       }
       await appsDb().set('files', all);
+      try { await syncLauncher(); } catch (_) {}
       return { id, name: display, url: u.href, origin: u.origin, updated: i >= 0 };
     },
     accepts,
+    parseShelfWidget,
+    syncLauncher,
+    markOpened,
+    searchEnabled,
+    setSearchEnabled,
     importHtml,
     findHandlers,
     route,

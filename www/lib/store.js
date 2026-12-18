@@ -17,6 +17,8 @@
 (function () {
   'use strict';
 
+  let reportHook = null; // set by phone.js via Store.__setReportHook
+
   const DB_NAME = 'shell';
   const DB_VERSION = 1;
   const STORE = 'kv';
@@ -128,6 +130,11 @@
         const summary = { value, label, hint, at: Date.now() };
         await raw.set(`_summary:${name}`, summary);
         announce({ type: 'summary', ns: name, summary });
+        // A tool that declared application/shelf-widget with this ns gets its
+        // home-screen widget repainted. Fire and forget; never breaks report().
+        try {
+          if (reportHook) Promise.resolve(reportHook(name, { value, label, hint })).catch(() => {});
+        } catch (_) {}
       },
 
       /** Shout something at whatever else is listening. */
@@ -366,6 +373,7 @@
   // open, ToolAPI.lockParent swaps window.Jobs for a sealed copy that has no
   // wakeConsumers, so a publish from a tool would never wake anyone.
   let wakeHandler = null;
+
   async function wakeConsumers(event) {
     const fn = wakeHandler || (window.Jobs && window.Jobs.wakeConsumers);
     if (typeof fn === 'function') await fn(event);
@@ -375,6 +383,8 @@
     ns,
 
     /** Shell only (Jobs → Store). Not on the tool seal. */
+    /** Shell only (Phone → Store). Registered at load so no global is read while a tool is open. */
+    __setReportHook(fn) { reportHook = typeof fn === 'function' ? fn : null; },
     __setWakeHandler(fn) { wakeHandler = typeof fn === 'function' ? fn : null; },
     __wake: wakeConsumers,
 

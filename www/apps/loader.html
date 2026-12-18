@@ -68,7 +68,13 @@
   A tool that needs a custom API can declare <code>application/shelf-need</code> —
   saving the file opens that connection for you; paste any key under Connect.
   <strong>Add to home screen</strong> asks Android to put a shortcut on your launcher.
+  A tool that declares <code>application/shelf-widget</code> also gets <strong>Add widget</strong>.
   See <a href="manual.html">what tools can do</a>.
+</p>
+
+<p class="note" id="search-row" style="margin-top:10px" hidden>
+  <span id="search-state"></span>
+  <button type="button" class="btn" id="search-toggle" style="margin-top:8px"></button>
 </p>
 
 <div class="strip" style="flex-direction:column; border:0; padding:0; margin-top:16px; gap:8px">
@@ -210,9 +216,30 @@ function saySaved(r) {
     msg += ' Paste a key under Connect → Advanced for ' +
       r.needsMissingKey.join(', ') + '.';
   }
+  if (r.widget) msg += ' Widget ready — tap Add widget.';
   if (r.source) msg += ' Source remembered for Pull update.';
   say(msg);
 }
+
+async function drawSearch() {
+  const row = document.getElementById('search-row');
+  if (!Phone.isNative) return;
+  row.hidden = false;
+  const on = await Incoming.searchEnabled();
+  document.getElementById('search-state').textContent = on
+    ? 'Your tools show up when you search your phone (most recently opened first, as many as Android allows).'
+    : 'Your tools are hidden from phone search.';
+  document.getElementById('search-toggle').textContent = on ? 'Hide from phone search' : 'Show in phone search';
+}
+
+document.getElementById('search-toggle').onclick = async () => {
+  try {
+    await Incoming.setSearchEnabled(!(await Incoming.searchEnabled()));
+  } catch (err) {
+    say(err.message || String(err));
+  }
+  drawSearch();
+};
 
 async function draw() {
   const all = await files();
@@ -238,6 +265,7 @@ async function draw() {
         <a href="${openHref}">Open</a>
         ${hosted ? `<button type="button" data-browser="${f.id}">Open in browser</button>` : ''}
         ${Phone.isNative ? `<button type="button" data-pin="${f.id}">Add to home screen</button>` : ''}
+        ${Phone.isNative && !hosted && Incoming.parseShelfWidget(f.html) ? `<button type="button" data-widget="${f.id}">Add widget</button>` : ''}
         ${!hosted && f.source ? `<button type="button" data-gh="${f.id}">Pull update</button>` : ''}
         ${!hosted ? `<button type="button" data-up="${f.id}">Update</button>` : ''}
         <button type="button" data-rm="${f.id}">Remove</button>
@@ -542,6 +570,22 @@ document.getElementById('list').onclick = async (e) => {
     }
     return;
   }
+  const wid = e.target.closest('[data-widget]');
+  if (wid) {
+    const all = await files();
+    const f = all.find(x => x.id === wid.getAttribute('data-widget'));
+    if (!f) return;
+    try {
+      await Incoming.syncLauncher();
+      const r = await Phone.widgetPin({ tool: f.name });
+      say(r && r.supported === false
+        ? 'This launcher cannot place widgets from here. Long-press the home screen → Widgets → Shelf tool.'
+        : 'Confirm on the next prompt to put the ' + f.name + ' widget on your home screen.');
+    } catch (err) {
+      say(err.message || String(err));
+    }
+    return;
+  }
   const pin = e.target.closest('[data-pin]');
   if (pin) {
     const id = pin.getAttribute('data-pin');
@@ -588,11 +632,13 @@ document.getElementById('list').onclick = async (e) => {
   const id = btn.getAttribute('data-rm');
   const all = (await files()).filter(f => f.id !== id);
   await db.set('files', all);
+  try { await Incoming.syncLauncher(); } catch (_) {}
   say('Removed.');
   draw();
 };
 
 draw();
+drawSearch();
 </script>
 </body>
 </html>

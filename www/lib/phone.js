@@ -2650,6 +2650,131 @@
     throw new Error('Add to home screen only works in the installed Android app.');
   }
 
+  /* ---------- home-screen widget + launcher search ----------
+     A widget cannot run HTML or JS, so a tool declares one
+     (application/shelf-widget) and pushes a few short strings; the native
+     widget paints them and tapping it reopens the tool. Search publishes tool
+     names as Android shortcuts so the launcher's search can open them. */
+
+  function launcherToolName() {
+    const a = window.__app;
+    return (typeof a === 'string' && a.indexOf('file:') === 0) ? a.slice(5) : null;
+  }
+
+  const clipText = (v, n) => (v == null ? '' : String(v).slice(0, n));
+
+  function homescreenPlugin(method) {
+    const H = plugin('Homescreen');
+    if (H && typeof H[method] === 'function') return H;
+    if (isNative) {
+      throw new Error('This build cannot do that yet. Update Shelf, then try again.');
+    }
+    return null;
+  }
+
+  /**
+   * Update this tool's home-screen widget. Only the tool that declared the
+   * widget can write it; the shell may pass { tool: 'name.html' }.
+   *
+   *   await Phone.widgetSet({ value: '12', label: 'hours logged', hint: '3 this week' });
+   */
+  async function widgetSet({ value = '', label = '', hint = '', tool } = {}) {
+    const own = launcherToolName();
+    if (own && tool && tool !== own) {
+      throw new Error('A tool can only update its own widget.');
+    }
+    const name = own || tool;
+    if (!name) {
+      throw new Error('widgetSet runs inside a loaded tool.');
+    }
+    const v = clipText(value, 24), l = clipText(label, 60), h = clipText(hint, 120);
+    const H = homescreenPlugin('widgetSet');
+    if (!H) { warn('widgetSet'); return null; }
+    shelfAudit().write({
+      kind: 'phone', action: 'widget-set', target: 'launcher', dir: 'local',
+      bytes: v.length + l.length + h.length,
+    });
+    return H.widgetSet({ tool: name, value: v, label: l, hint: h });
+  }
+
+  /**
+   * Ask Android to place this tool's widget on the home screen. You confirm
+   * in the system prompt. Resolves { ok, supported }; supported:false means
+   * the launcher cannot pin — use long-press home → Widgets → Shelf.
+   */
+  async function widgetPin({ tool } = {}) {
+    const own = launcherToolName();
+    if (own && tool && tool !== own) {
+      throw new Error('A tool can only pin its own widget.');
+    }
+    const name = own || tool;
+    if (!name) throw new Error('widgetPin needs a tool.');
+    const H = homescreenPlugin('widgetPin');
+    if (!H) { warn('widgetPin'); return null; }
+    shelfAudit().write({
+      kind: 'phone', action: 'widget-pin', target: 'launcher', dir: 'local', note: name,
+    });
+    return H.widgetPin({ tool: name });
+  }
+
+  /* Shell-only. Reached through window.__ShelfLauncher so a tool's sealed
+     Phone never carries them. */
+
+  async function launcherWidgetSync(tools) {
+    const H = homescreenPlugin('widgetSync');
+    if (!H) return null;
+    return H.widgetSync({ tools: tools || [] });
+  }
+
+  async function launcherSearchSync(tools) {
+    const H = homescreenPlugin('searchSync');
+    if (!H) return null;
+    const r = await H.searchSync({ tools: tools || [] });
+    // Counts only — names of your tools stay out of the log.
+    shelfAudit().write({
+      kind: 'phone', action: 'search-publish', target: 'launcher', dir: 'local',
+      note: (r && r.published != null ? r.published : 0) + ' of ' + (tools || []).length,
+    });
+    return r;
+  }
+
+  async function launcherSearchClear() {
+    const H = homescreenPlugin('searchClear');
+    if (!H) return null;
+    shelfAudit().write({
+      kind: 'phone', action: 'search-clear', target: 'launcher', dir: 'local',
+    });
+    return H.searchClear();
+  }
+
+  /** db.report() mirror: Store calls this; native matches widgets by declared ns. */
+  async function launcherReport(ns, summary) {
+    const H = plugin('Homescreen');
+    if (!H || typeof H.widgetReport !== 'function') return null;
+    const s = summary || {};
+    const r = await H.widgetReport({
+      ns: String(ns),
+      value: clipText(s.value, 24), label: clipText(s.label, 60), hint: clipText(s.hint, 120),
+    });
+    if (r && r.matched) {
+      shelfAudit().write({
+        kind: 'phone', action: 'widget-set', target: 'launcher', dir: 'local',
+        note: 'report', bytes: clipText(s.value, 24).length + clipText(s.label, 60).length + clipText(s.hint, 120).length,
+      });
+    }
+    return r;
+  }
+
+  window.__ShelfLauncher = {
+    widgetSync: launcherWidgetSync,
+    searchSync: launcherSearchSync,
+    searchClear: launcherSearchClear,
+    report: launcherReport,
+  };
+  if (window.Store && typeof Store.__setReportHook === 'function') {
+    Store.__setReportHook(launcherReport);
+  }
+
   /** Navigate to a www-root-relative path from any shell page. */
   function goShelfPath(path) {
     if (!path || path.startsWith('/') || /^https?:/i.test(path)) return;
@@ -2739,7 +2864,7 @@
     saveFile, pickFile, fs, secure, onAppUrl,
     share, shareFile, tap, open, dial, text,
     copy, paste, online, device, keepAwake, allowSleep, speak, listen,
-    pinHome, updateShell, goShelfPath,
+    pinHome, widgetSet, widgetPin, updateShell, goShelfPath,
   };
 
   try { wireHomeShortcut(); } catch (_) {}

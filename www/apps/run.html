@@ -119,6 +119,9 @@ function wireEscape() {
   document.title = app.name;
   wireEscape();
 
+  // Recently opened tools rank first in the phone's launcher search.
+  try { if (window.Incoming && Incoming.markOpened) Incoming.markOpened(app.id); } catch (_) {}
+
   // Net/Phone/Audit live on this window (sealed into the iframe), so the
   // log reads __app from here. The shim also sets it inside the iframe.
   window.__app = 'file:' + app.name;

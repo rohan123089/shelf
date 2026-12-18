@@ -282,6 +282,10 @@ if (new URLSearchParams(location.search).get('restore') === '1') {
     if (window.Outbox && Outbox.flush) await Outbox.flush({ reason: 'app-open' });
   } catch (_) {}
   try {
+    // Republish widgets + phone-search shortcuts so they match My files.
+    if (window.Incoming && Incoming.syncLauncher) await Incoming.syncLauncher();
+  } catch (_) {}
+  try {
     if (window.Hub && Hub.refresh) await Hub.refresh();
   } catch (_) {}
 })();

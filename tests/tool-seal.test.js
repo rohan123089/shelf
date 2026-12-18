@@ -764,6 +764,17 @@ describe('Per-tool powers (overlayPanel / control / settings)', () => {
     win.__unlockP();
   });
 
+  it('lockParent hides the shell-only launcher bridge and unlock restores it', () => {
+    const win = baseWindow();
+    loadShell(win);
+    const launcher = { widgetSync() {}, searchSync() {}, searchClear() {}, report() {} };
+    win.__ShelfLauncher = launcher;
+    const unlock = win.ToolAPI.lockParent();
+    assert.equal(win.__ShelfLauncher, undefined);
+    unlock();
+    assert.equal(win.__ShelfLauncher, launcher);
+  });
+
   it('launch rules / lock / allow / apps and grayscaleMode are gated by power', async () => {
     const win = baseWindow();
     loadShell(win);

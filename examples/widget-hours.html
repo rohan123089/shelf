@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hours</title>
+<!--
+  Tiny example TOOL — a home-screen widget and phone search, nothing else.
+  Load through My files. Then:
+    • tap Add widget on its row (or use the button below) — a card shows your total;
+    • search "Hours" in the Pixel search bar — it opens this tool.
+
+  The block below is the whole declaration. "ns" is this tool's Store namespace, so
+  every db.report() repaints the widget by itself. Leave ns out and call
+  Phone.widgetSet({ value, label, hint }) yourself instead.
+-->
+<script type="application/shelf-widget">
+{ "label": "Hours", "ns": "hours" }
+</script>
+</head>
+<body>
+
+<header class="mast">
+  <h1>Hours</h1>
+</header>
+
+<div class="rail">
+  <div class="stat"><b id="total">0</b><span>hours logged</span></div>
+</div>
+
+<div class="strip" style="flex-direction:column; border:0; padding:0; margin-top:20px">
+  <button class="btn" id="add">Log one hour</button>
+  <button class="btn" id="pin">Put widget on home screen</button>
+</div>
+<p class="note" id="note"></p>
+
+<script>
+const db = Store.ns('hours');
+const note = document.getElementById('note');
+const say = t => { note.textContent = t; };
+
+async function draw() {
+  const total = await db.get('total', 0);
+  const today = await db.get('today:' + new Date().toDateString(), 0);
+  document.getElementById('total').textContent = total;
+  // One line for the dashboard — and the widget, because of "ns" above.
+  await db.report({ value: total, label: 'hours logged', hint: today + ' today' });
+}
+draw();
+
+document.getElementById('add').onclick = async () => {
+  await db.update('total', 0, n => n + 1);
+  await db.update('today:' + new Date().toDateString(), 0, n => n + 1);
+  Phone.tap();
+  draw();
+};
+
+document.getElementById('pin').onclick = async () => {
+  try {
+    const r = await Phone.widgetPin();
+    say(r && r.supported === false
+      ? 'Long-press the home screen → Widgets → Shelf tool.'
+      : 'Confirm in the Android prompt.');
+  } catch (err) {
+    say(err.message);
+  }
+};
+</script>
+</body>
+</html>

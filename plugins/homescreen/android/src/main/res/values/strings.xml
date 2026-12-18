@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shelf_widget_name">Shelf tool</string>
+    <string name="shelf_widget_desc">Shows one value from a Shelf tool. Tap to open the tool.</string>
+</resources>

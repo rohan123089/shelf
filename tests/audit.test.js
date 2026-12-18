@@ -21,7 +21,7 @@ const PHONE_ACTIONS = [
   'saveFile', 'pickFile', 'onAppUrl',
   'share', 'shareFile', 'tap', 'open', 'dial', 'text',
   'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep', 'speak', 'listen',
-  'pinHome', 'updateShell',
+  'pinHome', 'widgetSet', 'widgetPin', 'updateShell',
 ];
 
 const JOBS_ACTIONS = ['arm', 'cancel', 'list', 'run', 'runDue', 'fromHtml', 'markPending'];
@@ -114,6 +114,7 @@ describe('actions audit', () => {
       'watchOrientation',
       'messages', 'contacts', 'ocr', 'fs', 'secure', 'onAppUrl', 'usage',
       'requireDoor', 'notifyMute', 'overlayShow', 'launchIntercept', 'settingsOpen', 'grayscale', 'grayscaleLevel',
+      'shelf-widget', 'widgetSet', 'widgetPin', 'launcher-search',
       'status', 'openAppSettings', 'gmail', 'tasks', 'homeassistant',
       'account-has', 'account-ensure', 'account-connect',
       'net', 'places-search', 'places-geocode', 'net-services', 'addHostedSite', 'shelf-bridge', 'authCredential', 'shelf-need', 'api-recipe',

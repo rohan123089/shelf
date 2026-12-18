@@ -1,6 +1,8 @@
 package com.rohan.shelf.homescreen;
 
 import android.app.Activity;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
@@ -9,11 +11,18 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Asks Android to pin a launcher shortcut that re-opens Shelf at a given path
@@ -148,6 +157,206 @@ public class HomescreenPlugin extends Plugin {
             pendingPath = null;
             pendingId = null;
         }
+        call.resolve(ret);
+    }
+
+    /* ---------------- home-screen widget ---------------- */
+
+    /**
+     * Replace the list of tools that declared a widget.
+     * tools: [{ tool, label, path, id, ns }]  (tool = My files name)
+     */
+    @PluginMethod
+    public void widgetSync(PluginCall call) {
+        JSArray list = call.getArray("tools");
+        JSONObject reg = new JSONObject();
+        try {
+            if (list != null) {
+                for (int i = 0; i < list.length(); i++) {
+                    JSONObject t = list.getJSONObject(i);
+                    String tool = t.optString("tool", "");
+                    String path = t.optString("path", "");
+                    if (tool.isEmpty() || path.isEmpty() || path.startsWith("/")) continue;
+                    JSONObject e = new JSONObject();
+                    e.put("label", t.optString("label", tool));
+                    e.put("path", path);
+                    e.put("id", t.optString("id", ""));
+                    String ns = t.optString("ns", "");
+                    if (!ns.isEmpty()) e.put("ns", ns);
+                    reg.put(tool, e);
+                }
+            }
+        } catch (JSONException e) {
+            call.reject("tools must be a list of objects");
+            return;
+        }
+        WidgetStore.setRegistry(getContext(), reg);
+        ShelfWidgetProvider.refreshAll(getContext());
+        JSObject ret = new JSObject();
+        ret.put("registered", reg.length());
+        ret.put("placed", ShelfWidgetProvider.placedCount(getContext()));
+        call.resolve(ret);
+    }
+
+    /** One tool's widget content: value, label, hint (all short strings). */
+    @PluginMethod
+    public void widgetSet(PluginCall call) {
+        String tool = call.getString("tool");
+        if (tool == null || tool.isEmpty()) {
+            call.reject("tool is required");
+            return;
+        }
+        if (WidgetStore.entry(getContext(), tool) == null) {
+            call.reject("This tool has no widget. Add application/shelf-widget to it under My files.");
+            return;
+        }
+        storeContent(tool, call.getString("value"), call.getString("label"), call.getString("hint"));
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        ret.put("placed", ShelfWidgetProvider.refresh(getContext(), tool));
+        call.resolve(ret);
+    }
+
+    /**
+     * db.report() mirror: every registered tool whose widget declared this
+     * Store namespace gets the summary. Quietly matches nothing for other tools.
+     */
+    @PluginMethod
+    public void widgetReport(PluginCall call) {
+        String ns = call.getString("ns");
+        int matched = 0;
+        if (ns != null && !ns.isEmpty()) {
+            JSONObject reg = WidgetStore.registry(getContext());
+            java.util.Iterator<String> keys = reg.keys();
+            while (keys.hasNext()) {
+                String tool = keys.next();
+                JSONObject e = reg.optJSONObject(tool);
+                if (e == null || !ns.equals(e.optString("ns", ""))) continue;
+                storeContent(tool, call.getString("value"), call.getString("label"), call.getString("hint"));
+                ShelfWidgetProvider.refresh(getContext(), tool);
+                matched++;
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("matched", matched);
+        call.resolve(ret);
+    }
+
+    /**
+     * Ask the launcher to place this tool's widget. Android shows its own
+     * confirm prompt. Launchers that cannot pin widgets: long-press home → Widgets → Shelf.
+     */
+    @PluginMethod
+    public void widgetPin(PluginCall call) {
+        String tool = call.getString("tool");
+        if (tool == null || WidgetStore.entry(getContext(), tool) == null) {
+            call.reject("This tool has no widget. Add application/shelf-widget to it under My files.");
+            return;
+        }
+        AppWidgetManager mgr = AppWidgetManager.getInstance(getContext());
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !mgr.isRequestPinAppWidgetSupported()) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            ret.put("supported", false);
+            call.resolve(ret);
+            return;
+        }
+        WidgetStore.setPending(getContext(), tool);
+        boolean asked = mgr.requestPinAppWidget(
+            new ComponentName(getContext(), ShelfWidgetProvider.class), null, null
+        );
+        JSObject ret = new JSObject();
+        ret.put("ok", asked);
+        ret.put("supported", true);
+        call.resolve(ret);
+    }
+
+    private void storeContent(String tool, String value, String label, String hint) {
+        try {
+            JSONObject c = new JSONObject();
+            c.put("value", value == null ? "" : value);
+            c.put("label", label == null ? "" : label);
+            c.put("hint", hint == null ? "" : hint);
+            c.put("at", System.currentTimeMillis());
+            WidgetStore.setContent(getContext(), tool, c);
+        } catch (JSONException ignored) {}
+    }
+
+    /* ---------------- launcher search ---------------- */
+
+    /**
+     * Publish tools as dynamic shortcuts so the launcher's search can find them
+     * by name. tools: [{ id, label, path }], best first; only as many as Android allows.
+     */
+    @PluginMethod
+    public void searchSync(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) {
+            call.reject("Launcher search needs Android 7.1 or newer.");
+            return;
+        }
+        ShortcutManager sm = getContext().getSystemService(ShortcutManager.class);
+        if (sm == null) {
+            call.reject("This phone has no shortcut manager.");
+            return;
+        }
+        JSArray list = call.getArray("tools");
+        int total = list == null ? 0 : list.length();
+        int max = sm.getMaxShortcutCountPerActivity();
+        int iconRes = getContext().getApplicationInfo().icon;
+        Icon icon = Icon.createWithResource(
+            getContext(),
+            iconRes > 0 ? iconRes : android.R.drawable.sym_def_app_icon
+        );
+
+        List<ShortcutInfo> out = new ArrayList<>();
+        try {
+            for (int i = 0; i < total && out.size() < max; i++) {
+                JSONObject t = list.getJSONObject(i);
+                String id = t.optString("id", "");
+                String label = t.optString("label", "");
+                String path = t.optString("path", "");
+                if (id.isEmpty() || label.isEmpty() || path.isEmpty() || path.startsWith("/")) continue;
+                String shortLabel = label.length() > 25 ? label.substring(0, 25) : label;
+                String longLabel = label + " \u00b7 Shelf";
+                ShortcutInfo.Builder b = new ShortcutInfo.Builder(getContext(), "tool-" + id)
+                    .setShortLabel(shortLabel)
+                    .setLongLabel(longLabel.length() > 50 ? longLabel.substring(0, 50) : longLabel)
+                    .setIcon(icon)
+                    .setRank(out.size())
+                    .setIntent(WidgetStore.openIntent(getContext(), path, "tool-" + id));
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) b.setLongLived(true);
+                out.add(b.build());
+            }
+        } catch (JSONException e) {
+            call.reject("tools must be a list of objects");
+            return;
+        }
+
+        boolean ok;
+        try {
+            ok = sm.setDynamicShortcuts(out);
+        } catch (Exception e) {
+            call.reject("Could not publish for search: " + e.getMessage(), e);
+            return;
+        }
+        JSObject ret = new JSObject();
+        ret.put("ok", ok);
+        ret.put("published", ok ? out.size() : 0);
+        ret.put("total", total);
+        ret.put("max", max);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void searchClear(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+            ShortcutManager sm = getContext().getSystemService(ShortcutManager.class);
+            if (sm != null) {
+                try { sm.removeAllDynamicShortcuts(); } catch (Exception ignored) {}
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
         call.resolve(ret);
     }
 

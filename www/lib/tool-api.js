@@ -473,6 +473,10 @@
         flush: opts => run('sync.flush', () => Outbox.flush(opts || {})),
       },
       notify: (...args) => run('notify', () => Phone.notify(...args)),
+      widget: {
+        set: opts => run('widget.set', () => Phone.widgetSet(opts || {})),
+        pin: () => run('widget.pin', () => Phone.widgetPin()),
+      },
       schedule: {
         daily: (...args) => run('schedule.daily', () => daily(...args)),
       },
@@ -683,6 +687,7 @@
       Outbox: window.Outbox,
       Hub: window.Hub,
       KeyVault: window.__ShelfKeyVault,
+      Launcher: window.__ShelfLauncher,
       NetRaw: window.__ShelfNetRaw,
       RawFetch: window.__ShelfRawFetch,
       Capacitor: window.Capacitor,
@@ -705,6 +710,7 @@
     window.Outbox = api.Outbox;
     window.Hub = api.Hub;
     window.__ShelfKeyVault = undefined;
+    window.__ShelfLauncher = undefined;
     window.__ShelfNetRaw = undefined;
     window.__ShelfRawFetch = undefined;
     // Tools must not reach unlock/seal through parent.ToolAPI: expose only
@@ -739,6 +745,7 @@
     window.Outbox = locked.Outbox;
     window.Hub = locked.Hub;
     window.__ShelfKeyVault = locked.KeyVault;
+    window.__ShelfLauncher = locked.Launcher;
     window.__ShelfNetRaw = locked.NetRaw;
     window.__ShelfRawFetch = locked.RawFetch;
     setCapacitor(locked.Capacitor);
