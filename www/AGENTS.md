@@ -730,6 +730,25 @@ await Phone.overlayHide();
 
 Activity logs show/hide only — never overlay text.
 
+### Settings (change what Android lets an app change)
+
+An allowlist, not a generic `Settings.put`. System-table keys need the `writeSettings` door
+(Modify system settings); silent ringer and Do Not Disturb need DND access (Shelf opens that
+screen). Wi-Fi / Bluetooth / airplane / mobile data **cannot** be flipped silently — use
+`Phone.settings.panel(...)` or click the quick-settings tile with `Phone.control`.
+
+```js
+await Phone.requireDoor('writeSettings');
+await Phone.settings.get();
+await Phone.settings.set({ brightness: 30, screenOffTimeoutMs: 30000, rotationLock: true, fontScale: 1.15 });
+await Phone.settings.set({ volume: { media: 40, ring: 70 }, ringerMode: 'vibrate', dnd: 'priority' });
+await Phone.settings.torch(true);
+await Phone.settings.panel('wifi');        // internet wifi volume nfc bluetooth airplane
+```
+
+Brightness has a floor of 1% so a tool cannot leave the screen black. Activity logs key names,
+never values.
+
 ### Phone control (read the screen, act on it)
 
 Its own door, `control`, and its own Accessibility entry (**Shelf phone control**), kept apart

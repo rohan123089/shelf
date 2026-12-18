@@ -90,7 +90,7 @@
   const PERM_ORDER = [
     'notifications', 'calendar', 'location', 'camera',
     'contacts', 'messages', 'microphone', 'scan', 'usage',
-    'notifyPolicy', 'overlay', 'launch', 'control', 'secureSettings',
+    'notifyPolicy', 'overlay', 'launch', 'control', 'writeSettings', 'secureSettings',
   ];
 
   /**
@@ -122,6 +122,7 @@
     results.overlay = await checkOne('overlay');
     results.launch = await checkOne('launch');
     results.control = await checkOne('control');
+    results.writeSettings = await checkOne('writeSettings');
     results.secureSettings = await checkOne('secureSettings');
 
     return results;
@@ -203,6 +204,14 @@
       if (!L || !L.checkPermissions) return 'unavailable';
       try { return permStatus(await L.checkPermissions()); }
       catch (_) { return 'unknown'; }
+    }
+    if (what === 'writeSettings') {
+      const D = plugin('Display');
+      if (!D || !D.checkPermissions) return 'unavailable';
+      try {
+        const r = await D.checkPermissions();
+        return permStatus(r && { writeSettings: r.writeSettings });
+      } catch (_) { return 'unknown'; }
     }
     if (what === 'control') {
       const C = plugin('Control');
@@ -333,6 +342,17 @@
         return permStatus(await L.requestPermissions());
       } catch (_) { return 'denied'; }
     }
+    if (what === 'writeSettings') {
+      const D = plugin('Display');
+      if (!D || !D.checkPermissions) return 'unavailable';
+      const cur = await checkOne('writeSettings');
+      if (cur === 'granted') return cur;
+      try {
+        // Opens Settings → Modify system settings for Shelf.
+        if (D.openSettings) await D.openSettings({ which: 'writeSettings' });
+      } catch (_) { return 'denied'; }
+      return cur;
+    }
     if (what === 'control') {
       const C = plugin('Control');
       if (!C || !C.requestPermissions) return 'unavailable';
@@ -390,6 +410,7 @@
       overlay: 'Connect → Reach → Display over other apps.',
       launch: 'Connect → Reach → Launch intercept (Accessibility).',
       control: 'Connect → Reach → Phone control (Accessibility → Shelf phone control).',
+      writeSettings: 'Connect → Reach → Change system settings (Settings → Modify system settings → Shelf).',
       secureSettings:
         'System grayscale write needs: adb shell pm grant com.rohan.shelf android.permission.WRITE_SECURE_SETTINGS — or use grayscaleLevel for a variable wash (overlay).',
     };
@@ -397,7 +418,7 @@
     throw new Error(
       key + ' is still ' + st + '. ' +
       (hints[key] || 'Open Connect → Phone or Connect → Reach.') +
-      (['usage', 'notifyPolicy', 'overlay', 'launch', 'control', 'secureSettings'].includes(key)
+      (['usage', 'notifyPolicy', 'overlay', 'launch', 'control', 'writeSettings', 'secureSettings'].includes(key)
         ? ' Shelf opened (or tried to open) the system Settings screen — enable Shelf there, return to the tool, and retry.'
         : ' Allow the permission when prompted, or open App info if Android stopped asking.')
     );
@@ -881,6 +902,130 @@
       await requireDoor('control');
       const r = await C.openApp({ package: p });
       ctlAudit('open-app');
+      return r;
+    },
+  };
+
+  /* ---------- settings: change what Android lets an app change ----------
+     An allowlist, not a generic Settings.put. Brightness, screen timeout,
+     rotation lock and font scale live in the system table and need the
+     writeSettings door (Modify system settings). Volumes, ringer mode, Do Not
+     Disturb and the torch need no standing grant (silent / DND need Do Not
+     Disturb access, which native opens for you). Wi-Fi, Bluetooth, airplane
+     and mobile data cannot be flipped silently by any normal app: open the
+     system panel with settings.panel(), or click the quick-settings tile with
+     Phone.control. Activity logs which keys changed, never the values. */
+
+  const SET_SYSTEM_KEYS = ['brightness', 'brightnessMode', 'screenOffTimeoutMs',
+    'rotationLock', 'fontScale'];
+  const SET_VOLUMES = ['media', 'ring', 'alarm', 'notification', 'call'];
+  const SET_PANELS = ['internet', 'wifi', 'volume', 'nfc', 'bluetooth', 'airplane'];
+
+  function setNum(v, lo, hi, label) {
+    const n = Number(v);
+    if (v === '' || v == null || typeof v === 'boolean' || !isFinite(n) || n < lo || n > hi) {
+      throw new Error('settings.set ' + label + ' must be a number from ' + lo + ' to ' + hi + '.');
+    }
+    return n;
+  }
+
+  function checkSettingsPatch(patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      throw new Error('settings.set needs an object like { brightness: 40 }.');
+    }
+    const out = {};
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined) continue;
+      switch (k) {
+        case 'brightness': out.brightness = Math.round(setNum(v, 0, 100, 'brightness (0–100)')); break;
+        case 'brightnessMode':
+          if (v !== 'auto' && v !== 'manual') throw new Error('settings.set brightnessMode must be "auto" or "manual".');
+          out.brightnessMode = v; break;
+        case 'screenOffTimeoutMs':
+          out.screenOffTimeoutMs = Math.round(setNum(v, 5000, 1800000, 'screenOffTimeoutMs (5000–1800000)')); break;
+        case 'rotationLock':
+          if (typeof v !== 'boolean') throw new Error('settings.set rotationLock must be true or false.');
+          out.rotationLock = v; break;
+        case 'fontScale': out.fontScale = setNum(v, 0.85, 1.5, 'fontScale (0.85–1.5)'); break;
+        case 'ringerMode':
+          if (!['normal', 'vibrate', 'silent'].includes(v)) throw new Error('settings.set ringerMode must be normal, vibrate or silent.');
+          out.ringerMode = v; break;
+        case 'dnd':
+          if (!['off', 'priority', 'alarms', 'none'].includes(v)) throw new Error('settings.set dnd must be off, priority, alarms or none.');
+          out.dnd = v; break;
+        case 'volume': {
+          if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('settings.set volume needs { media, ring, … } (0–100).');
+          const vol = {};
+          for (const [vk, vv] of Object.entries(v)) {
+            if (!SET_VOLUMES.includes(vk)) throw new Error('settings.set volume key must be one of: ' + SET_VOLUMES.join(', ') + '.');
+            vol[vk] = Math.round(setNum(vv, 0, 100, 'volume.' + vk));
+          }
+          if (!Object.keys(vol).length) throw new Error('settings.set volume is empty.');
+          out.volume = vol; break;
+        }
+        default:
+          throw new Error('settings.set does not change "' + k + '". Allowed: ' +
+            SET_SYSTEM_KEYS.concat(['ringerMode', 'dnd', 'volume']).join(', ') + '.');
+      }
+    }
+    if (!Object.keys(out).length) throw new Error('settings.set needs at least one setting.');
+    return out;
+  }
+
+  function displayPlugin(method) {
+    const D = plugin('Display');
+    if (!D || !D[method]) {
+      warn('settings.' + method);
+      if (isNative) throw new Error('This build cannot do that yet. Update Shelf, then try again.');
+      return null;
+    }
+    return D;
+  }
+
+  const settings = {
+    /** Snapshot: brightness, brightnessMode, screenOffTimeoutMs, rotationLock, fontScale,
+     *  ringerMode, dnd, volume:{media,ring,alarm,notification,call} (0–100). */
+    async get() {
+      const D = displayPlugin('getSettings'); if (!D) return null;
+      const r = await D.getSettings();
+      shelfAudit().write({ kind: 'phone', action: 'settings-get', target: 'settings', dir: 'local' });
+      return r;
+    },
+
+    async set(patch) {
+      const clean = checkSettingsPatch(patch);
+      const D = displayPlugin('setSettings'); if (!D) return null;
+      if (Object.keys(clean).some(k => SET_SYSTEM_KEYS.includes(k))) {
+        await requireDoor('writeSettings');
+      }
+      const r = await D.setSettings(clean);
+      shelfAudit().write({
+        kind: 'phone', action: 'settings-set', target: 'settings', dir: 'local',
+        note: Object.keys(clean).join(','),
+      });
+      return r;
+    },
+
+    /** internet | wifi | volume | nfc | bluetooth | airplane — the system's own toggle sheet. */
+    async panel(name) {
+      if (!SET_PANELS.includes(name)) {
+        throw new Error('settings.panel must be one of: ' + SET_PANELS.join(', ') + '.');
+      }
+      const D = displayPlugin('openPanel'); if (!D) return null;
+      const r = await D.openPanel({ panel: name });
+      shelfAudit().write({
+        kind: 'phone', action: 'settings-panel', target: 'settings', dir: 'local', note: name,
+      });
+      return r;
+    },
+
+    async torch(on) {
+      if (typeof on !== 'boolean') throw new Error('settings.torch needs true or false.');
+      const D = displayPlugin('torch'); if (!D) return null;
+      const r = await D.torch({ on });
+      shelfAudit().write({
+        kind: 'phone', action: 'settings-torch', target: 'settings', dir: 'local', note: on ? 'on' : 'off',
+      });
       return r;
     },
   };
@@ -2327,7 +2472,7 @@
     overlayShow, overlayHide,
     overlayPanel, overlayPanelPost, overlayPanelClose, onOverlayMessage,
     launchArm, launchDisarm, launchStatus, launchIntercept,
-    control,
+    control, settings,
     settingsOpen, grayscale, grayscaleLevel,
     saveFile, pickFile, fs, secure, onAppUrl,
     share, shareFile, tap, open, dial, text,

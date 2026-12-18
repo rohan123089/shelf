@@ -268,6 +268,7 @@ const LABELS = {
   overlay: { title: 'Display over other apps', hint: 'Wash / Focus overlay — Settings → Display over other apps' },
   launch: { title: 'Launch intercept', hint: 'Send Home when a listed app opens — Settings → Accessibility → Shelf launch intercept' },
   control: { title: 'Phone control', hint: 'Lets tools read the screen, tap, type and open apps — Settings → Accessibility → Shelf phone control. Enable on purpose; it is not part of Enable all.' },
+  writeSettings: { title: 'Change system settings', hint: 'Brightness, screen timeout, rotation lock, font size — Settings → Modify system settings → Shelf' },
   secureSettings: { title: 'System grayscale (optional)', hint: 'True OS mono needs adb: pm grant … WRITE_SECURE_SETTINGS. Tools can use overlay wash without this.' },
 };
 
@@ -276,7 +277,7 @@ const RUNTIME_DOORS = [
   'messages', 'microphone', 'scan',
 ];
 const REACH_DOORS = [
-  'overlay', 'notifyPolicy', 'launch', 'usage', 'control', 'secureSettings',
+  'overlay', 'notifyPolicy', 'launch', 'usage', 'control', 'writeSettings', 'secureSettings',
 ];
 
 const note = document.getElementById('note');
@@ -309,6 +310,7 @@ const FOCUS_HINTS = {
   overlay: 'Allow Shelf to display over other apps, then come back and tap Refresh.',
   launch: 'Turn on Shelf launch intercept under Accessibility, then come back and tap Refresh.',
   control: 'Turn on Shelf phone control under Accessibility, then come back and tap Refresh.',
+  writeSettings: 'Allow Shelf under Modify system settings, then come back and tap Refresh.',
   secureSettings:
     'Opened settings. For automatic system grayscale: adb shell pm grant com.rohan.shelf android.permission.WRITE_SECURE_SETTINGS — or use Color correction by hand. Overlay wash does not need this. Then Refresh.',
 };

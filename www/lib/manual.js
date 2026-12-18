@@ -267,6 +267,20 @@
       },
     },
     {
+      id: 'settings',
+      group: 'Phone',
+      title: 'Change phone settings',
+      plain: 'Reads and changes what Android lets an app change: brightness (0–100) and auto-brightness, screen timeout, rotation lock, font size, volumes per stream (0–100), ringer mode, Do Not Disturb, the flashlight. Brightness / timeout / rotation / font size need Settings → Modify system settings (door writeSettings). Silent ringer and Do Not Disturb need Do Not Disturb access; Shelf opens that screen for you. It is an allowlist: unknown keys are refused. Wi-Fi, Bluetooth, airplane mode and mobile data cannot be flipped silently by any normal app — settings.panel() opens the system toggle sheet, or use Phone.control to click the quick-settings tile after global("quickSettings"). Activity logs which keys changed, never the values.',
+      call: "await Phone.allow('writeSettings')\nawait Phone.settings.get()\nawait Phone.settings.set({ brightness: 30, screenOffTimeoutMs: 30000, rotationLock: true })\nawait Phone.settings.set({ volume: { media: 40, ring: 70 }, ringerMode: 'vibrate', dnd: 'priority' })\nawait Phone.settings.torch(true)\nawait Phone.settings.panel('wifi')   // internet wifi volume nfc bluetooth airplane",
+      returns: 'get → { brightness, brightnessMode, screenOffTimeoutMs, rotationLock, fontScale, ringerMode, dnd, volume:{…} }; set → { applied:[…], skipped:[…] }',
+      needs: 'writeSettings door for brightness / timeout / rotation / font size; Do Not Disturb access for silent + dnd',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        const before = await Phone.settings.get();
+        return 'Brightness is ' + before.brightness + '%. Call Phone.settings.set({ brightness: 30 }) after Phone.allow(\'writeSettings\').';
+      },
+    },
+    {
       id: 'launchIntercept',
       group: 'Phone',
       title: 'Launch intercept',

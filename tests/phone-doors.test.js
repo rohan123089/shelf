@@ -24,7 +24,7 @@ function loadPhone(plugins) {
 const ALL_DOORS = [
   'notifications', 'calendar', 'location', 'camera', 'contacts',
   'messages', 'microphone', 'scan', 'usage', 'notifyPolicy',
-  'overlay', 'launch', 'control', 'secureSettings',
+  'overlay', 'launch', 'control', 'writeSettings', 'secureSettings',
 ];
 
 describe('Phone doors — every permission HTML tools can use', () => {
@@ -64,7 +64,7 @@ describe('Phone doors — every permission HTML tools can use', () => {
       Overlay: { checkPermissions: async () => ({ overlay: 'granted' }) },
       Launch: { checkPermissions: async () => ({ launch: 'prompt' }) },
       Control: { checkPermissions: async () => ({ control: 'prompt' }) },
-      Display: { checkPermissions: async () => ({ secureSettings: 'prompt' }) },
+      Display: { checkPermissions: async () => ({ secureSettings: 'prompt', writeSettings: 'prompt' }) },
     });
     const st = await win.Phone.status();
     for (const d of ALL_DOORS) {
