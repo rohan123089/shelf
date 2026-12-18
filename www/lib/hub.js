@@ -27,7 +27,9 @@
   // Capture the shell implementation before ToolAPI seals window.Outbox.
   const sync = window.Outbox;
 
-  const db = () => (Store.__ns || Store.ns)(HUB_NS);
+  // Capture before ToolAPI.lockParent swaps window.Store for the fenced tool copy.
+  const shellMakeNs = window.Store && typeof Store.__ns === 'function' ? Store.__ns : null;
+  const db = () => (shellMakeNs || window.Store.__ns || window.Store.ns)(HUB_NS);
 
   function validate(kind, envelope) {
     if (!envelope || typeof envelope !== 'object') {

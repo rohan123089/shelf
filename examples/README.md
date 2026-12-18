@@ -17,6 +17,7 @@ list. That list is the shell's controls and it stays closed.
 
 | File | What it shows |
 |------|----------------|
+| `starter.html` | **Start here.** The canonical shape a builder AI copies: one namespace, guarded handlers, a built-in API call, a phone call that fails readably |
 | `counter.html` | Smallest useful tool — Store, a notification, one built-in API call |
 | `need-api.html` | Custom API via `application/shelf-need` + `Net.call` (no fetch, no key in file) |
 | `checkin.html` | A real tool — location, reminders, hours on site |

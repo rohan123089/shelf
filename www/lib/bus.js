@@ -16,11 +16,18 @@
   const BUS_PREFIX = '__bus:';
   const topicListeners = []; // { pattern, fn, app }
 
+  // Capture the shell Store before ToolAPI.lockParent swaps window.Store for the
+  // sealed tool copy (which has no __sharedDb / __assertBusGrant). Looking it up
+  // at call time made every Bus.* call from a loaded tool throw.
+  const realStore = window.Store || null;
+  const shell = () => realStore || window.Store;
+
   function sharedDb() {
-    if (!window.Store || !Store.__sharedDb) {
+    const S = shell();
+    if (!S || !S.__sharedDb) {
       throw new Error('Bus needs Store (load store.js first).');
     }
-    return Store.__sharedDb();
+    return S.__sharedDb();
   }
 
   function busKey(topic) {
@@ -45,8 +52,9 @@
   }
 
   function matches(pattern, topic) {
-    if (window.Store && Store.__busPatternMatches) {
-      return Store.__busPatternMatches(pattern, topic);
+    const S = shell();
+    if (S && S.__busPatternMatches) {
+      return S.__busPatternMatches(pattern, topic);
     }
     if (pattern === '*' || pattern === topic) return true;
     if (String(pattern).endsWith('/*')) {
@@ -78,14 +86,14 @@
    */
   async function publish(topic, payload) {
     const t = checkTopic(topic);
-    if (Store.__assertBusGrant) await Store.__assertBusGrant('publish', t);
+    if (shell().__assertBusGrant) await shell().__assertBusGrant('publish', t);
     const body = withVersion(payload);
     await sharedDb().set(busKey(t), body);
     const size = window.__ShelfAudit && window.__ShelfAudit.bytes
       ? window.__ShelfAudit.bytes(body) : 0;
     auditBus('publish', t, size, true);
 
-    const app = Store.__callerApp ? Store.__callerApp() : '';
+    const app = shell().__callerApp ? shell().__callerApp() : '';
     for (const sub of topicListeners.slice()) {
       if (!matches(sub.pattern, t)) continue;
       try {
@@ -93,9 +101,9 @@
         auditBus('deliver', t, size, true, sub.app || '');
       } catch (_) {}
     }
-    if (window.Jobs && Jobs.wakeConsumers) {
+    if (shell().__wake) {
       try {
-        await Jobs.wakeConsumers({ type: 'bus', topic: t, from: app });
+        await shell().__wake({ type: 'bus', topic: t, from: app });
       } catch (_) {}
     }
     return body;
@@ -109,9 +117,9 @@
   async function on(pattern, fn) {
     if (typeof fn !== 'function') throw new Error('Bus.on needs a function.');
     const p = checkTopic(pattern);
-    if (Store.__assertBusGrant) await Store.__assertBusGrant('consume', p);
+    if (shell().__assertBusGrant) await shell().__assertBusGrant('consume', p);
 
-    const app = Store.__callerApp ? Store.__callerApp() : '';
+    const app = shell().__callerApp ? shell().__callerApp() : '';
     const sub = { pattern: p, fn, app };
     topicListeners.push(sub);
 
@@ -143,7 +151,7 @@
   /** Read last retained value without subscribing. Still needs consume grant. */
   async function get(topic, fallback = null) {
     const t = checkTopic(topic);
-    if (Store.__assertBusGrant) await Store.__assertBusGrant('consume', t);
+    if (shell().__assertBusGrant) await shell().__assertBusGrant('consume', t);
     const missing = {};
     const body = await sharedDb().get(busKey(t), missing);
     if (body === missing) {

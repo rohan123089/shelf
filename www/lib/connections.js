@@ -26,7 +26,9 @@
   let resolveReady;
   const ready = new Promise(r => { resolveReady = r; });
 
-  function db() { return (window.Store.__ns || window.Store.ns)(NS); }
+  // Capture before ToolAPI.lockParent swaps window.Store for the fenced tool copy.
+  const shellMakeNs = window.Store && typeof Store.__ns === 'function' ? Store.__ns : null;
+  function db() { return (shellMakeNs || window.Store.__ns || window.Store.ns)(NS); }
 
   function host(base) {
     try { return new URL(base).host; } catch (_) { return null; }
