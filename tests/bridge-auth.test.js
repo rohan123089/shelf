@@ -4,6 +4,8 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const { baseWindow, loadLibs } = require('./helpers/load');
 
+const ACC = { site: 'https://a.example', grants: ['accounts'] };
+
 describe('live-site bridge accounts', () => {
   function loadBridge() {
     const win = baseWindow();
@@ -31,7 +33,7 @@ describe('live-site bridge accounts', () => {
     assert.equal(typeof win.ShelfBridge.runOp, 'function');
 
     await assert.rejects(
-      () => win.ShelfBridge.runOp('Accounts.accessToken', ['google']),
+      () => win.ShelfBridge.runOp('Accounts.accessToken', ['google'], ACC),
       /Bridge refused/
     );
 
@@ -44,7 +46,7 @@ describe('live-site bridge accounts', () => {
       connected_at: Date.now(),
     }));
 
-    const cred = await win.ShelfBridge.runOp('Accounts.authCredential', ['google']);
+    const cred = await win.ShelfBridge.runOp('Accounts.authCredential', ['google'], ACC);
     assert.equal(cred.provider, 'google');
     assert.equal(cred.accessToken, 'ya29.test-access');
     assert.equal(cred.idToken, 'eyJ.test-id');
@@ -82,14 +84,14 @@ describe('live-site bridge accounts', () => {
       connectedAt: Date.now(),
       provider,
     });
-    const profile = await win.ShelfBridge.runOp('Accounts.ensure', ['google']);
+    const profile = await win.ShelfBridge.runOp('Accounts.ensure', ['google'], ACC);
     assert.equal(profile.email, 'tool@example.com');
   });
 
   it('refuses direct secure-storage access over the bridge', async () => {
     const win = loadBridge();
     await assert.rejects(
-      () => win.ShelfBridge.runOp('Phone.secure.get', ['hub-sync']),
+      () => win.ShelfBridge.runOp('Phone.secure.get', ['hub-sync'], ACC),
       /refused unknown op/
     );
   });
@@ -108,7 +110,7 @@ describe('live-site bridge phone', () => {
 
   it('forwards Phone.openAlarms over the bridge', async () => {
     const win = loadBridgeWithPhone();
-    const r = await win.ShelfBridge.runOp('Phone.openAlarms', []);
+    const r = await win.ShelfBridge.runOp('Phone.openAlarms', [], { site: 'https://a.example', grants: ['phone'] });
     assert.deepEqual(r, { ok: true });
   });
 

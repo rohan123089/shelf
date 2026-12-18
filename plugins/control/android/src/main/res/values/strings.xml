@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shelf_control_service_desc">Lets the HTML tools you load into Shelf read the screen of the app in front, tap, swipe, type, scroll and open apps. This can see everything on screen except password fields. Shelf refuses to act inside Settings, permission dialogs, the package installer and itself. Turn this off any time here.</string>
+</resources>

@@ -170,6 +170,14 @@
 
     call: call,
 
+    /** What this site may do now. 'basic' is always on. */
+    grants: function () { return call('Shelf.grants', []); },
+    /**
+     * Ask the user for more. Groups: phone, power, net, accounts, jobs, sync, fs, shared.
+     * Resolves with the groups now granted; a refusal just leaves them out.
+     */
+    request: function (groups) { return call('Shelf.request', [groups || []]); },
+
     data: {
       get: dataGet,
     },

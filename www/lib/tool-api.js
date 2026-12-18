@@ -80,7 +80,96 @@
     };
   }
 
-  function phoneForTool(Phone) {
+  /* ---- named powers --------------------------------------------------
+     overlayPanel, control and settings reach further than the rest of Phone,
+     so a tool must declare them in its shelf-manifest AND the person must
+     approve them when saving it under My files. The check lives here, in the
+     facade the tool is handed, with the tool's identity bound in a closure:
+     overwriting window.__app does not change who the facade thinks it is.
+     The check reads grants through a Store handle captured before the seal
+     replaced window.Store. Until the tool iframe is cross-origin this is a
+     consent layer, not a hard wall: code that calls ToolAPI.seal itself can
+     name another tool. */
+  let realHasPower = null;
+
+  function powerError(power) {
+    return new Error(
+      'This tool has not been given the "' + power + '" power. Add { "powers": ["' + power +
+      '"] } to its shelf-manifest, then save it under My files and approve it.'
+    );
+  }
+
+  function powerCheck(app) {
+    return async power => {
+      if (!realHasPower || String(app || '').indexOf('file:') !== 0) return false;
+      try { return !!(await realHasPower(app, power)); } catch (_) { return false; }
+    };
+  }
+
+  function gateFn(fn, power, has) {
+    return async (...a) => {
+      if (!(await has(power))) throw powerError(power);
+      return fn(...a);
+    };
+  }
+
+  function gateObject(obj, power, has, except) {
+    const out = {};
+    for (const k of Object.keys(obj)) {
+      out[k] = (typeof obj[k] === 'function' && except.indexOf(k) < 0)
+        ? gateFn(obj[k], power, has) : obj[k];
+    }
+    return Object.freeze(out);
+  }
+
+  /** One folder per tool under app Data/Cache, named from the tool's own name. */
+  function toolFolder(app) {
+    const name = String(app || '').replace(/^file:/, '');
+    let h = 5381;
+    for (let i = 0; i < name.length; i++) h = ((h * 33) ^ name.charCodeAt(i)) >>> 0;
+    const slug = name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+/, '').slice(0, 48) || 'tool';
+    return 'tools/' + slug + '-' + h.toString(16).slice(0, 6);
+  }
+
+  function jailedFs(fs, app) {
+    const root = toolFolder(app);
+    const dirOf = (opts, label) => {
+      const d = opts && opts.directory != null ? String(opts.directory) : 'DATA';
+      if (d !== 'DATA' && d !== 'CACHE') {
+        throw new Error(label + ' directory must be DATA or CACHE for a loaded tool.');
+      }
+      return d;
+    };
+    const rel = (p, label) => {
+      if (typeof p !== 'string' || !p) throw new Error(label + ' needs a relative path.');
+      return root + '/' + p;
+    };
+    return Object.freeze({
+      async read(p, opts) {
+        return fs.read(rel(p, 'Phone.fs.read'), { ...(opts || {}), directory: dirOf(opts, 'Phone.fs.read') });
+      },
+      async write(p, data, opts) {
+        return fs.write(rel(p, 'Phone.fs.write'), data, { ...(opts || {}), directory: dirOf(opts, 'Phone.fs.write') });
+      },
+      async uri(p, opts) {
+        return fs.uri(rel(p, 'Phone.fs.uri'), { ...(opts || {}), directory: dirOf(opts, 'Phone.fs.uri') });
+      },
+    });
+  }
+
+  // Which Phone calls each named power opens. Anything not listed here is
+  // either a normal runtime permission (camera, contacts, …) or harmless.
+  const POWER_FUNCTIONS = {
+    overlayPanel: ['overlayPanel', 'overlayPanelPost', 'overlayPanelClose'],
+    overlay: ['overlayShow', 'overlayHide', 'grayscaleLevel'],
+    launch: ['launchArm', 'launchDisarm', 'launchStatus', 'launchIntercept',
+      'launchRules', 'launchRulesClear', 'launchLock', 'launchAllow', 'apps'],
+    notifyPolicy: ['notifyMute', 'notifyUnmute'],
+    usage: ['usage', 'usageActive'],
+    settings: ['grayscale', 'grayscaleMode'],
+  };
+
+  function phoneForTool(Phone, ctx) {
     if (!Phone) return undefined;
     const safe = {};
     for (const key of Object.keys(Phone)) {
@@ -88,6 +177,35 @@
       // the shared key, and API keys remain behind Net.call.
       if (key === 'secure') continue;
       safe[key] = Phone[key];
+    }
+    if (ctx && ctx.app != null) {
+      const has = powerCheck(ctx.app);
+      for (const [power, keys] of Object.entries(POWER_FUNCTIONS)) {
+        for (const k of keys) {
+          if (typeof safe[k] === 'function') safe[k] = gateFn(safe[k], power, has);
+        }
+      }
+      if (typeof Phone.onOverlayMessage === 'function') {
+        const orig = Phone.onOverlayMessage;
+        safe.onOverlayMessage = fn => {
+          let off = () => {};
+          let dead = false;
+          has('overlayPanel').then(ok => { if (ok && !dead) off = orig(fn); });
+          return () => { dead = true; try { off(); } catch (_) {} };
+        };
+      }
+      if (Phone.control && typeof Phone.control === 'object') {
+        // The blocklist is the user's, not a tool's: never exposed, power or not.
+        const toolControl = {};
+        for (const k of Object.keys(Phone.control)) {
+          if (k !== 'setBlocklist' && k !== 'getBlocklist') toolControl[k] = Phone.control[k];
+        }
+        safe.control = gateObject(toolControl, 'control', has, ['status']);
+      }
+      if (Phone.fs && typeof Phone.fs === 'object') safe.fs = jailedFs(Phone.fs, ctx.app);
+      if (Phone.settings && typeof Phone.settings === 'object') {
+        safe.settings = gateObject(Phone.settings, 'settings', has, []);
+      }
     }
     return Object.freeze(safe);
   }
@@ -143,8 +261,24 @@
       parseGithubUrl: Incoming.parseGithubUrl,
       parseHttpUrl: Incoming.parseHttpUrl,
       pullGithub: (...a) => Incoming.pullGithub(...a),
-      pullHttp: (...a) => Incoming.pullHttp(...a),
-      pullSource: (...a) => Incoming.pullSource(...a),
+      // pullHttp is shell-only: it GETs any https URL and opens a Connection
+      // for that host, which would let a tool exfiltrate data in a query
+      // string. Tools may only pull through the declared github service.
+      pullSource: (source, opts) => {
+        // Resolve to a GitHub source ourselves and call pullGithub, so the
+        // http branch of the shell's pullSource is unreachable from a tool.
+        try {
+          const src = typeof source === 'string'
+            ? Incoming.parseGithubUrl(source)
+            : source;
+          if (!src || src.kind === 'http' || !src.owner) throw new Error('not github');
+          return Incoming.pullGithub(src, opts);
+        } catch (_) {
+          return Promise.reject(new Error(
+            'Tools can only pull from GitHub. Use My files → Add from link for other https pages.'
+          ));
+        }
+      },
       listGithubRepos: (...a) => Incoming.listGithubRepos(...a),
       listGithubHtml: (...a) => Incoming.listGithubHtml(...a),
       consumeShare: (...a) => Incoming.consumeShare(...a),
@@ -363,8 +497,12 @@
     return Object.freeze(Shelf);
   }
 
-  function seal(from) {
+  function seal(from, opts) {
     from = from || window;
+    // While a tool holds the lock, window.* are already sealed copies for that
+    // tool; a second seal (a headless wake for another app) must start from the
+    // real shell objects, or it would inherit the first tool's powers.
+    if (locked && from === window) from = locked;
     const Keys = from.Keys && from.Keys.forTool
       ? from.Keys.forTool()
       : { has: from.Keys && from.Keys.has && from.Keys.has.bind(from.Keys) };
@@ -383,7 +521,7 @@
           has: from.Net.has && from.Net.has.bind(from.Net),
         };
 
-    const Phone = phoneForTool(from.Phone);
+    const Phone = phoneForTool(from.Phone, opts);
     const Incoming = incomingForTool(from.Incoming);
     const Outbox = outboxForTool(from.Outbox);
     const Hub = hubForTool(from.Hub);
@@ -430,7 +568,10 @@
     opts = opts || {};
     // One-shot handoff of the sealed API. The shim (first script in the
     // iframe) consumes and deletes it, so tool code finds nothing on parent.
-    const handoffApi = lockedApi || seal(window);
+    const appId = 'file:' + String(safeAppName || 'tool');
+    const handoffApi = (lockedApi && lockedApp === appId)
+      ? lockedApi
+      : seal(window, { app: appId });
     window.__shelfHandoff = function () {
       try { delete window.__shelfHandoff; } catch (_) { window.__shelfHandoff = undefined; }
       return handoffApi;
@@ -478,20 +619,52 @@
 
   let locked = null;
   let lockedApi = null;
+  let lockedApp = '';
   const realToolAPI = {};
+
+  /**
+   * What a tool sees as parent.Capacitor while it is open. Native → JS
+   * callbacks (fromNative, triggerEvent) still have to land, so those forward
+   * to the real object. Plugins is empty and registerPlugin / nativePromise
+   * are absent: the shell captured the real plugins at load.
+   * Not covered here: window.androidBridge, which Android injects per frame.
+   */
+  function capacitorFacade(real) {
+    if (!real) return real;
+    const facade = { Plugins: Object.freeze({}) };
+    for (const name of ['fromNative', 'triggerEvent', 'isNativePlatform',
+                        'getPlatform', 'isPluginAvailable']) {
+      if (typeof real[name] === 'function') facade[name] = real[name].bind(real);
+    }
+    return Object.freeze(facade);
+  }
+
+  function setCapacitor(v) {
+    try { window.Capacitor = v; } catch (_) {}
+    if (window.Capacitor !== v) {
+      try {
+        Object.defineProperty(window, 'Capacitor', { value: v, configurable: true, writable: true });
+      } catch (_) {}
+    }
+  }
 
   /**
    * Replace parent globals with seals so parent.Keys.get etc. fail.
    * Net/Accounts/Phone/Outbox captured their private adapters at load time.
    * Hide the global adapters while a same-origin tool is open.
    */
-  function lockParent() {
+  function lockParent(opts) {
     if (locked) return null;
+    const app = String((opts && opts.app) || window.__app || '');
+    if (window.Store && typeof Store.hasPower === 'function') {
+      realHasPower = Store.hasPower.bind(Store);
+    }
     if (window.Guard && Guard.hosts) {
       window.__ShelfGuardHosts = Guard.hosts.bind(Guard);
     }
-    const api = seal(window);
+    const api = seal(window, { app });
     lockedApi = api;
+    lockedApp = app;
     locked = {
       ToolAPI: window.ToolAPI,
       Store: window.Store,
@@ -512,7 +685,9 @@
       KeyVault: window.__ShelfKeyVault,
       NetRaw: window.__ShelfNetRaw,
       RawFetch: window.__ShelfRawFetch,
+      Capacitor: window.Capacitor,
     };
+    setCapacitor(capacitorFacade(window.Capacitor));
     if (window.Store && Store.setToolFence) Store.setToolFence(true);
     window.Store = api.Store;
     window.Bus = api.Bus;
@@ -547,6 +722,7 @@
     if (!locked) return;
     window.ToolAPI = locked.ToolAPI;
     lockedApi = null;
+    lockedApp = '';
     window.Store = locked.Store;
     window.Bus = locked.Bus;
     window.Phone = locked.Phone;
@@ -565,6 +741,7 @@
     window.__ShelfKeyVault = locked.KeyVault;
     window.__ShelfNetRaw = locked.NetRaw;
     window.__ShelfRawFetch = locked.RawFetch;
+    setCapacitor(locked.Capacitor);
     if (window.Store && Store.setToolFence) Store.setToolFence(false);
     locked = null;
   }

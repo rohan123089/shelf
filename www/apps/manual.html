@@ -260,7 +260,7 @@ function buildBrief() {
   lines.push('An HTML file loaded through My files gets the same globals');
   lines.push('(Store, Bus, Phone, Net, Keys, Accounts, Jobs, Incoming, Audit, SERVICES, Connections), the same guard.js,');
   lines.push('and the same Activity log. There is no separate API for loaded tools.');
-  lines.push('Hosted single-file pull: Incoming.pullHttp or My files → Add from link.');
+  lines.push('Hosted single-file pull: My files → Add from link (tools cannot pull arbitrary https pages).');
   lines.push('Live multi-page/Firebase app: the person uses My files → Open live site; the site loads shelf-bridge.js. (Incoming.addHostedSite is shell-only — a tool cannot call it.)');
   lines.push('GitHub: Net.call("github", …) or Incoming.pullGithub(…). Pick from GitHub after Connect → GitHub.');
   lines.push('Declare a source with <script type="application/shelf-source">{ "repo":"owner/name","path":"tool.html","ref":"main" }<\/script>');

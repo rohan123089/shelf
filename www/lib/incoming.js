@@ -38,6 +38,11 @@
 (function () {
   'use strict';
 
+  // Captured at load: ToolAPI.lockParent swaps window.Capacitor for a facade
+  // so a same-origin tool cannot reach Plugins (CapacitorHttp, SecureStorage, …).
+  const CAP0 = window.Capacitor;
+  const capNow = () => CAP0 || window.Capacitor;
+
   const MAX = 2 * 1024 * 1024;
   // Capture before ToolAPI hides the raw shell adapter from same-origin tools.
   const netRaw = window.__ShelfNetRaw || (window.Net && Net.raw);
@@ -47,6 +52,7 @@
   const shellNs = name => (shellMakeNs || window.Store.__ns || window.Store.ns)(name);
   function appsDb() { return shellNs('_apps'); }
   function shellDb() { return shellNs('_shell'); }
+  const shellStore = window.Store;
 
   function uid() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -119,6 +125,8 @@
    * publish / consume — Store.publish / Store.shared channels ("ns:key").
    * bus.publish / bus.consume — Bus topics (and patterns like "garden/*").
    */
+  const KNOWN_POWERS = ['overlayPanel', 'control', 'settings', 'overlay', 'launch', 'notifyPolicy', 'usage'];
+
   function parseShelfManifest(html) {
     const blocks = parseScriptBlocks(html, 'application/shelf-manifest');
     if (!blocks.length) return null;
@@ -153,11 +161,15 @@
       sharedWake = raw.sharedWake.map(s => String(s).trim()).filter(Boolean);
     }
     const isPrivate = raw.private === true;
+    const powers = Array.isArray(raw.powers)
+      ? raw.powers.map(s => String(s).trim()).filter(p => KNOWN_POWERS.indexOf(p) >= 0)
+      : [];
     if (!isPrivate && !publish.length && !consume.length && !busPublish.length && !busConsume.length &&
-        !busWake.length && !sharedWake.length) {
+        !busWake.length && !sharedWake.length && !powers.length) {
       return null;
     }
     return {
+      powers,
       publish,
       consume,
       bus: { publish: busPublish, consume: busConsume, wake: busWake },
@@ -170,14 +182,39 @@
    * Record grants from shelf-manifest when a file is saved under My files.
    * Existing tools with no manifest keep working — this is additive only.
    */
-  async function applyShelfManifest(html, { from } = {}) {
+  async function applyShelfManifest(html, { from, confirmPowers } = {}) {
     const manifest = parseShelfManifest(html);
     if (!manifest) return null;
-    if (!window.Store || !Store.grantManifest) return null;
+    if (!shellStore || !shellStore.grantManifest) return null;
     const toolId = from || (window.__app ? String(window.__app) : '');
     if (!toolId) return null;
-    return Store.grantManifest(toolId, manifest);
+
+    // Powers are declared by the file but granted by the person: anything the
+    // tool did not already hold is put to the confirm hook (My files). With no
+    // hook (background pulls, tests) a new power is simply not granted.
+    const requested = manifest.powers || [];
+    let approved = [];
+    if (requested.length) {
+      let held = [];
+      try {
+        const prev = (await shellStore.grants())[toolId];
+        held = (prev && Array.isArray(prev.powers)) ? prev.powers : [];
+      } catch (_) {}
+      approved = requested.filter(p => held.indexOf(p) >= 0);
+      const fresh = requested.filter(p => held.indexOf(p) < 0);
+      const confirm = confirmPowers || powerConfirm;
+      if (fresh.length && typeof confirm === 'function') {
+        let ok = false;
+        try { ok = !!(await confirm(String(toolId).replace(/^file:/, ''), fresh)); } catch (_) {}
+        if (ok) approved = approved.concat(fresh);
+      }
+    }
+    return shellStore.grantManifest(toolId, Object.assign({}, manifest, { powers: approved }));
   }
+
+  /** Shell screens (My files) set this; never exposed to tools. fn(toolName, powers) → bool. */
+  let powerConfirm = null;
+  function setPowerConfirm(fn) { powerConfirm = typeof fn === 'function' ? fn : null; }
 
   /**
    * Add any shelf-need connections that are not already present.
@@ -717,7 +754,7 @@
   }
 
   function wireNative() {
-    const cap = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Incoming;
+    const cap = (capNow() && capNow().Plugins && capNow().Plugins.Incoming);
     if (!cap) return;
 
     (async () => {
@@ -750,6 +787,7 @@
     applyShelfNeeds,
     parseShelfManifest,
     applyShelfManifest,
+    setPowerConfirm,
     parseGithubUrl,
     parseHttpUrl,
     fetchGithubFile,
@@ -782,6 +820,7 @@
         origin: u.origin,
         html: '',
         added: now,
+        grants: [], // a site never keeps bridge grants across re-adding or a changed address
       };
       if (i >= 0) {
         id = all[i].id;

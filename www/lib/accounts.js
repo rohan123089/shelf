@@ -85,7 +85,10 @@
   const clientKey = id => 'oauth_client:' + id;
   const clientSecretKey = id => 'oauth_secret:' + id;
 
-  const cap = () => window.Capacitor;
+  // Captured at load: ToolAPI.lockParent swaps window.Capacitor for a facade
+  // so a same-origin tool cannot reach Plugins (CapacitorHttp, SecureStorage, …).
+  const CAP0 = window.Capacitor;
+  const cap = () => CAP0 || window.Capacitor;
   const plugin = n => (cap() && cap().Plugins && cap().Plugins[n]) || null;
   // Capture before ToolAPI hides the global adapter from same-origin tools.
   const keyVault = window.__ShelfKeyVault || window.Keys;

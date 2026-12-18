@@ -225,7 +225,7 @@
       plain: 'Reads how long each app was in the foreground in a time window (Android Usage access). You must enable Shelf under system Settings → Usage access — not a normal permission dialog. Activity logs the count, never package lists.',
       call: "await Phone.allow('usage')\nawait Phone.usage()\nawait Phone.usage({ since: Date.now() - 7*864e5, limit: 20 })\nawait Phone.usageActive()",
       returns: 'usage → [{ packageName, label, totalTimeForegroundMs, lastTimeUsed }]; usageActive → { packageName, label } or null',
-      needs: 'Connect → Reach → Usage access (or Phone.allow(\'usage\') / requireDoor)',
+      needs: 'Connect → Reach → Usage access (or Phone.allow(\'usage\') / requireDoor); in a loaded tool also { "powers": ["usage"] } in its shelf-manifest, approved when you save it',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('usage');
@@ -242,7 +242,7 @@
       plain: 'While armed, Shelf cancels notifications from other apps (Notification access listener). Pass packages to limit the filter, or omit to mute all others. Activity logs counts only — never titles, bodies, or package names.',
       call: "await Phone.allow('notifyPolicy')\nawait Phone.notifyMute()\nawait Phone.notifyMute({ packages: ['com.example.app'] })\nawait Phone.notifyUnmute()",
       returns: '{ enabled, packageCount, listening, … }',
-      needs: 'Connect → Reach → Notification access (or Phone.allow(\'notifyPolicy\'))',
+      needs: 'Connect → Reach → Notification access (or Phone.allow(\'notifyPolicy\')); in a loaded tool also { "powers": ["notifyPolicy"] } in its shelf-manifest, approved when you save it',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('notifyPolicy');
@@ -259,7 +259,7 @@
       plain: 'Shows a full-screen overlay above other apps (Display over other apps). Activity logs show/hide only — never the overlay text.',
       call: "await Phone.allow('overlay')\nawait Phone.overlayShow({ title: 'Focus', body: 'Stay on task' })\nawait Phone.overlayHide()",
       returns: '{ shown: true|false }',
-      needs: 'Connect → Reach → Display over other apps (or Phone.allow(\'overlay\'))',
+      needs: 'Connect → Reach → Display over other apps (or Phone.allow(\'overlay\')); in a loaded tool also { "powers": ["overlay"] } in its shelf-manifest, approved when you save it',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('overlay');
@@ -269,13 +269,66 @@
       },
     },
     {
+      id: 'overlayPanel',
+      group: 'Phone',
+      title: 'Put your own HTML over other apps',
+      plain: 'Draws a small HTML page (a HUD, timer, button, quick-reply) in a floating window above any app. Choose size, corner, and whether taps pass through. The page has no Shelf globals and no network; it talks to your tool only with ShelfPanel.post(obj) and hears back on window.onShelfMessage. Up to 6 panels, 256 KB each. Activity logs open/close and sizes, never the HTML or messages.',
+      call: "await Phone.allow('overlay')\nawait Phone.overlayPanel({ id: 'hud', width: 220, height: 90, gravity: 'top-right', x: 8, y: 48,\n  html: '<button onclick=\"ShelfPanel.post({tap:1})\">Snooze</button>' })\nconst off = Phone.onOverlayMessage(({ id, message }) => { /* message.tap */ })\nawait Phone.overlayPanelPost('hud', { text: '4 min left' })   // → window.onShelfMessage(msg)\nawait Phone.overlayPanelClose('hud')   // or no id: close all",
+      returns: 'overlayPanel → { shown, id }; overlayPanelPost → { delivered }; overlayPanelClose → { closed }',
+      needs: 'Connect → Reach → Display over other apps (overlay door); in a loaded tool also { "powers": ["overlayPanel"] } in its shelf-manifest, approved when you save it',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        const st = await Phone.allow('overlay');
+        if (st !== 'granted') return 'Allow Display over other apps, then try again. Status: ' + st;
+        await Phone.overlayPanel({
+          id: 'try', width: 240, height: 100, gravity: 'bottom', y: 80,
+          html: '<body style="margin:0;font:16px sans-serif;background:#123A33;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh" onclick="ShelfPanel.post({closed:1})">Panel test — tap to close</body>',
+        });
+        const off = Phone.onOverlayMessage(async () => { off(); await Phone.overlayPanelClose('try'); });
+        return 'Panel shown. Tap it to close.';
+      },
+      live: false,
+    },
+    {
+      id: 'control',
+      group: 'Phone',
+      title: 'Control the phone (read screen, tap, type, open apps)',
+      plain: 'Reads what is on screen in the app in front and acts on it: tap or swipe at pixels, click an item by its label, type into the focused field, scroll, Back / Home / Recents, open the notification shade, lock, screenshot, list and open apps. Needs its own Accessibility switch (Shelf phone control) — separate from launch intercept, and not part of Enable all. Shelf refuses to read or act inside itself, system Settings, permission dialogs and the package installer, so a tool cannot approve its own permissions. Password fields come back redacted and are never typed into. Activity logs the kind of action and sizes only — never what was on screen, labels, text typed, coordinates, or app names.',
+      call: "await Phone.allow('control')\nconst s = await Phone.control.screen()          // { package, nodes:[{ t, d, id, cls, b:[l,t,r,b], k, s, p }] }\nawait Phone.control.click('Send')                // or { id, desc, text, index }\nawait Phone.control.type('hello')                // focused field\nawait Phone.control.tap(540, 1200)\nawait Phone.control.swipe(540, 1600, 540, 600, 300)\nawait Phone.control.scroll('down')\nawait Phone.control.global('back')               // back home recents notifications quickSettings lock screenshot powerDialog\nawait Phone.control.apps(); await Phone.control.openApp('com.android.chrome')",
+      returns: 'screen → { package, nodes, truncated }; actions → { ok | clicked | typed | scrolled | opened }',
+      needs: 'Connect → Reach → Phone control (Accessibility → Shelf phone control); in a loaded tool also { "powers": ["control"] } in its shelf-manifest, approved when you save it',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        const st = await Phone.allow('control');
+        if (st !== 'granted') return 'Turn on Shelf phone control under Accessibility, then try again. Status: ' + st;
+        await Phone.control.global('home');
+        return 'Sent Home. Check Activity for control-global.';
+      },
+      live: false,
+    },
+    {
+      id: 'settings',
+      group: 'Phone',
+      title: 'Change phone settings',
+      plain: 'Reads and changes what Android lets an app change: brightness (0–100) and auto-brightness, screen timeout, rotation lock, font size, volumes per stream (0–100), ringer mode, Do Not Disturb, the flashlight. Brightness / timeout / rotation / font size need Settings → Modify system settings (door writeSettings). Silent ringer and Do Not Disturb need Do Not Disturb access; Shelf opens that screen for you. It is an allowlist: unknown keys are refused. Wi-Fi, Bluetooth, airplane mode and mobile data cannot be flipped silently by any normal app — settings.panel() opens the system toggle sheet, or use Phone.control to click the quick-settings tile after global("quickSettings"). Activity logs which keys changed, never the values.',
+      call: "await Phone.allow('writeSettings')\nawait Phone.settings.get()\nawait Phone.settings.set({ brightness: 30, screenOffTimeoutMs: 30000, rotationLock: true })\nawait Phone.settings.set({ volume: { media: 40, ring: 70 }, ringerMode: 'vibrate', dnd: 'priority' })\nawait Phone.settings.torch(true)\nawait Phone.settings.panel('wifi')   // internet wifi volume nfc bluetooth airplane",
+      returns: 'get → { brightness, brightnessMode, screenOffTimeoutMs, rotationLock, fontScale, ringerMode, dnd, volume:{…} }; set → { applied:[…], skipped:[…] }',
+      needs: 'writeSettings door for brightness / timeout / rotation / font size; Do Not Disturb access for silent + dnd; in a loaded tool also { "powers": ["settings"] } in its shelf-manifest, approved when you save it',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        const before = await Phone.settings.get();
+        return 'Brightness is ' + before.brightness + '%. Call Phone.settings.set({ brightness: 30 }) after Phone.allow(\'writeSettings\').';
+      },
+      live: false,
+    },
+    {
       id: 'launchIntercept',
       group: 'Phone',
       title: 'Launch intercept',
       plain: 'When armed, Shelf sends you Home if a listed app comes to the front (AccessibilityService). Policy survives with the tool closed. Activity logs package counts only — never names.',
       call: "await Phone.allow('launch')\nawait Phone.launchArm({ packages: ['com.instagram.android'] })\nawait Phone.launchStatus()\nawait Phone.launchDisarm()\n// alias: await Phone.launchIntercept({ packages: [...] })",
       returns: '{ armed, serviceEnabled, packageCount, action }',
-      needs: 'Connect → Reach → Launch intercept (Accessibility), or Phone.allow(\'launch\')',
+      needs: 'Connect → Reach → Launch intercept (Accessibility), or Phone.allow(\'launch\'); in a loaded tool also { "powers": ["launch"] } in its shelf-manifest, approved when you save it',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('launch');
@@ -359,7 +412,7 @@
       plain: 'Turns Android color correction to full monochrome. Writing needs WRITE_SECURE_SETTINGS via adb. For a slider 0–1, use grayscaleLevel instead.',
       call: "await Phone.grayscale()              // { on, canWrite }\nawait Phone.grayscale(true)         // needs adb grant\nawait Phone.grayscale(false)",
       returns: '{ on, canWrite? } or { on, ok }',
-      needs: 'WRITE_SECURE_SETTINGS for set; optional for get',
+      needs: 'WRITE_SECURE_SETTINGS for set; optional for get; in a loaded tool also { "powers": ["settings"] } in its shelf-manifest, approved when you save it',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const cur = await Phone.grayscale();
@@ -380,7 +433,7 @@
       plain: 'Gray veil over other apps at a strength you choose. Taps pass through. Needs Display over other apps. This is not true OS desaturation (Android blocks that for apps) — it washes color. For full system mono use grayscale(true).',
       call: "await Phone.allow('overlay')\nawait Phone.grayscaleLevel(0.45)\nawait Phone.grayscaleLevel()       // { level, shown }\nawait Phone.grayscaleLevel(0)     // off",
       returns: '{ level, shown }',
-      needs: 'Connect → Reach → Display over other apps (overlay door)',
+      needs: 'Connect → Reach → Display over other apps (overlay door); in a loaded tool also { "powers": ["overlay"] } in its shelf-manifest, approved when you save it',
       try: async () => {
         if (!Phone.isNative) return 'Needs the installed app.';
         const st = await Phone.allow('overlay');
@@ -706,7 +759,7 @@
       id: 'fs',
       group: 'Phone',
       title: 'App filesystem',
-      plain: 'Read and write files in app-scoped storage (Directory.Data). Use Phone.saveFile for Documents the person can find in Files.',
+      plain: 'Read and write files in app-scoped storage. Paths are relative (no leading /, no ..). In a loaded tool every path lives in that tool\'s own private folder and only Data or Cache are allowed, so one tool cannot read another\'s files or Shelf\'s own data. Use Phone.saveFile for a file the person can find in Files.',
       call: "await Phone.fs.write('notes/a.txt', 'hello')\nawait Phone.fs.read('notes/a.txt')",
       returns: 'string contents, or the path written',
       needs: 'the installed app',
@@ -959,16 +1012,6 @@
       live: false,
     },
     {
-      id: 'pullHttp',
-      group: 'APIs',
-      title: 'Pull a hosted HTML page',
-      plain: 'Download an https HTML page into My files so it runs with Store, Phone, and Net. Prefer My files → Add from link. Single-file tools work best. Remembers the URL for Pull update.',
-      call: "await Incoming.pullHttp('https://example.com/tools/foo.html')",
-      returns: '{ id, name, updated, jobsArmed, source }',
-      needs: 'https URL; on a laptop browser CORS may block — test on the phone',
-      live: false,
-    },
-    {
       id: 'addHostedSite',
       group: 'APIs',
       title: 'Open a live hosted site in Shelf (a person does this, not a tool)',
@@ -981,9 +1024,9 @@
     {
       id: 'pullSource',
       group: 'APIs',
-      title: 'Pull from GitHub or a link',
-      plain: 'Same as pullGithub or pullHttp depending on the source. Used by My files → Pull update.',
-      call: "await Incoming.pullSource('https://example.com/tool.html')",
+      title: 'Pull from a GitHub link',
+      plain: 'Same as pullGithub, taking a GitHub file link or owner/repo:path. Tools cannot pull other https pages (that would be a way around Net.call); use My files → Add from link.',
+      call: "await Incoming.pullSource('owner/name:tool.html')",
       returns: '{ id, name, updated, jobsArmed, source }',
       needs: '',
       live: false,
@@ -995,7 +1038,7 @@
       plain: 'Inside a live site opened in Shelf, the page loads vendor/shelf-bridge.js and uses window.Shelf. Outside Shelf the same page runs normally (Firebase sync, etc.).',
       call: "const info = await Shelf.ready();\nif (info.embedded) await Shelf.notify('Hi', 'From the hosted app');",
       returns: 'Promise results from Phone / Store / Net / Accounts',
-      needs: 'site opened via My files → Open live site; shelf-bridge.js on the site',
+      needs: 'site opened via My files → Open live site; shelf-bridge.js on the site. Only notify/copy/share/speak/directions and its own store work by default; for the rest call await Shelf.request([\'phone\'|\'net\'|\'accounts\'|\'jobs\'|\'sync\'|\'fs\'|\'shared\'|\'power\']) and the user approves.',
       for: 'live',
     },
     {
@@ -1610,6 +1653,7 @@
       '1. Serve vendor/shelf-bridge.js from the site (for example /shelf-bridge.js) and load it BEFORE app scripts. It defines window.Shelf only.',
       '2. const info = await Shelf.ready(); if (info.embedded) { /* Shelf.* phone powers */ } else { /* normal browser path */ }',
       '3. Use info.embedded — never Shelf.isNative (always false on the bridge) — to decide. Never assume window.Phone / Store / Net exist; outside Shelf, Shelf.* calls reject, so catch them and keep the site working on Firebase alone.',
+      '3b. Live sites are default-deny: before using anything beyond notify/copy/share/speak/store, await Shelf.request([group]) (phone, net, accounts, jobs, sync, fs, shared, power) and handle a refusal.',
       '4. Only the registered site origin may call the bridge. The person adds the site once: My files → Open live site → paste the https URL.',
       '',
       'WHAT CROSSES THE BRIDGE: Shelf.notify / remind / alarm / photo / scan / where / contacts / messages / addEvent / listEvents / fs / ocr, Shelf.store(ns) (get set del update keys all report send), Shelf.net(service, path, opts), Shelf.jobs*, Shelf.inbox*, Shelf.outbox*, Shelf.hub*, Shelf.accounts*, Shelf.authCredential(\'google\'), Shelf.onShare / onAppUrl.',

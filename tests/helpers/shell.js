@@ -47,6 +47,7 @@ const GRANTED = {
   receiveSms: 'granted', usage: 'granted', enabled: true, canDrawOverlays: true,
   accessibilityEnabled: true, listenerEnabled: true, supported: true,
   isSupported: true, available: true, connected: true, connectionType: 'wifi',
+  control: 'granted', writeSettings: 'granted',
 };
 
 function fakeNative(calls, overrides) {

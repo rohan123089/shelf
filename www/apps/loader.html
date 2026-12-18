@@ -140,6 +140,25 @@
 <script src="../lib/inbox.js"></script>
 <script src="../lib/incoming.js"></script>
 <script>
+// Powers a tool declares in its shelf-manifest are only granted if you say yes here.
+(function () {
+  const WORDS = {
+    overlayPanel: 'draw its own pages over other apps',
+    control: 'read what is on screen and tap, type and open apps for you',
+    settings: 'change brightness, volume, screen timeout, system grayscale and similar phone settings',
+    overlay: 'draw a full-screen card or a screen tint over other apps',
+    launch: 'send you Home when you open apps it picks',
+    notifyPolicy: 'silence other apps’ notifications',
+    usage: 'see which apps you use and for how long',
+  };
+  if (window.Incoming && Incoming.setPowerConfirm) {
+    Incoming.setPowerConfirm((name, powers) => window.confirm(
+      '“' + name + '” asks to:\n\n' +
+      powers.map(p => '• ' + (WORDS[p] || p)).join('\n') +
+      '\n\nOnly allow this for a tool you wrote or trust. You can take it away by saving the file again without it.'
+    ));
+  }
+})();
 const db = Store.ns('_apps');
 const note = document.getElementById('note');
 const say = t => { note.textContent = t; };

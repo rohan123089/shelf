@@ -153,6 +153,17 @@ jobs:
           "$TOOLS/apksigner" verify --print-certs Shelf.apk
           rm -f keystore.jks aligned.apk
 
+          # Refuse to ship if someone pasted the public debug key in as KEYSTORE.
+          CERT=$("$TOOLS/apksigner" verify --print-certs Shelf.apk | awk '/SHA-256 digest:/{print $NF; exit}')
+          GOT=$(echo "$CERT" | tr -d ' :\r\n' | tr 'A-F' 'a-f')
+          EXPECT=$(tr -d ' \r\n' < scripts/expected-debug-cert.sha256 | tr 'A-F' 'a-f')
+          if [ "$GOT" = "$EXPECT" ]; then
+            echo "::error::KEYSTORE is the public debug key. Make a private one: scripts/make-release-keystore.sh"
+            exit 1
+          fi
+          echo "Signed with the release key (SHA-256 $GOT)"
+          echo "### Signed with your release key" >> "$GITHUB_STEP_SUMMARY"
+
       # ---------- fallback, until a keystore exists ----------
       # Explicit signingConfigs.ci (scripts/patch-android-apk-install.sh) pins every
       # debug APK to scripts/debug.keystore.b64. Writing ~/.android/debug.keystore
@@ -179,6 +190,13 @@ jobs:
             exit 1
           fi
 
+          echo "::warning title=Debug-signed release::This APK is signed with the PUBLIC debug key (password 'android'). Anyone can build an APK that installs over it. Run scripts/make-release-keystore.sh and add the KEYSTORE secrets."
+          {
+            echo "### ⚠️ Debug-signed build"
+            echo "Signed with the public debug key. Anyone can sign an APK that Android will accept as an update to this app."
+            echo "Fix: run \`scripts/make-release-keystore.sh\`, add the three secrets, rebuild. See README → "Making it a real, signed app"."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Publish
         uses: softprops/action-gh-release@v2
         with:
@@ -187,6 +205,8 @@ jobs:
           files: Shelf.apk
           body: |
             Tap **Get update** inside Shelf — it downloads and installs this APK.
+
+            ${{ steps.k.outputs.signed == 'no' && '**⚠️ Debug-signed build.** Signed with a public key: only install it if you built it yourself. Set up a private key with `scripts/make-release-keystore.sh`.' || 'Signed with the release key.' }}
 
             Or open this page and tap `Shelf.apk`. Installing over an existing copy keeps your data.
             Uninstalling deletes it. Back up first, from the home screen.

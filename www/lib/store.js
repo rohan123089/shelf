@@ -192,6 +192,14 @@
    * Grant publish/consume for one tool (from application/shelf-manifest).
    * Idempotent — replaces that tool's grants, leaves others alone.
    */
+  const KNOWN_POWERS = ['overlayPanel', 'control', 'settings', 'overlay', 'launch', 'notifyPolicy', 'usage'];
+
+  /** Has this tool been granted a named power? Shell-only (tools get the sealed Store). */
+  async function hasPower(toolId, power) {
+    const g = (await readGrants())[String(toolId || '')];
+    return !!(g && Array.isArray(g.powers) && g.powers.indexOf(power) >= 0);
+  }
+
   async function grantManifest(toolId, manifest) {
     const id = String(toolId || '').trim();
     if (!id) throw new Error('grantManifest needs a tool id (e.g. file:demo.html).');
@@ -208,8 +216,13 @@
     if (m.wake === true || m.sharedWake === true) sharedWake = consume.slice();
     else if (Array.isArray(m.wake)) sharedWake = m.wake.map(String);
     else if (Array.isArray(m.sharedWake)) sharedWake = m.sharedWake.map(String);
+    // Powers that reach past this app (see tool-api.js). Only names Shelf knows.
+    const powers = Array.isArray(m.powers)
+      ? m.powers.map(String).filter(p => KNOWN_POWERS.indexOf(p) >= 0)
+      : [];
     const all = await readGrants();
     all[id] = {
+      powers,
       publish,
       consume,
       busPublish,
@@ -416,6 +429,7 @@
 
     /** Shell / Incoming: record grants from a shelf-manifest block. */
     grantManifest,
+    hasPower,
     /** Shell / tests: read current grants map. */
     async grants() { return readGrants(); },
     findWakeTargets,

@@ -16,7 +16,10 @@
 (function () {
   'use strict';
 
-  const cap = () => window.Capacitor;
+  // Captured at load: ToolAPI.lockParent swaps window.Capacitor for a facade
+  // so a same-origin tool cannot reach Plugins (CapacitorHttp, SecureStorage, …).
+  const CAP0 = window.Capacitor;
+  const cap = () => CAP0 || window.Capacitor;
   const plugin = name => (cap() && cap().Plugins && cap().Plugins[name]) || null;
   const isNative = !!(cap() && cap().isNativePlatform && cap().isNativePlatform());
   // Capture before ToolAPI hides the global adapter from same-origin tools.
@@ -66,7 +69,7 @@
     if (typeof r.display === 'string') return r.display;
     for (const k of ['location', 'coarseLocation', 'camera', 'photos',
                      'contacts', 'speechRecognition', 'sms', 'receive', 'usage',
-                     'notifyPolicy', 'overlay', 'launch', 'secureSettings',
+                     'notifyPolicy', 'overlay', 'launch', 'control', 'secureSettings',
                      'writeSettings', 'policyAccess']) {
       if (typeof r[k] === 'string') return r[k];
     }
@@ -87,7 +90,7 @@
   const PERM_ORDER = [
     'notifications', 'calendar', 'location', 'camera',
     'contacts', 'messages', 'microphone', 'scan', 'usage',
-    'notifyPolicy', 'overlay', 'launch', 'secureSettings',
+    'notifyPolicy', 'overlay', 'launch', 'control', 'writeSettings', 'secureSettings',
   ];
 
   /**
@@ -118,6 +121,8 @@
     results.notifyPolicy = await checkOne('notifyPolicy');
     results.overlay = await checkOne('overlay');
     results.launch = await checkOne('launch');
+    results.control = await checkOne('control');
+    results.writeSettings = await checkOne('writeSettings');
     results.secureSettings = await checkOne('secureSettings');
 
     return results;
@@ -200,6 +205,20 @@
       try { return permStatus(await L.checkPermissions()); }
       catch (_) { return 'unknown'; }
     }
+    if (what === 'writeSettings') {
+      const D = plugin('Display');
+      if (!D || !D.checkPermissions) return 'unavailable';
+      try {
+        const r = await D.checkPermissions();
+        return permStatus(r && { writeSettings: r.writeSettings });
+      } catch (_) { return 'unknown'; }
+    }
+    if (what === 'control') {
+      const C = plugin('Control');
+      if (!C || !C.checkPermissions) return 'unavailable';
+      try { return permStatus(await C.checkPermissions()); }
+      catch (_) { return 'unknown'; }
+    }
     if (what === 'secureSettings' || what === 'display' || what === 'grayscale') {
       const D = plugin('Display');
       if (!D || !D.checkPermissions) return 'unavailable';
@@ -247,6 +266,8 @@
     results.notifyPolicy = await checkOne('notifyPolicy');
     results.overlay = await checkOne('overlay');
     results.launch = await checkOne('launch');
+    results.control = await checkOne('control');
+    results.writeSettings = await checkOne('writeSettings');
     results.secureSettings = await checkOne('secureSettings');
 
     return results;
@@ -323,6 +344,25 @@
         return permStatus(await L.requestPermissions());
       } catch (_) { return 'denied'; }
     }
+    if (what === 'writeSettings') {
+      const D = plugin('Display');
+      if (!D || !D.checkPermissions) return 'unavailable';
+      const cur = await checkOne('writeSettings');
+      if (cur === 'granted') return cur;
+      try {
+        // Opens Settings → Modify system settings for Shelf.
+        if (D.openSettings) await D.openSettings({ which: 'writeSettings' });
+      } catch (_) { return 'denied'; }
+      return cur;
+    }
+    if (what === 'control') {
+      const C = plugin('Control');
+      if (!C || !C.requestPermissions) return 'unavailable';
+      try {
+        // Opens Settings → Accessibility when Shelf control is not enabled.
+        return permStatus(await C.requestPermissions());
+      } catch (_) { return 'denied'; }
+    }
     if (what === 'secureSettings' || what === 'display' || what === 'grayscale') {
       const D = plugin('Display');
       if (!D || !D.requestPermissions) return 'unavailable';
@@ -371,6 +411,8 @@
       notifyPolicy: 'Connect → Reach → Notification access.',
       overlay: 'Connect → Reach → Display over other apps.',
       launch: 'Connect → Reach → Launch intercept (Accessibility).',
+      control: 'Connect → Reach → Phone control (Accessibility → Shelf phone control).',
+      writeSettings: 'Connect → Reach → Change system settings (Settings → Modify system settings → Shelf).',
       secureSettings:
         'System grayscale write needs: adb shell pm grant com.rohan.shelf android.permission.WRITE_SECURE_SETTINGS — or use grayscaleLevel for a variable wash (overlay).',
     };
@@ -378,7 +420,7 @@
     throw new Error(
       key + ' is still ' + st + '. ' +
       (hints[key] || 'Open Connect → Phone or Connect → Reach.') +
-      (['usage', 'notifyPolicy', 'overlay', 'launch', 'secureSettings'].includes(key)
+      (['usage', 'notifyPolicy', 'overlay', 'launch', 'control', 'writeSettings', 'secureSettings'].includes(key)
         ? ' Shelf opened (or tried to open) the system Settings screen — enable Shelf there, return to the tool, and retry.'
         : ' Allow the permission when prompted, or open App info if Android stopped asking.')
     );
@@ -587,6 +629,461 @@
     });
     return r || { shown: false };
   }
+
+  /* ---------- overlay panels: HTML drawn over other apps ----------
+     A panel is a locked-down WebView in a SYSTEM_ALERT_WINDOW window. The
+     page gets no Shelf globals and no network (native blocks every request
+     that is not inline). It talks back with window.ShelfPanel.post(obj) and
+     hears the tool via window.onShelfMessage = fn. */
+
+  const PANEL_MAX_HTML = 256 * 1024;
+  const PANEL_MAX_MSG = 64 * 1024;
+  const PANEL_GRAVITY = ['top', 'bottom', 'center', 'left', 'right',
+    'top-left', 'top-right', 'bottom-left', 'bottom-right'];
+  const panelListeners = [];
+  let panelWired = false;
+
+  function panelDim(v, label) {
+    if (v == null || v === 'match') return 'match';
+    if (v === 'wrap') return 'wrap';
+    const n = Number(v);
+    if (!isFinite(n) || n <= 0 || n > 4000) {
+      throw new Error('overlayPanel ' + label + ' must be "match", "wrap" or 1–4000 (dp).');
+    }
+    return Math.round(n);
+  }
+
+  function panelOffset(v, label) {
+    if (v == null) return 0;
+    const n = Number(v);
+    if (!isFinite(n) || Math.abs(n) > 4000) {
+      throw new Error('overlayPanel ' + label + ' must be a number of dp.');
+    }
+    return Math.round(n);
+  }
+
+  function panelId(id) {
+    const v = id == null ? 'main' : String(id);
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(v)) {
+      throw new Error('overlayPanel id must be 1–32 letters, digits, _ or -.');
+    }
+    return v;
+  }
+
+  /**
+   *   await Phone.overlayPanel({
+   *     id: 'hud', html: '<button onclick="ShelfPanel.post({tap:1})">Snooze</button>',
+   *     width: 280, height: 120, gravity: 'top-right', x: 8, y: 40,
+   *     touchable: true,   // false = taps pass through to the app below
+   *     focusable: false,  // true only when the panel has a text field
+   *   })
+   * Calling again with the same id replaces that panel.
+   */
+  async function overlayPanel(opts = {}) {
+    const html = opts.html;
+    if (typeof html !== 'string' || !html.trim()) {
+      throw new Error('overlayPanel needs html (a string).');
+    }
+    if (html.length > PANEL_MAX_HTML) {
+      throw new Error('overlayPanel html is too large (max 256 KB).');
+    }
+    const gravity = opts.gravity == null ? 'center' : String(opts.gravity);
+    if (!PANEL_GRAVITY.includes(gravity)) {
+      throw new Error('overlayPanel gravity must be one of: ' + PANEL_GRAVITY.join(', ') + '.');
+    }
+    const args = {
+      id: panelId(opts.id),
+      html,
+      width: panelDim(opts.width, 'width'),
+      height: panelDim(opts.height, 'height'),
+      x: panelOffset(opts.x, 'x'),
+      y: panelOffset(opts.y, 'y'),
+      gravity,
+      touchable: opts.touchable !== false,
+      focusable: opts.focusable === true,
+      opacity: opts.opacity == null ? 1 : Math.min(1, Math.max(0, Number(opts.opacity) || 0)),
+    };
+
+    const O = plugin('Overlay');
+    if (!O || !O.panel) {
+      warn('overlayPanel');
+      if (isNative) throw new Error('This build has no overlay panels. Update Shelf, then try again.');
+      return { shown: false };
+    }
+    await requireDoor('overlay');
+    wirePanelMessages();
+    const r = await O.panel(args);
+    shelfAudit().write({
+      kind: 'phone', action: 'overlay-panel', target: 'overlay', dir: 'local',
+      out: html.length, note: args.id,
+    });
+    return r || { shown: true, id: args.id };
+  }
+
+  /** Send a JSON-able message to a panel (it receives window.onShelfMessage(msg)). */
+  async function overlayPanelPost(id, message) {
+    const json = JSON.stringify(message === undefined ? null : message);
+    if (json.length > PANEL_MAX_MSG) throw new Error('overlayPanel message is too large (max 64 KB).');
+    const O = plugin('Overlay');
+    if (!O || !O.panelPost) { warn('overlayPanelPost'); return { delivered: false }; }
+    const r = await O.panelPost({ id: panelId(id), json });
+    shelfAudit().write({
+      kind: 'phone', action: 'overlay-panel-post', target: 'overlay', dir: 'local',
+      out: json.length, note: panelId(id),
+    });
+    return r || { delivered: true };
+  }
+
+  /** Close one panel, or every panel when no id is given. */
+  async function overlayPanelClose(id) {
+    const O = plugin('Overlay');
+    if (!O || !O.panelClose) { warn('overlayPanelClose'); return { closed: false }; }
+    const r = await O.panelClose(id == null ? {} : { id: panelId(id) });
+    shelfAudit().write({
+      kind: 'phone', action: 'overlay-panel-close', target: 'overlay', dir: 'local',
+      note: id == null ? 'all' : panelId(id),
+    });
+    return r || { closed: true };
+  }
+
+  function wirePanelMessages() {
+    if (panelWired) return;
+    const O = plugin('Overlay');
+    if (!O || !O.addListener) return;
+    panelWired = true;
+    try {
+      O.addListener('overlayMessage', ev => {
+        let message = ev && ev.json;
+        try { message = JSON.parse(ev.json); } catch (_) {}
+        shelfAudit().write({
+          kind: 'phone', action: 'overlay-panel-message', target: 'overlay', dir: 'in',
+          in: String((ev && ev.json) || '').length,
+        });
+        for (const fn of panelListeners.slice()) {
+          try { fn({ id: ev && ev.id, message }); } catch (_) {}
+        }
+      });
+    } catch (_) { panelWired = false; }
+  }
+
+  /** fn({ id, message }) for every ShelfPanel.post() from a panel. Returns an off() function. */
+  function onOverlayMessage(fn) {
+    if (typeof fn !== 'function') return () => {};
+    panelListeners.push(fn);
+    wirePanelMessages();
+    return () => {
+      const i = panelListeners.indexOf(fn);
+      if (i >= 0) panelListeners.splice(i, 1);
+    };
+  }
+
+  /* ---------- phone control (AccessibilityService, separate from launch) ----------
+     Read the screen and act on it: tap, swipe, click by label, type, scroll,
+     Back/Home/Recents, open apps. Its own door ('control') and its own
+     Accessibility entry, because it can read other apps. Native refuses to
+     read or act inside Shelf, system Settings, permission dialogs and the
+     package installer — so a tool cannot grant itself powers. Password
+     fields come back redacted. Activity logs the kind of action and sizes,
+     never coordinates, labels, typed text, package names or screen contents. */
+
+  const CONTROL_GLOBALS = ['back', 'home', 'recents', 'notifications',
+    'quickSettings', 'lock', 'screenshot', 'powerDialog'];
+
+  function ctlPlugin(method) {
+    const C = plugin('Control');
+    if (!C || !C[method]) {
+      warn('control.' + method);
+      if (isNative) throw new Error('This build has no phone control. Update Shelf, then try again.');
+      return null;
+    }
+    return C;
+  }
+
+  function ctlCoord(v, label) {
+    const n = Number(v);
+    if (v == null || v === '' || !isFinite(n) || n < 0 || n > 20000) {
+      throw new Error('control: ' + label + ' must be a number of screen pixels (0–20000).');
+    }
+    return Math.round(n);
+  }
+
+  function ctlAudit(action, extra) {
+    shelfAudit().write(Object.assign({
+      kind: 'phone', action: 'control-' + action, target: 'control', dir: 'local',
+    }, extra || {}));
+  }
+
+  const control = {
+    /** { control: 'granted'|'prompt', serviceEnabled } — no prompt, no door. */
+    async status() {
+      const C = plugin('Control');
+      if (!C || !C.checkPermissions) return { control: 'unavailable', serviceEnabled: false };
+      const r = await C.checkPermissions();
+      return { control: permStatus(r), serviceEnabled: permStatus(r) === 'granted' };
+    },
+
+    /** Accessibility tree of the foreground app: { package, nodes:[{t,d,id,cls,b,k,e,f,s,p}] }. */
+    async screen({ maxNodes = 300 } = {}) {
+      const n = Math.min(1000, Math.max(1, Math.round(Number(maxNodes) || 300)));
+      const C = ctlPlugin('screen'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.screen({ maxNodes: n });
+      const count = (r && r.nodes && r.nodes.length) || 0;
+      ctlAudit('screen', { in: JSON.stringify(r || {}).length, note: count + ' nodes' });
+      return r;
+    },
+
+    async tap(x, y) {
+      const args = { x: ctlCoord(x, 'x'), y: ctlCoord(y, 'y') };
+      const C = ctlPlugin('tap'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.tap(args);
+      ctlAudit('tap');
+      return r;
+    },
+
+    async swipe(x1, y1, x2, y2, durationMs = 300) {
+      if (arguments.length < 4) {
+        throw new Error('control.swipe needs x1, y1, x2, y2 (and optional durationMs).');
+      }
+      const args = {
+        x1: ctlCoord(x1, 'x1'), y1: ctlCoord(y1, 'y1'),
+        x2: ctlCoord(x2, 'x2'), y2: ctlCoord(y2, 'y2'),
+        durationMs: Math.min(5000, Math.max(50, Math.round(Number(durationMs) || 300))),
+      };
+      const C = ctlPlugin('swipe'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.swipe(args);
+      ctlAudit('swipe');
+      return r;
+    },
+
+    /** click('Send') or click({ text, id, desc, index }). Walks up to a clickable parent. */
+    async click(sel) {
+      const s = typeof sel === 'string' ? { text: sel } : (sel || {});
+      const args = {};
+      for (const k of ['text', 'id', 'desc']) {
+        if (s[k] == null) continue;
+        const v = String(s[k]);
+        if (v.length > 200) throw new Error('control.click ' + k + ' is too long (max 200).');
+        if (v) args[k] = v;
+      }
+      if (!args.text && !args.id && !args.desc) {
+        throw new Error('control.click needs text, id or desc.');
+      }
+      args.index = Math.max(0, Math.round(Number(s.index) || 0));
+      const C = ctlPlugin('click'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.click(args);
+      ctlAudit('click');
+      return r;
+    },
+
+    /** Type into the focused field (replaces its text). Refuses password fields. */
+    async type(text) {
+      if (typeof text !== 'string') throw new Error('control.type needs text (a string).');
+      if (text.length > 5000) throw new Error('control.type text is too long (max 5000).');
+      const C = ctlPlugin('type'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.type({ text });
+      ctlAudit('type', { out: text.length });
+      return r;
+    },
+
+    async scroll(direction) {
+      if (!['up', 'down', 'left', 'right'].includes(direction)) {
+        throw new Error('control.scroll direction must be up, down, left or right.');
+      }
+      const C = ctlPlugin('scroll'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.scroll({ direction });
+      ctlAudit('scroll', { note: direction });
+      return r;
+    },
+
+    /** back | home | recents | notifications | quickSettings | lock | screenshot | powerDialog */
+    async global(action) {
+      if (!CONTROL_GLOBALS.includes(action)) {
+        throw new Error('control.global action must be one of: ' + CONTROL_GLOBALS.join(', ') + '.');
+      }
+      const C = ctlPlugin('global'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.global({ action });
+      ctlAudit('global', { note: action });
+      return r;
+    },
+
+    /** Launchable apps: { apps: [{ package, label }] }. */
+    async apps() {
+      const C = ctlPlugin('apps'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.apps();
+      ctlAudit('apps', { note: ((r && r.apps && r.apps.length) || 0) + ' apps' });
+      return r;
+    },
+
+    async openApp(pkg) {
+      const p = String(pkg || '').trim();
+      if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(p)) {
+        throw new Error('control.openApp needs a package name like com.example.app.');
+      }
+      const C = ctlPlugin('openApp'); if (!C) return null;
+      await requireDoor('control');
+      const r = await C.openApp({ package: p });
+      ctlAudit('open-app');
+      return r;
+    },
+
+    /* Shell only (ToolAPI keeps these off every tool): apps phone control must
+       never read or act in, on top of the built-in list. Package names are
+       exact. The Connect screen is the one caller. */
+    async setBlocklist(packages) {
+      if (!Array.isArray(packages)) throw new Error('control.setBlocklist needs a list of package names.');
+      if (packages.length > 200) throw new Error('control.setBlocklist: too many packages (max 200).');
+      const seen = [];
+      for (const raw of packages) {
+        const p = String(raw || '').trim();
+        if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(p) || p.length > 200) {
+          throw new Error('control.setBlocklist: "' + p.slice(0, 40) + '" is not a package name like com.example.app.');
+        }
+        if (seen.indexOf(p) < 0) seen.push(p);
+      }
+      const C = ctlPlugin('setBlocklist'); if (!C) return null;
+      const r = await C.setBlocklist({ packages: seen });
+      ctlAudit('blocklist', { out: seen.length });
+      return r;
+    },
+
+    async getBlocklist() {
+      const C = ctlPlugin('getBlocklist'); if (!C) return [];
+      const r = await C.getBlocklist();
+      return (r && Array.isArray(r.packages)) ? r.packages.slice() : [];
+    },
+  };
+
+  /* ---------- settings: change what Android lets an app change ----------
+     An allowlist, not a generic Settings.put. Brightness, screen timeout,
+     rotation lock and font scale live in the system table and need the
+     writeSettings door (Modify system settings). Volumes, ringer mode, Do Not
+     Disturb and the torch need no standing grant (silent / DND need Do Not
+     Disturb access, which native opens for you). Wi-Fi, Bluetooth, airplane
+     and mobile data cannot be flipped silently by any normal app: open the
+     system panel with settings.panel(), or click the quick-settings tile with
+     Phone.control. Activity logs which keys changed, never the values. */
+
+  const SET_SYSTEM_KEYS = ['brightness', 'brightnessMode', 'screenOffTimeoutMs',
+    'rotationLock', 'fontScale'];
+  const SET_VOLUMES = ['media', 'ring', 'alarm', 'notification', 'call'];
+  const SET_PANELS = ['internet', 'wifi', 'volume', 'nfc', 'bluetooth', 'airplane'];
+
+  function setNum(v, lo, hi, label) {
+    const n = Number(v);
+    if (v === '' || v == null || typeof v === 'boolean' || !isFinite(n) || n < lo || n > hi) {
+      throw new Error('settings.set ' + label + ' must be a number from ' + lo + ' to ' + hi + '.');
+    }
+    return n;
+  }
+
+  function checkSettingsPatch(patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      throw new Error('settings.set needs an object like { brightness: 40 }.');
+    }
+    const out = {};
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined) continue;
+      switch (k) {
+        case 'brightness': out.brightness = Math.round(setNum(v, 0, 100, 'brightness (0–100)')); break;
+        case 'brightnessMode':
+          if (v !== 'auto' && v !== 'manual') throw new Error('settings.set brightnessMode must be "auto" or "manual".');
+          out.brightnessMode = v; break;
+        case 'screenOffTimeoutMs':
+          out.screenOffTimeoutMs = Math.round(setNum(v, 5000, 1800000, 'screenOffTimeoutMs (5000–1800000)')); break;
+        case 'rotationLock':
+          if (typeof v !== 'boolean') throw new Error('settings.set rotationLock must be true or false.');
+          out.rotationLock = v; break;
+        case 'fontScale': out.fontScale = setNum(v, 0.85, 1.5, 'fontScale (0.85–1.5)'); break;
+        case 'ringerMode':
+          if (!['normal', 'vibrate', 'silent'].includes(v)) throw new Error('settings.set ringerMode must be normal, vibrate or silent.');
+          out.ringerMode = v; break;
+        case 'dnd':
+          if (!['off', 'priority', 'alarms', 'none'].includes(v)) throw new Error('settings.set dnd must be off, priority, alarms or none.');
+          out.dnd = v; break;
+        case 'volume': {
+          if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('settings.set volume needs { media, ring, … } (0–100).');
+          const vol = {};
+          for (const [vk, vv] of Object.entries(v)) {
+            if (!SET_VOLUMES.includes(vk)) throw new Error('settings.set volume key must be one of: ' + SET_VOLUMES.join(', ') + '.');
+            vol[vk] = Math.round(setNum(vv, 0, 100, 'volume.' + vk));
+          }
+          if (!Object.keys(vol).length) throw new Error('settings.set volume is empty.');
+          out.volume = vol; break;
+        }
+        default:
+          throw new Error('settings.set does not change "' + k + '". Allowed: ' +
+            SET_SYSTEM_KEYS.concat(['ringerMode', 'dnd', 'volume']).join(', ') + '.');
+      }
+    }
+    if (!Object.keys(out).length) throw new Error('settings.set needs at least one setting.');
+    return out;
+  }
+
+  function displayPlugin(method) {
+    const D = plugin('Display');
+    if (!D || !D[method]) {
+      warn('settings.' + method);
+      if (isNative) throw new Error('This build cannot do that yet. Update Shelf, then try again.');
+      return null;
+    }
+    return D;
+  }
+
+  const settings = {
+    /** Snapshot: brightness, brightnessMode, screenOffTimeoutMs, rotationLock, fontScale,
+     *  ringerMode, dnd, volume:{media,ring,alarm,notification,call} (0–100). */
+    async get() {
+      const D = displayPlugin('getSettings'); if (!D) return null;
+      const r = await D.getSettings();
+      shelfAudit().write({ kind: 'phone', action: 'settings-get', target: 'settings', dir: 'local' });
+      return r;
+    },
+
+    async set(patch) {
+      const clean = checkSettingsPatch(patch);
+      const D = displayPlugin('setSettings'); if (!D) return null;
+      if (Object.keys(clean).some(k => SET_SYSTEM_KEYS.includes(k))) {
+        await requireDoor('writeSettings');
+      }
+      const r = await D.setSettings(clean);
+      shelfAudit().write({
+        kind: 'phone', action: 'settings-set', target: 'settings', dir: 'local',
+        note: Object.keys(clean).join(','),
+      });
+      return r;
+    },
+
+    /** internet | wifi | volume | nfc | bluetooth | airplane — the system's own toggle sheet. */
+    async panel(name) {
+      if (!SET_PANELS.includes(name)) {
+        throw new Error('settings.panel must be one of: ' + SET_PANELS.join(', ') + '.');
+      }
+      const D = displayPlugin('openPanel'); if (!D) return null;
+      const r = await D.openPanel({ panel: name });
+      shelfAudit().write({
+        kind: 'phone', action: 'settings-panel', target: 'settings', dir: 'local', note: name,
+      });
+      return r;
+    },
+
+    async torch(on) {
+      if (typeof on !== 'boolean') throw new Error('settings.torch needs true or false.');
+      const D = displayPlugin('torch'); if (!D) return null;
+      const r = await D.torch({ on });
+      shelfAudit().write({
+        kind: 'phone', action: 'settings-torch', target: 'settings', dir: 'local', note: on ? 'on' : 'off',
+      });
+      return r;
+    },
+  };
 
   /* ---------- launch intercept (AccessibilityService) ----------
      User enables Shelf under Settings → Accessibility. Policy persists
@@ -1514,6 +2011,7 @@
 
   /** Write a file somewhere the person can actually find it. */
   async function saveFile(name, text) {
+    name = cleanRelPath(name, 'Phone.saveFile name');
     const F = plugin('Filesystem');
     shelfAudit().write({ kind: 'phone', action: 'save-file', target: name, dir: 'out',
                   out: shelfAudit().bytes(text) });
@@ -1533,19 +2031,46 @@
    *   await Phone.fs.write('notes/a.txt', 'hello')
    *   await Phone.fs.read('notes/a.txt')
    */
+  // Relative, no climbing, no odd characters. Capacitor does not normalise
+  // paths, so '../' would otherwise leave the directory it names.
+  function cleanRelPath(path, label) {
+    const p = typeof path === 'string' ? path : '';
+    if (!p || p.length > 512 || /[\u0000-\u001f\\]/.test(p) || p.charAt(0) === '/') {
+      throw new Error(label + ' needs a relative path like notes/a.txt (no leading /, no backslashes).');
+    }
+    for (const seg of p.split('/')) {
+      if (seg === '' || seg === '.' || seg === '..') {
+        throw new Error(label + ' path cannot contain empty, "." or ".." parts.');
+      }
+    }
+    return p;
+  }
+
+  // App-scoped directories only. EXTERNAL_STORAGE / ROOT would be the whole card.
+  const FS_DIRECTORIES = ['DATA', 'CACHE', 'DOCUMENTS', 'EXTERNAL'];
+  function fsDirectory(d, label) {
+    const v = d == null ? 'DATA' : String(d);
+    if (FS_DIRECTORIES.indexOf(v) < 0) {
+      throw new Error(label + ' directory must be one of: ' + FS_DIRECTORIES.join(', ') + '.');
+    }
+    return v;
+  }
+
   const fs = {
     async read(path, { directory = 'DATA', encoding = 'utf8' } = {}) {
+      path = cleanRelPath(path, 'Phone.fs.read');
+      directory = fsDirectory(directory, 'Phone.fs.read');
       const F = plugin('Filesystem');
       if (!F) { warn('fs.read'); return null; }
-      if (!path) throw new Error('Phone.fs.read needs a path.');
       shelfAudit().write({ kind: 'phone', action: 'fs-read', target: path, dir: 'in' });
       const r = await F.readFile({ path, directory, encoding });
       return r && r.data;
     },
     async write(path, data, { directory = 'DATA', encoding = 'utf8' } = {}) {
+      path = cleanRelPath(path, 'Phone.fs.write');
+      directory = fsDirectory(directory, 'Phone.fs.write');
       const F = plugin('Filesystem');
       if (!F) { warn('fs.write'); return null; }
-      if (!path) throw new Error('Phone.fs.write needs a path.');
       shelfAudit().write({
         kind: 'phone', action: 'fs-write', target: path, dir: 'out',
         out: shelfAudit().bytes(data),
@@ -1554,6 +2079,8 @@
       return path;
     },
     async uri(path, { directory = 'DATA' } = {}) {
+      path = cleanRelPath(path, 'Phone.fs.uri');
+      directory = fsDirectory(directory, 'Phone.fs.uri');
       const F = plugin('Filesystem');
       if (!F || !F.getUri) return null;
       const r = await F.getUri({ path, directory });
@@ -2204,8 +2731,10 @@
     usage, usageActive,
     notifyMute, notifyUnmute,
     overlayShow, overlayHide,
+    overlayPanel, overlayPanelPost, overlayPanelClose, onOverlayMessage,
     launchArm, launchDisarm, launchStatus, launchIntercept,
     launchRules, launchRulesClear, launchAllow, launchLock, apps,
+    control, settings,
     settingsOpen, grayscale, grayscaleLevel, grayscaleMode,
     saveFile, pickFile, fs, secure, onAppUrl,
     share, shareFile, tap, open, dial, text,

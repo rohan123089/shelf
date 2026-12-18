@@ -176,7 +176,31 @@ function wireEscape() {
     }
   } catch (_) {}
 
-  ShelfBridge.listen({ allowedOrigin: origin, targetWindow: frame.contentWindow });
+  // Per-site grants live on this site's entry. Default none: only the basic group.
+  let granted = Array.isArray(app.grants) ? app.grants.slice() : [];
+  const askUser = async (groups) => {
+    const fresh = groups.filter(g => granted.indexOf(g) < 0);
+    if (fresh.length) {
+      const lines = fresh.map(g => '• ' + g + ': ' + ShelfBridge.GROUPS[g]).join('\n');
+      hold();
+      const ok = window.confirm((app.name || origin) + ' wants to:\n\n' + lines +
+        '\n\nAllow? You can only revoke this by removing and re-adding the site.');
+      hold();
+      if (!ok) return granted.slice();
+      granted = granted.concat(fresh);
+      const list = await Store.ns('_apps').get('files', []);
+      const i = list.findIndex(f => f.id === id);
+      if (i >= 0) { list[i] = { ...list[i], grants: granted.slice() }; await Store.ns('_apps').set('files', list); }
+    }
+    return granted.slice();
+  };
+
+  ShelfBridge.listen({
+    allowedOrigin: origin,
+    targetWindow: frame.contentWindow,
+    grants: () => granted,
+    request: askUser,
+  });
 
   frame.src = app.url;
 })();

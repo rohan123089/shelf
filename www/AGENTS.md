@@ -250,8 +250,9 @@ Adding a file with the **same name** replaces the existing tool in place (same i
 
 **Pick from GitHub** (My files) lists repos after Connect → Sign in with GitHub, then
 pulls one HTML file via the `github` service. Public repos need no sign-in; private ones
-need Sign in with GitHub (or a baked update token). Tools may call `Incoming.pullGithub(…)`
-— never `fetch()`. URL paste remains as a collapsed fallback.
+need Sign in with GitHub (or a baked update token). Tools may call `Incoming.pullGithub(…)` or
+`Incoming.pullSource(…)` for GitHub sources only — there is no `pullHttp` for tools, since it
+would be a side door around `Net.call`. Never `fetch()`. URL paste remains as a collapsed fallback.
 
 **Open live site** (My files) embeds a real https app (Firebase Hosting, etc.) in an
 iframe. The site keeps its own cloud (Firebase SDK works). Shelf powers reach it through
@@ -259,6 +260,28 @@ a **postMessage bridge**: copy [`vendor/shelf-bridge.js`](vendor/shelf-bridge.js
 hosted project, then `await Shelf.notify(…)`, `Shelf.store('ns')`, `Shelf.net(…)`, etc.
 Only that site’s origin may call the bridge. Browser visitors without Shelf still use the
 same URL; `Shelf.isEmbedded` is false and the site runs normally.
+
+**Live sites are default-deny.** With no approval a site gets only the `basic` group:
+notify, tap, copy, share, online, device, speak, directions, showOnMap, and its own
+private `Shelf.store(ns)` (silently prefixed `site-<host>-<hash>-` so it can never see
+shell data or another site's). Everything else needs the user to approve a group:
+
+| Group | Opens |
+|---|---|
+| `phone` | camera, scan, location, contacts, messages, calendar, reminders, alarms, files you pick, open/dial/text |
+| `power` | overlays, app-launch blocking, notification muting, usage stats, grayscale |
+| `net` | `Net.call` through your connected services |
+| `accounts` | `Shelf.authCredential`, connect/disconnect |
+| `jobs` | background jobs |
+| `sync` | outbox, hub, inbox |
+| `fs` | `Phone.fs` inside its own `sites/<host>-<hash>/` folder (DATA/CACHE only, no `..`) |
+| `shared` | `Store.publish` / `Store.shared` / Bus |
+
+The site asks with `await Shelf.request(['net'])` (resolves with what is now granted;
+`Shelf.grants()` lists it). The user sees a plain prompt. Grants are stored on the site's
+entry in My files and reset if the site is removed and re-added or its address changes.
+Consent only: the site's own page still runs in an iframe next to Shelf's, so approve groups
+only for sites you trust.
 
 **Google sign-in on a live site:** popup/redirect Google login does **not** work in the
 iframe (Google blocks it). For a site **you did not build**, use **Open in browser** —
@@ -413,6 +436,39 @@ keys (`_apps`, `_jobs`, …) are untouched. Payload objects include `v` (version
 every tool's data. Keys are never in it. `Store.backup()` is the shell's call behind that
 button — it is **not** on the tool seal, so a tool cannot call it. Data a tool keeps in
 `localStorage` is not in the backup; keep it in `Store.ns`.
+
+---
+
+### Powers — the doors that reach past the tool
+
+These powers act on the phone itself, not just inside the tool, so a loaded tool must
+**declare** them and you must **approve** them. The list is closed:
+
+| Power | Opens |
+|---|---|
+| `overlayPanel` | `overlayPanel`, `overlayPanelPost`, `overlayPanelClose`, `onOverlayMessage` |
+| `overlay` | `overlayShow`, `overlayHide`, `grayscaleLevel` |
+| `control` | `Phone.control.*` (except `status`) |
+| `settings` | `Phone.settings.*`, `grayscale` |
+| `launch` | `launchArm`, `launchDisarm`, `launchStatus`, `launchIntercept` |
+| `notifyPolicy` | `notifyMute`, `notifyUnmute` |
+| `usage` | `usage`, `usageActive` |
+
+
+```html
+<script type="application/shelf-manifest">
+{ "powers": ["overlayPanel", "settings"] }
+</script>
+```
+
+Saving the file under My files asks once, in plain words, for any power the tool did not
+already hold. No answer (a background pull, a script) means not granted. Saving the file again
+without the power takes it away. A tool that calls a power it does not hold gets an error
+that says what to add. The check is in the sealed `Phone` the tool is handed, keyed to that
+tool's own name rather than `window.__app`. It is a consent layer: until the tool iframe is
+cross-origin, code that calls `ToolAPI.seal` itself could name another tool. The Android
+system switches (Display over other apps, Accessibility, Modify system settings) are separate
+and still have to be on.
 
 ---
 
@@ -818,6 +874,79 @@ await Phone.overlayHide();
 ```
 
 Activity logs show/hide only — never overlay text.
+
+### Settings (change what Android lets an app change)
+
+An allowlist, not a generic `Settings.put`. System-table keys need the `writeSettings` door
+(Modify system settings); silent ringer and Do Not Disturb need DND access (Shelf opens that
+screen). Wi-Fi / Bluetooth / airplane / mobile data **cannot** be flipped silently — use
+`Phone.settings.panel(...)` or click the quick-settings tile with `Phone.control`.
+
+```js
+await Phone.requireDoor('writeSettings');
+await Phone.settings.get();
+await Phone.settings.set({ brightness: 30, screenOffTimeoutMs: 30000, rotationLock: true, fontScale: 1.15 });
+await Phone.settings.set({ volume: { media: 40, ring: 70 }, ringerMode: 'vibrate', dnd: 'priority' });
+await Phone.settings.torch(true);
+await Phone.settings.panel('wifi');        // internet wifi volume nfc bluetooth airplane
+```
+
+Brightness has a floor of 1% so a tool cannot leave the screen black. Activity logs key names,
+never values.
+
+### Phone control (read the screen, act on it)
+
+Its own door, `control`, and its own Accessibility entry (**Shelf phone control**), kept apart
+from launch intercept because it can read other apps. Not part of Set up → Enable all.
+
+```js
+await Phone.requireDoor('control');
+const s = await Phone.control.screen();           // { package, nodes:[{ t, d, id, cls, b, k, s, p }] }
+await Phone.control.click('Send');                // or { id, desc, text, index }
+await Phone.control.type('hello');                // focused field; never a password field
+await Phone.control.tap(x, y);  await Phone.control.swipe(x1, y1, x2, y2, ms);
+await Phone.control.scroll('down');
+await Phone.control.global('back');               // home recents notifications quickSettings lock screenshot powerDialog
+await Phone.control.apps();  await Phone.control.openApp('com.example.app');
+```
+
+Native refuses to read or act inside Shelf, system Settings, permission dialogs and the package
+installer (`ShelfControlService.BLOCKED_PREFIXES`), so a tool cannot approve its own grants or
+read Shelf's screens. Activity logs the action kind and sizes — never screen contents, labels,
+typed text, coordinates, or package names. Not on the live-site bridge.
+
+The refusal covers three things, all best effort across phone makers (it is a guard rail, not a
+security boundary):
+
+1. **Packages** — the built-in list plus a **user blocklist** (`Phone.control.setBlocklist([...])`,
+   exact package names, e.g. a banking app). `setBlocklist` / `getBlocklist` are shell-only: the
+   tool seal removes them, even for a tool with the `control` power.
+2. **Window classes** — the foreground window's class name is tracked, and permission prompts,
+   installers, device-admin / credential prompts and accessibility / notification-access /
+   usage-access screens are refused wherever they come from.
+3. **Text** — any screen showing "Shelf phone control" (the dialog for turning Shelf's control
+   off) is refused.
+
+If no window can be read at all, taps and swipes are refused rather than sent blind.
+
+### Overlay panels (your own HTML over other apps)
+
+Same **Display over other apps** door as the overlay card. A panel is a locked-down WebView
+in a floating window: no Shelf globals, no network (native answers every non-inline request
+with an empty body and blocks navigation), no storage, CSP `default-src 'none'`. It talks to
+the tool only through `ShelfPanel.post(obj)` (flood-limited) and `window.onShelfMessage`.
+Activity logs open/post/close and byte sizes — never the HTML or messages. Not on the live-site
+bridge: a remote site cannot draw over other apps.
+
+```js
+await Phone.requireDoor('overlay');
+await Phone.overlayPanel({ id: 'hud', html, width: 220, height: 90,
+                           gravity: 'top-right', x: 8, y: 48,
+                           touchable: true, focusable: false });
+const off = Phone.onOverlayMessage(({ id, message }) => { /* from ShelfPanel.post */ });
+await Phone.overlayPanelPost('hud', { text: '4 min left' });
+await Phone.overlayPanelClose('hud');      // no id = close all
+```
 
 ### Launch intercept
 

@@ -483,3 +483,399 @@ describe('ToolAPI seal', () => {
     unlockBg();
   });
 });
+
+describe('ToolAPI egress: no side door around Net.call', () => {
+  function withIncoming() {
+    const win = baseWindow();
+    loadShell(win);
+    const rawCalls = [];
+    win.__ShelfNetRaw = async (url) => { rawCalls.push(url); return '<html>x</html>'; };
+    loadLibs(win, ['www/lib/incoming.js']);
+    return { win, rawCalls };
+  }
+
+  it('does not hand tools Incoming.pullHttp', () => {
+    const { win } = withIncoming();
+    const api = win.ToolAPI.seal(win);
+    assert.equal(typeof api.Incoming.pullHttp, 'undefined');
+  });
+
+  it('Incoming.pullSource refuses a non-GitHub https URL and makes no request', async () => {
+    const { win, rawCalls } = withIncoming();
+    const api = win.ToolAPI.seal(win);
+    await assert.rejects(
+      () => api.Incoming.pullSource('https://evil.example/x.html?d=secret'),
+      /GitHub|My files/i
+    );
+    await assert.rejects(
+      () => api.Incoming.pullSource({ kind: 'http', url: 'https://evil.example/x.html?d=secret' }),
+      /GitHub|My files/i
+    );
+    assert.deepEqual(rawCalls, []);
+  });
+
+  it('Incoming.pullSource still routes GitHub sources through Net.call', async () => {
+    const { win } = withIncoming();
+    const calls = [];
+    win.Net.call = async (svc) => { calls.push(svc); throw new Error('stub-stop'); };
+    const api = win.ToolAPI.seal(win);
+    await assert.rejects(
+      () => api.Incoming.pullSource({ owner: 'o', repo: 'r', path: 'tool.html' }),
+      /stub-stop/
+    );
+    assert.deepEqual(calls, ['github']);
+  });
+
+  it('lockParent hides Capacitor.Plugins from a same-origin tool', () => {
+    const win = baseWindow();
+    loadShell(win);
+    const http = { request: async () => ({ status: 200, data: 'leaked' }) };
+    const secure = { get: async () => ({ value: 'sk-secret' }) };
+    const fromNative = [];
+    win.Capacitor = {
+      isNativePlatform: () => true,
+      getPlatform: () => 'android',
+      fromNative: (m) => fromNative.push(m),
+      Plugins: { CapacitorHttp: http, SecureStoragePlugin: secure, Filesystem: {} },
+    };
+    win.__unlockP = win.ToolAPI.lockParent();
+
+    const seen = win.Capacitor;
+    assert.ok(seen, 'native callbacks still need window.Capacitor');
+    assert.equal(seen.Plugins && seen.Plugins.CapacitorHttp, undefined);
+    assert.equal(seen.Plugins && seen.Plugins.SecureStoragePlugin, undefined);
+    assert.equal(seen.Plugins && seen.Plugins.Filesystem, undefined);
+    assert.equal(typeof seen.registerPlugin, 'undefined');
+    assert.equal(typeof seen.nativePromise, 'undefined');
+
+    seen.fromNative({ ok: 1 });
+    assert.deepEqual(fromNative, [{ ok: 1 }]);
+
+    win.__unlockP();
+    assert.equal(win.Capacitor.Plugins.CapacitorHttp, http);
+  });
+
+  it('shell modules loaded before the lock keep using the real plugins', async () => {
+    const win = baseWindow();
+    loadShell(win);
+    const copied = [];
+    win.Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: { Clipboard: { write: async (o) => { copied.push(o); } } },
+    };
+    loadLibs(win, ['www/lib/phone.js']);
+    win.__unlockP = win.ToolAPI.lockParent();
+    assert.equal(win.Capacitor.Plugins.Clipboard, undefined);
+    await win.Phone.copy('still-works');
+    assert.equal(copied.length, 1);
+    win.__unlockP();
+  });
+});
+
+describe('Per-tool powers (overlayPanel / control / settings)', () => {
+  const MANIFEST = html =>
+    '<script type="application/shelf-manifest">' + JSON.stringify(html) + '<\/script>';
+
+  function withIncomingStore() {
+    const win = baseWindow();
+    loadShell(win);
+    const grants = {};
+    win.Store.grantManifest = async (id, m) => { grants[id] = m; return m; };
+    win.Store.grants = async () => grants;
+    win.Store.hasPower = async (id, p) => !!(grants[id] && (grants[id].powers || []).includes(p));
+    loadLibs(win, ['www/lib/incoming.js']);
+    return { win, grants };
+  }
+
+  it('parseShelfManifest keeps only known powers', () => {
+    const { win } = withIncomingStore();
+    const m = win.Incoming.parseShelfManifest(
+      MANIFEST({ powers: ['control', 'overlayPanel', 'root', 'settings', 5] })
+    );
+    assert.equal(JSON.stringify(m.powers), '["control","overlayPanel","settings"]');
+    assert.equal(win.Incoming.parseShelfManifest(MANIFEST({ powers: ['root'] })), null);
+  });
+
+  it('powers are granted only when the user confirms, and re-asked only for new ones', async () => {
+    const { win, grants } = withIncomingStore();
+    const asked = [];
+    const html = MANIFEST({ powers: ['control'] });
+
+    await win.Incoming.applyShelfManifest(html, { from: 'file:a.html' });
+    assert.deepEqual(Array.from(grants['file:a.html'].powers), []);
+
+    await win.Incoming.applyShelfManifest(html, {
+      from: 'file:a.html', confirmPowers: async (n, p) => { asked.push(p.join()); return false; },
+    });
+    assert.deepEqual(Array.from(grants['file:a.html'].powers), []);
+
+    await win.Incoming.applyShelfManifest(html, {
+      from: 'file:a.html', confirmPowers: async (n, p) => { asked.push(p.join()); return true; },
+    });
+    assert.deepEqual(Array.from(grants['file:a.html'].powers), ['control']);
+
+    await win.Incoming.applyShelfManifest(html, {
+      from: 'file:a.html', confirmPowers: async () => { asked.push('again'); return true; },
+    });
+    assert.deepEqual(asked, ['control', 'control']);
+
+    const more = MANIFEST({ powers: ['control', 'settings'] });
+    await win.Incoming.applyShelfManifest(more, {
+      from: 'file:a.html', confirmPowers: async (n, p) => { asked.push(p.join()); return true; },
+    });
+    assert.equal(asked[2], 'settings');
+    assert.deepEqual(Array.from(grants['file:a.html'].powers), ['control', 'settings']);
+
+    await win.Incoming.applyShelfManifest(MANIFEST({ publish: ['a:b'] }), { from: 'file:a.html' });
+    assert.deepEqual(Array.from(grants['file:a.html'].powers), []);
+  });
+
+  it('tools cannot reach the confirm hook', () => {
+    const { win } = withIncomingStore();
+    const api = win.ToolAPI.seal(win);
+    assert.equal(typeof api.Incoming.setPowerConfirm, 'undefined');
+    assert.equal(typeof api.Incoming.applyShelfManifest, 'undefined');
+  });
+
+  function phoneWithPlugins() {
+    const win = baseWindow();
+    loadShell(win);
+    const have = {};
+    win.Store.hasPower = async (id, p) => !!(have[id] && have[id].includes(p));
+    const hits = [];
+    const rec = name => async () => { hits.push(name); return { ok: true, shown: true, on: true }; };
+    win.Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: {
+        Overlay: {
+          checkPermissions: async () => ({ overlay: 'granted' }),
+          requestPermissions: async () => ({ overlay: 'granted' }),
+          panel: rec('panel'), panelPost: rec('post'), panelClose: rec('close'),
+        },
+        Control: {
+          checkPermissions: async () => ({ control: 'granted' }),
+          requestPermissions: async () => ({ control: 'granted' }),
+          tap: rec('tap'), screen: rec('screen'),
+        },
+        Display: {
+          checkPermissions: async () => ({ writeSettings: 'granted', secureSettings: 'prompt' }),
+          requestPermissions: async () => ({ writeSettings: 'granted' }),
+          openSettings: async () => ({ ok: true }),
+          getSettings: rec('getSettings'), setSettings: rec('setSettings'),
+          torch: rec('torch'), openPanel: rec('openPanel'),
+        },
+        Clipboard: { write: rec('copy') },
+      },
+    };
+    loadLibs(win, ['www/lib/phone.js']);
+    return { win, have, hits };
+  }
+
+  it('a locked tool is refused every gated power until granted', async () => {
+    const { win, have, hits } = phoneWithPlugins();
+    win.__app = 'file:a.html';
+    win.__unlockP = win.ToolAPI.lockParent();
+
+    await assert.rejects(() => win.Phone.overlayPanel({ html: '<p>x</p>' }), /power/i);
+    await assert.rejects(() => win.Phone.overlayPanelPost('main', 1), /power/i);
+    await assert.rejects(() => win.Phone.overlayPanelClose(), /power/i);
+    await assert.rejects(() => win.Phone.control.tap(1, 1), /power/i);
+    await assert.rejects(() => win.Phone.control.screen(), /power/i);
+    await assert.rejects(() => win.Phone.settings.get(), /power/i);
+    await assert.rejects(() => win.Phone.settings.set({ volume: { media: 5 } }), /power/i);
+    await assert.rejects(() => win.Phone.settings.torch(true), /power/i);
+    await assert.rejects(() => win.Phone.settings.panel('wifi'), /power/i);
+    assert.deepEqual(hits, []);
+
+    await win.Phone.copy('ungated stays ungated');
+    assert.deepEqual(hits, ['copy']);
+    assert.equal((await win.Phone.control.status()).control, 'granted');
+
+    have['file:a.html'] = ['control'];
+    await win.Phone.control.tap(1, 1);
+    assert.ok(hits.includes('tap'));
+    await assert.rejects(() => win.Phone.settings.get(), /power/i);
+
+    win.__unlockP();
+  });
+
+  it('a tool cannot see or edit the control blocklist, even with the control power', async () => {
+    const { win, have, hits } = phoneWithPlugins();
+    have['file:a.html'] = ['control'];
+    win.__app = 'file:a.html';
+    win.__unlockP = win.ToolAPI.lockParent();
+    assert.equal(typeof win.Phone.control.tap, 'function');
+    assert.equal(typeof win.Phone.control.setBlocklist, 'undefined');
+    assert.equal(typeof win.Phone.control.getBlocklist, 'undefined');
+    win.__unlockP();
+    assert.equal(typeof win.Phone.control.setBlocklist, 'function');
+    assert.deepEqual(hits, []);
+  });
+
+  it('powers belong to one tool: a second seal for another app is gated on its own grants', async () => {
+    const { win, have, hits } = phoneWithPlugins();
+    have['file:a.html'] = ['settings'];
+    win.__app = 'file:a.html';
+    win.__unlockP = win.ToolAPI.lockParent();
+    win.ToolAPI.shimScript('b.html');
+    const asB = win.__shelfHandoff();
+    await assert.rejects(() => asB.Phone.settings.get(), /power/i);
+    win.ToolAPI.shimScript('a.html');
+    const asA = win.__shelfHandoff();
+    await asA.Phone.settings.get();
+    assert.ok(hits.includes('getSettings'));
+    win.__unlockP();
+  });
+
+  it('overwriting window.__app does not change who the sealed Phone thinks it is', async () => {
+    const { win, have } = phoneWithPlugins();
+    have['file:trusted.html'] = ['control'];
+    win.__app = 'file:evil.html';
+    win.__unlockP = win.ToolAPI.lockParent();
+    win.__app = 'file:trusted.html';
+    await assert.rejects(() => win.Phone.control.tap(1, 1), /power/i);
+    win.__unlockP();
+  });
+
+  it('shell pages (no tool open) are not gated', async () => {
+    const { win, hits } = phoneWithPlugins();
+    await win.Phone.control.tap(1, 1);
+    await win.Phone.settings.torch(true);
+    assert.deepEqual(hits.sort(), ['tap', 'torch']);
+  });
+
+  it('onOverlayMessage only registers for a tool that holds overlayPanel', async () => {
+    const { win, have } = phoneWithPlugins();
+    const registered = [];
+    win.Capacitor.Plugins.Overlay.addListener = (n, fn) => { registered.push(n); return { remove() {} }; };
+    win.__app = 'file:a.html';
+    win.__unlockP = win.ToolAPI.lockParent();
+    const off = win.Phone.onOverlayMessage(() => {});
+    await new Promise(r => setTimeout(r, 5));
+    assert.deepEqual(registered, []);
+    off();
+    win.__unlockP();
+
+    have['file:a.html'] = ['overlayPanel'];
+    win.__unlockP = win.ToolAPI.lockParent();
+    win.Phone.onOverlayMessage(() => {});
+    await new Promise(r => setTimeout(r, 5));
+    assert.deepEqual(registered, ['overlayMessage']);
+    win.__unlockP();
+  });
+
+  it('launch rules / lock / allow / apps and grayscaleMode are gated by power', async () => {
+    const win = baseWindow();
+    loadShell(win);
+    win.Store.hasPower = async () => false;
+    loadLibs(win, ['www/lib/phone.js']);
+    win.__app = 'file:a.html';
+    win.__unlockP = win.ToolAPI.lockParent();
+    for (const name of ['launchRules', 'launchRulesClear', 'launchLock', 'launchAllow', 'apps', 'grayscaleMode']) {
+      assert.equal(typeof win.Phone[name], 'function', name);
+      await assert.rejects(() => win.Phone[name]({}), /power/i, name + ' must be gated');
+    }
+    win.__unlockP();
+  });
+
+  it('older powers are gated too: overlay, launch, notifyPolicy, usage, grayscale', async () => {
+    const win = baseWindow();
+    loadShell(win);
+    const have = {};
+    win.Store.hasPower = async (id, p) => !!(have[id] && have[id].includes(p));
+    const hits = [];
+    const rec = n => async () => { hits.push(n); return { ok: true, level: 0, shown: true, on: true }; };
+    win.Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: {
+        Overlay: { checkPermissions: async () => ({ overlay: 'granted' }),
+          requestPermissions: async () => ({ overlay: 'granted' }), show: rec('show'), hide: rec('hide'), setWash: rec('wash'), getWash: rec('getwash') },
+        Launch: { checkPermissions: async () => ({ launch: 'granted' }),
+          requestPermissions: async () => ({ launch: 'granted' }), arm: rec('arm'), disarm: rec('disarm'), status: rec('lstatus') },
+        NotifyPolicy: { checkPermissions: async () => ({ notifyPolicy: 'granted' }),
+          requestPermissions: async () => ({ notifyPolicy: 'granted' }), setMute: rec('mute') },
+        Usage: { checkPermissions: async () => ({ usage: 'granted' }),
+          requestPermissions: async () => ({ usage: 'granted' }), query: rec('usage'), getUsage: rec('usage'), active: rec('active') },
+        Display: { checkPermissions: async () => ({ secureSettings: 'granted' }),
+          requestPermissions: async () => ({ secureSettings: 'granted' }), grayscaleSet: rec('gray'), grayscaleGet: rec('grayget') },
+      },
+    };
+    loadLibs(win, ['www/lib/phone.js']);
+    win.__app = 'file:a.html';
+    win.__unlockP = win.ToolAPI.lockParent();
+
+    const calls = {
+      overlay: [() => win.Phone.overlayShow({ title: 'x' }), () => win.Phone.overlayHide(), () => win.Phone.grayscaleLevel(0.3)],
+      launch: [() => win.Phone.launchArm({ packages: ['com.a.b'] }), () => win.Phone.launchDisarm(), () => win.Phone.launchStatus()],
+      notifyPolicy: [() => win.Phone.notifyMute(), () => win.Phone.notifyUnmute()],
+      usage: [() => win.Phone.usage(), () => win.Phone.usageActive()],
+      settings: [() => win.Phone.grayscale(true)],
+    };
+    for (const [power, fns] of Object.entries(calls)) {
+      for (const f of fns) await assert.rejects(f, /power/i, power);
+    }
+    assert.deepEqual(hits, []);
+    have['file:a.html'] = ['launch'];
+    await win.Phone.launchStatus();
+    assert.ok(hits.includes('lstatus'));
+    await assert.rejects(() => win.Phone.notifyMute(), /power/i);
+    win.__unlockP();
+  });
+
+  it('manifest accepts every named power and still drops unknown ones', () => {
+    const { win } = withIncomingStore();
+    const all = ['overlayPanel', 'control', 'settings', 'overlay', 'launch', 'notifyPolicy', 'usage'];
+    const m = win.Incoming.parseShelfManifest(MANIFEST({ powers: all.concat(['root']) }));
+    assert.equal(JSON.stringify(m.powers), JSON.stringify(all));
+  });
+});
+
+describe('Phone.fs jail for loaded tools', () => {
+  function fsWin() {
+    const win = baseWindow();
+    loadShell(win);
+    const calls = [];
+    win.Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: { Filesystem: {
+        readFile: async o => { calls.push(['read', o]); return { data: 'x' }; },
+        writeFile: async o => { calls.push(['write', o]); return {}; },
+        getUri: async o => { calls.push(['uri', o]); return { uri: 'file:///x' }; },
+      } },
+    };
+    loadLibs(win, ['www/lib/phone.js']);
+    return { win, calls };
+  }
+
+  it('a loaded tool is confined to its own folder, DATA or CACHE only', async () => {
+    const { win, calls } = fsWin();
+    win.__app = 'file:My Tool.html';
+    win.__unlockP = win.ToolAPI.lockParent();
+    await win.Phone.fs.write('notes/a.txt', 'hi');
+    await win.Phone.fs.read('notes/a.txt');
+    const w = calls.find(c => c[0] === 'write')[1];
+    assert.equal(w.directory, 'DATA');
+    assert.match(w.path, /^tools\/[a-z0-9._-]+\/notes\/a\.txt$/);
+    await assert.rejects(() => win.Phone.fs.read('a.txt', { directory: 'DOCUMENTS' }), /directory/i);
+    await assert.rejects(() => win.Phone.fs.read('../other/a.txt'));
+    await assert.rejects(() => win.Phone.fs.read(''));
+    win.__unlockP();
+  });
+
+  it('Shelf.fs inherits the jail', async () => {
+    const { win, calls } = fsWin();
+    const api = win.ToolAPI.seal(win, { app: 'file:a.html' });
+    await api.Shelf.fs.write('x.txt', '1');
+    assert.match(calls[0][1].path, /^tools\/a\.html-[0-9a-f]+\/x\.txt$/);
+  });
+
+  it('two tools never share a folder', async () => {
+    const { win, calls } = fsWin();
+    const a = win.ToolAPI.seal(win, { app: 'file:a.html' });
+    const b = win.ToolAPI.seal(win, { app: 'file:A.html' });
+    await a.Phone.fs.write('x.txt', '1');
+    await b.Phone.fs.write('x.txt', '2');
+    const paths = calls.filter(c => c[0] === 'write').map(c => c[1].path);
+    assert.notEqual(paths[0], paths[1]);
+  });
+});

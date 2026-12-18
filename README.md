@@ -214,7 +214,18 @@ Until you do this, GitHub builds a **debug** app. It installs and runs fine, but
 
 Your app is identified by a signing key. Android will only let a new version install over an old one if it's signed with **the same key**. Lose that key and you can never update the app again — not for you, not for anyone you've sent it to. They'd have to uninstall (losing their data) and start over. There is no recovery, no reset, no support line. Back it up somewhere you will still have in five years.
 
-**Make the key** (needs a computer once — Java is in Android Studio):
+**Why do it soon:** the debug key is in this repo (`scripts/debug.keystore.b64`, password `android`). Anyone can sign an APK with it and Android will accept that APK as an update to a debug-signed Shelf, with every power Shelf has. A private key closes that. CI warns on every debug-signed build until you add one.
+
+**Easiest — one script, on your computer** (needs a JDK; it ships with Android Studio):
+
+```
+scripts/make-release-keystore.sh            # writes ~/shelf-signing/
+scripts/make-release-keystore.sh --set-secrets   # also sets the three GitHub secrets via gh
+```
+
+It makes a random password, writes the key outside any git folder, and prints the certificate fingerprint. Then **back up that folder**. If you have an older debug-signed Shelf on a phone, uninstall it once before installing the first release-signed build (Android won't let a different key update it).
+
+**By hand instead — make the key:**
 
 ```
 keytool -genkey -v -keystore shelf.jks -alias shelf \
