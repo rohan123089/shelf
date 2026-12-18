@@ -66,6 +66,8 @@ describe('shelf-tile', () => {
     const guest = {
       parent: { postMessage(m) { sent.push(m); } },
       addEventListener() {},
+      setTimeout: () => 0,
+      clearTimeout() {},
       document: {
         readyState: 'complete',
         querySelector: () => ({ textContent: '{"icon":"A","color":"#123456"}' }),
