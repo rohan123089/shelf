@@ -457,8 +457,8 @@
       // Navigation is a way out CSP can't see (location.href = url?data,
       // links, meta refresh). Cancel every cross-document navigation;
       // in-page #hash changes and reloads are fine.
-      'try{if(window.navigation&&navigation.addEventListener){' +
-      'navigation.addEventListener("navigate",function(e){' +
+      'try{var N=window.navigation;if(N&&N.addEventListener){' +
+      'N.addEventListener("navigate",function(e){' +
       'if(e.hashChange||e.navigationType==="reload")return;' +
       'if(e.cancelable)e.preventDefault();' +
       'try{var A=parent.__ShelfAudit;A&&A.write&&A.write({kind:"blocked",action:"navigate",' +

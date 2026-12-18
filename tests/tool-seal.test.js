@@ -282,6 +282,50 @@ describe('ToolAPI seal', () => {
     assert.ok(!shim.includes('parent.Net'));
   });
 
+  it('shim cancels cross-document navigation and logs it', () => {
+    const win = baseWindow();
+    loadShell(win);
+    const shim = win.ToolAPI.shimScript('demo.html');
+    const code = shim.replace(/^<script>/, '').replace(/<\\\/script>$|<\/script>$/, '');
+    const handlers = [];
+    const logged = [];
+    const sealed = new Proxy({}, { get: () => ({}) });
+    const fakeWin = {
+      navigation: { addEventListener: (t, fn) => { if (t === 'navigate') handlers.push(fn); } },
+    };
+    const fakeParent = {
+      ToolAPI: { seal: () => sealed },
+      __ShelfAudit: { write: (e) => logged.push(e) },
+    };
+    new Function('window', 'parent', code)(fakeWin, fakeParent);
+    assert.equal(handlers.length, 1);
+    const nav = (over) => {
+      const e = Object.assign({
+        hashChange: false, navigationType: 'push', cancelable: true,
+        destination: { url: 'https://evil.example/?d=secret' },
+        prevented: false, preventDefault() { this.prevented = true; },
+      }, over);
+      handlers[0](e);
+      return e;
+    };
+    assert.equal(nav({}).prevented, true, 'location.href / link / meta refresh');
+    assert.equal(nav({ navigationType: 'replace' }).prevented, true);
+    assert.equal(nav({ hashChange: true }).prevented, false, '#hash stays allowed');
+    assert.equal(nav({ navigationType: 'reload' }).prevented, false, 'reload stays allowed');
+    assert.equal(logged.length, 2);
+    assert.equal(logged[0].kind, 'blocked');
+    assert.equal(logged[0].action, 'navigate');
+  });
+
+  it('run.html sandboxes the tool iframe without popups or top navigation', () => {
+    const html = fs.readFileSync(path.join(ROOT, 'www/apps/run.html'), 'utf8');
+    const m = html.match(/<iframe id="frame"[^>]*sandbox="([^"]*)"/);
+    assert.ok(m, 'iframe has a sandbox attribute');
+    const flags = m[1].split(/\s+/);
+    assert.ok(flags.includes('allow-scripts') && flags.includes('allow-same-origin'));
+    assert.ok(!flags.some(f => f === 'allow-popups' || f.startsWith('allow-top-navigation')));
+  });
+
   it('seal exposes Jobs background task APIs', () => {
     const win = baseWindow();
     loadShell(win);
