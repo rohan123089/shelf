@@ -67,6 +67,7 @@
     'Phone.settingsOpen': 'settingsOpen',
     'Phone.grayscale': 'grayscale',
     'Phone.grayscaleLevel': 'grayscaleLevel',
+    'Phone.grayscaleMode': 'grayscaleMode',
     'Phone.allow': 'allow',
     'Phone.requireDoor': 'requireDoor',
     'Phone.status': 'status',

@@ -17,7 +17,7 @@ const PHONE_ACTIONS = [
   'notifyMute', 'notifyUnmute', 'overlayShow', 'overlayHide',
   'launchArm', 'launchDisarm', 'launchStatus', 'launchIntercept',
   'launchRules', 'launchRulesClear', 'launchLock', 'launchAllow', 'apps',
-  'settingsOpen', 'grayscale', 'grayscaleLevel',
+  'settingsOpen', 'grayscale', 'grayscaleLevel', 'grayscaleMode',
   'saveFile', 'pickFile', 'onAppUrl',
   'share', 'shareFile', 'tap', 'open', 'dial', 'text',
   'copy', 'paste', 'online', 'device', 'keepAwake', 'allowSleep', 'speak', 'listen',

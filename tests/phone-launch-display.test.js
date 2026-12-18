@@ -243,4 +243,28 @@ describe('Phone launch + display doors', () => {
     assert.ok(got.until > Date.now() + 29e4 && got.until < Date.now() + 31e4);
     assert.ok(writes.find(l => l.action === 'launch-allow'));
   });
+
+  it('grayscaleMode calls the NotifyPolicy plugin and audits on/off only', async () => {
+    let got = null;
+    const { win, writes } = loadPhone({
+      NotifyPolicy: {
+        grayscaleModeGet: async () => ({ supported: true, policyAccess: true }),
+        grayscaleModeSet: async (o) => { got = o; return { ok: true, active: o.on }; },
+      },
+    });
+    const r = await win.Phone.grayscaleMode(true);
+    assert.equal(got.on, true);
+    assert.equal(r.active, true);
+    assert.equal(writes.find(l => l.action === 'grayscale-mode').note, 'on');
+  });
+
+  it('grayscaleMode surfaces the phone refusal', async () => {
+    const { win } = loadPhone({
+      NotifyPolicy: {
+        grayscaleModeGet: async () => ({ supported: true, policyAccess: true }),
+        grayscaleModeSet: async () => { throw new Error('SecurityException: not allowed'); },
+      },
+    });
+    await assert.rejects(() => win.Phone.grayscaleMode(true), /SecurityException/);
+  });
 });

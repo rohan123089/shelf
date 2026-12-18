@@ -258,6 +258,22 @@
       needs: 'Connect → Reach → Launch intercept (Accessibility), or Phone.allow(\'launch\')',
     },
     {
+      id: 'grayscaleMode',
+      group: 'Phone',
+      title: 'Real grayscale (via a Mode)',
+      plain: 'Turns the whole screen gray through an Android Mode (15+). On or off only — no strength; use grayscaleLevel for a gradual wash. Needs Do Not Disturb access for Shelf. Whether Android honours it for a non-system app depends on the phone, so errors say what was refused.',
+      call: "await Phone.grayscaleMode(true)\nawait Phone.grayscaleMode(false)",
+      returns: '{ ok, supported, policyAccess, active }',
+      needs: 'Android 15+, Settings → Do Not Disturb access for Shelf',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        try {
+          await Phone.grayscaleMode(true);
+          return 'Grayscale requested. Is the screen gray? Turn it off with Phone.grayscaleMode(false).';
+        } catch (e) { return e.message || String(e); }
+      },
+    },
+    {
       id: 'launchAllow',
       group: 'Phone',
       title: 'Launch allow (“I have a reason” window)',

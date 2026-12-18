@@ -516,6 +516,33 @@
     return r || { enabled: false };
   }
 
+  /**
+   * Real system grayscale through a Mode (Android 15+; needs Do Not Disturb access).
+   *   await Phone.grayscaleMode(true)    // screen goes gray
+   *   await Phone.grayscaleMode(false)
+   * On or off only — no strength. Whether Android honours it for Shelf is
+   * device-dependent: errors say what the phone refused. For a gradient use
+   * Phone.grayscaleLevel (veil).
+   */
+  async function grayscaleMode(on = true) {
+    const N = plugin('NotifyPolicy');
+    if (!N || !N.grayscaleModeSet) {
+      warn('grayscaleMode');
+      if (isNative) throw new Error('This build has no grayscale mode. Update Shelf, then try again.');
+      return null;
+    }
+    const st = N.grayscaleModeGet ? await N.grayscaleModeGet() : null;
+    if (st && st.supported && !st.policyAccess && N.openPolicyAccessSettings) {
+      await N.openPolicyAccessSettings();
+    }
+    const r = await N.grayscaleModeSet({ on: !!on });
+    shelfAudit().write({
+      kind: 'phone', action: 'grayscale-mode', target: 'notify-policy', dir: 'local',
+      note: on ? 'on' : 'off',
+    });
+    return r;
+  }
+
   /* ---------- overlay (SYSTEM_ALERT_WINDOW) ----------
      Special settings permission — Display over other apps. */
 
@@ -2179,7 +2206,7 @@
     overlayShow, overlayHide,
     launchArm, launchDisarm, launchStatus, launchIntercept,
     launchRules, launchRulesClear, launchAllow, launchLock, apps,
-    settingsOpen, grayscale, grayscaleLevel,
+    settingsOpen, grayscale, grayscaleLevel, grayscaleMode,
     saveFile, pickFile, fs, secure, onAppUrl,
     share, shareFile, tap, open, dial, text,
     copy, paste, online, device, keepAwake, allowSleep, speak, listen,

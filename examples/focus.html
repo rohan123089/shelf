@@ -65,6 +65,8 @@
   <button class="btn" id="save">Save and enforce</button>
   <button class="btn" id="clear">Turn off</button>
   <button class="btn" id="status">Status</button>
+  <button class="btn" id="grayOn">Test real grayscale</button>
+  <button class="btn" id="grayOff">Grayscale off</button>
 </div>
 
 <script>
@@ -179,6 +181,14 @@ $('save').onclick = async () => {
 
 $('clear').onclick = async () => {
   try { await Phone.launchRulesClear(); say('Off.'); } catch (e) { say(e.message); }
+};
+
+$('grayOn').onclick = async () => {
+  try { await Phone.grayscaleMode(true); say('Requested grayscale. Is the screen gray?'); }
+  catch (e) { say(e.message || String(e)); }
+};
+$('grayOff').onclick = async () => {
+  try { await Phone.grayscaleMode(false); say('Grayscale off.'); } catch (e) { say(e.message || String(e)); }
 };
 
 $('status').onclick = async () => {

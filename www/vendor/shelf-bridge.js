@@ -274,6 +274,7 @@
     settingsOpen: phone('settingsOpen'),
     grayscale: phone('grayscale'),
     grayscaleLevel: phone('grayscaleLevel'),
+    grayscaleMode: phone('grayscaleMode'),
     allow: phone('allow'),
     requireDoor: phone('requireDoor'),
     status: phone('status'),
