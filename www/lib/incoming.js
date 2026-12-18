@@ -152,7 +152,8 @@
     } else if (Array.isArray(raw.sharedWake)) {
       sharedWake = raw.sharedWake.map(s => String(s).trim()).filter(Boolean);
     }
-    if (!publish.length && !consume.length && !busPublish.length && !busConsume.length &&
+    const isPrivate = raw.private === true;
+    if (!isPrivate && !publish.length && !consume.length && !busPublish.length && !busConsume.length &&
         !busWake.length && !sharedWake.length) {
       return null;
     }
@@ -161,6 +162,7 @@
       consume,
       bus: { publish: busPublish, consume: busConsume, wake: busWake },
       wake: sharedWake,
+      private: isPrivate,
     };
   }
 

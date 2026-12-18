@@ -133,12 +133,31 @@ function wireEscape() {
     incomingShare = await Incoming.consumeShare();
   }
 
+  // Passive activity stream (shelf/activity/<tool>). Shared unless the tool's
+  // manifest says "private": true. Captured before lockParent seals window.Bus.
+  const emit = (window.Bus && Bus.__emitActivity) ? Bus.__emitActivity : null;
+  const appId = window.__app;
+  const openedAt = Date.now();
+  let beat = null;
+  if (emit) {
+    emit(appId, 'opened', { openedAt }).catch(() => {});
+    beat = setInterval(() => {
+      emit(appId, 'active', { openedAt, durationMs: Date.now() - openedAt },
+        { wake: false }).catch(() => {});
+    }, 60000);
+  }
+
   // Seal parent.* so the same-origin iframe cannot reach Keys.get / Net.raw.
   // The unlock closure stays private to this module; ToolAPI exposes none.
   const unlock = ToolAPI.lockParent();
-  if (typeof unlock === 'function') {
-    window.addEventListener('pagehide', () => unlock());
-  }
+  window.addEventListener('pagehide', () => {
+    if (beat) clearInterval(beat);
+    if (emit) {
+      emit(appId, 'closed', { openedAt, durationMs: Date.now() - openedAt })
+        .catch(() => {});
+    }
+    if (typeof unlock === 'function') unlock();
+  });
 
   const shim = ToolAPI.shimScript(app.name);
 

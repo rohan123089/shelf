@@ -125,8 +125,9 @@
        *   db.report({ value: 12, label: 'hours logged', hint: '3 this week' });
        */
       async report({ value, label, hint = '' } = {}) {
-        await raw.set(`_summary:${name}`, { value, label, hint, at: Date.now() });
-        announce({ type: 'summary', ns: name });
+        const summary = { value, label, hint, at: Date.now() };
+        await raw.set(`_summary:${name}`, summary);
+        announce({ type: 'summary', ns: name, summary });
       },
 
       /** Shout something at whatever else is listening. */
@@ -215,6 +216,7 @@
       busConsume,
       busWake,
       sharedWake,
+      private: m.private === true,
       at: Date.now(),
     };
     await writeGrants(all);
@@ -299,6 +301,8 @@
         'Bus needs a loaded tool (window.__app). Declare application/shelf-manifest.'
       );
     }
+    // Passive shell stream: readable by any loaded tool, no grant needed.
+    if (kind === 'consume' && /^shelf\//.test(String(topicOrPattern))) return;
     const all = await readGrants();
     const g = all[app];
     const list = g && (kind === 'publish' ? g.busPublish : g.busConsume);

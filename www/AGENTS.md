@@ -397,6 +397,15 @@ manifest patterns. If Shelf's UI is not alive, the wake stays `pendingWake` unti
 (same catch-up as background tasks). See `examples/pomodoro-bus.html` +
 `examples/deep-focus.html`.
 
+**Passive activity stream — shared unless private.** With no manifest at all, Shelf publishes
+`shelf/activity/<tool>` (`{ state: 'opened'|'active'|'closed', openedAt, at, durationMs }`,
+heartbeat every 60s while open) and mirrors `db.report()` to `shelf/progress/<tool>`. Any tool
+reads them with `Bus.on('shelf/*', …)` / `Bus.get(…)`, no grant. To be started by another tool,
+add `"bus": { "wake": ["shelf/activity/pomodoro"] }` (wake stays opt-in; heartbeats don't wake).
+Tools cannot publish under `shelf/`. **Opt out** with `"private": true` in
+`application/shelf-manifest` — nothing is emitted for that tool (its own declared
+`Store.publish`/`Bus.publish` doors still work). Headless wakes emit nothing.
+
 Values live under a shell-owned `_shared:…` prefix. Existing tool namespaces and shell
 keys (`_apps`, `_jobs`, …) are untouched. Payload objects include `v` (version int).
 
