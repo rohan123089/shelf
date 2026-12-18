@@ -269,6 +269,7 @@
     launchRules: phone('launchRules'),
     launchRulesClear: phone('launchRulesClear'),
     launchLock: phone('launchLock'),
+    launchAllow: phone('launchAllow'),
     apps: phone('apps'),
     settingsOpen: phone('settingsOpen'),
     grayscale: phone('grayscale'),

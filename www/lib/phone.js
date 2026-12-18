@@ -660,21 +660,64 @@
       id: String(r.id || ('rule-' + i)), packages, days, from, to,
       until: r.until ? Number(r.until) : 0, action: 'home',
     };
-    const a = r.action;
-    if (a && a !== 'home') {
-      const open = a.open || a;
-      if (!open || typeof open !== 'object' || (!open.package && !open.path)) {
-        throw new Error('Launch rule ' + i + ' action must be "home" or { open: { package } | { path } }.');
-      }
-      if (open.path && String(open.path).startsWith('/')) {
-        throw new Error('Launch rule ' + i + ' open.path must be relative (no leading /).');
-      }
-      out.action = 'open';
-      out.openPackage = open.package ? String(open.package) : '';
-      out.openPath = open.path ? String(open.path) : '';
-      out.openId = open.id ? String(open.id) : '';
-    }
+    Object.assign(out, launchAction(r.action, 'Launch rule ' + i, false));
+    if (r.allowGrants) out.allowGrants = true;
+    if (r.meter) out.meter = normalizeMeter(r.meter, i);
     return out;
+  }
+
+  /** "home" | { open: { package } | { path, id } } → native fields. */
+  function launchAction(a, where, allowNone) {
+    if (a == null || a === '' || a === 'none') {
+      if (allowNone) return { action: '' };
+      return { action: 'home' };
+    }
+    if (a === 'home') return { action: 'home' };
+    const open = a.open || a;
+    if (!open || typeof open !== 'object' || (!open.package && !open.path)) {
+      throw new Error(where + ' action must be "home" or { open: { package } | { path } }.');
+    }
+    if (open.path && String(open.path).startsWith('/')) {
+      throw new Error(where + ' open.path must be relative (no leading /).');
+    }
+    return {
+      action: 'open',
+      openPackage: open.package ? String(open.package) : '',
+      openPath: open.path ? String(open.path) : '',
+      openId: open.id ? String(open.id) : '',
+    };
+  }
+
+  /** 90000 | '90s' | '5m' | '1h' → ms. */
+  function duration(v, what) {
+    if (typeof v === 'number' && v >= 0 && isFinite(v)) return Math.floor(v);
+    const m = /^(\d+(?:\.\d+)?)\s*(s|m|h)$/.exec(String(v == null ? '' : v).trim());
+    if (!m) throw new Error(what + ' must be a duration like "90s", "5m", "1h" (or ms). Got ' + JSON.stringify(v) + '.');
+    return Math.round(+m[1] * ({ s: 1e3, m: 6e4, h: 36e5 })[m[2]]);
+  }
+
+  function normalizeMeter(m, i) {
+    if (!m || typeof m !== 'object') throw new Error('Launch rule ' + i + ' meter must be an object.');
+    const per = m.per === 'day' ? 'day' : 'session';
+    if (m.per && m.per !== 'day' && m.per !== 'session') {
+      throw new Error('Launch rule ' + i + ' meter.per must be "session" or "day".');
+    }
+    const steps = (Array.isArray(m.steps) ? m.steps : []).map((st, j) => {
+      const where = 'Launch rule ' + i + ' meter step ' + j;
+      if (!st || typeof st !== 'object') throw new Error(where + ' must be an object.');
+      const out = { at: duration(st.at, where + ' at'), veil: -1, action: '' };
+      if (st.veil != null) {
+        const v = Number(st.veil);
+        if (!(v >= 0 && v <= 1)) throw new Error(where + ' veil must be between 0 and 1.');
+        out.veil = v;
+      }
+      Object.assign(out, launchAction(st.action, where, true));
+      if (out.veil < 0 && !out.action) throw new Error(where + ' needs a veil or an action.');
+      return out;
+    });
+    if (!steps.length) throw new Error('Launch rule ' + i + ' meter needs at least one step.');
+    steps.sort((a, b) => a.at - b.at);
+    return { per, resetAfterMs: m.resetAfter == null ? 60000 : duration(m.resetAfter, 'Launch rule ' + i + ' meter.resetAfter'), steps };
   }
 
   async function launchRules(rules) {
@@ -691,6 +734,27 @@
       kind: 'phone', action: 'launch-rules', target: 'launch', dir: 'local', out: list.length,
     });
     return r || { ok: true, ruleCount: list.length };
+  }
+
+  /**
+   * Let a rule stand down for a while (the "I have a reason" path). The rule must
+   * have been set with allowGrants: true. minutes or until (Date | ms).
+   */
+  async function launchAllow({ rule, minutes, until } = {}) {
+    const L = plugin('Launch');
+    if (!rule) throw new Error('launchAllow needs the rule id.');
+    const ms = until != null ? (until instanceof Date ? until.getTime() : Number(until))
+      : Date.now() + Number(minutes || 0) * 6e4;
+    if (!ms || ms <= Date.now()) throw new Error('launchAllow needs minutes > 0 or a future `until`.');
+    if (!L || !L.grant) {
+      warn('launchAllow');
+      if (isNative) throw new Error('This build has no launch grants. Update Shelf, then try again.');
+      return null;
+    }
+    await requireDoor('launch');
+    const r = await L.grant({ id: String(rule), until: ms });
+    shelfAudit().write({ kind: 'phone', action: 'launch-allow', target: 'launch', dir: 'local' });
+    return r;
   }
 
   async function launchRulesClear() {
@@ -2114,7 +2178,7 @@
     notifyMute, notifyUnmute,
     overlayShow, overlayHide,
     launchArm, launchDisarm, launchStatus, launchIntercept,
-    launchRules, launchRulesClear, launchLock, apps,
+    launchRules, launchRulesClear, launchAllow, launchLock, apps,
     settingsOpen, grayscale, grayscaleLevel,
     saveFile, pickFile, fs, secure, onAppUrl,
     share, shareFile, tap, open, dial, text,

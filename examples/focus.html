@@ -44,6 +44,16 @@
 </section>
 
 <section class="tab" style="margin-top:12px">
+  <h2>Usage limit</h2>
+  <label><input type="checkbox" id="limitOn"> Gray the screen the longer you stay</label><br>
+  <label>Limit <input type="number" id="limitMin" value="15" min="1" style="width:4em"> min
+    <select id="limitPer"><option value="session">per visit</option><option value="day">per day</option></select></label>
+  <p class="note">The wash deepens at 25%, 50% and 75% of the limit. At the limit you are sent to the
+    “why?” page below, which can grant a few minutes. Which apps: the same list as above.</p>
+  <label>Reason page path <input id="gatePath" placeholder="apps/run.html?id=…" style="width:60%"></label>
+</section>
+
+<section class="tab" style="margin-top:12px">
   <h2>Lock</h2>
   <label><input type="checkbox" id="lock"> Lock these rules for
     <input type="number" id="lockHours" value="6" min="1" max="72" style="width:4em"> hours</label><br>
@@ -120,6 +130,24 @@ function readForm() {
   state.destPath = $('destPath').value.trim();
 }
 
+/* The wash curve and the gate are decided HERE, not in Shelf. */
+function buildLimitRule() {
+  const lim = Math.max(1, +$('limitMin').value || 15) * 60000;
+  const path = $('gatePath').value.trim();
+  const steps = [
+    { at: Math.round(lim * 0.25), veil: 0.2 },
+    { at: Math.round(lim * 0.5), veil: 0.5 },
+    { at: Math.round(lim * 0.75), veil: 0.8 },
+  ];
+  steps.push(path
+    ? { at: lim, veil: 0.8, action: { open: { path } } }
+    : { at: lim, veil: 1, action: 'home' });
+  return {
+    id: 'focus-limit', packages: state.packages, allowGrants: !!path,
+    meter: { per: $('limitPer').value, resetAfter: '1m', steps },
+  };
+}
+
 function buildRule() {
   let action = 'home';
   if (state.dest === 'package' && state.destPkg) action = { open: { package: state.destPkg } };
@@ -132,7 +160,11 @@ $('save').onclick = async () => {
     readForm();
     if (!state.packages.length) return say('Pick at least one app.');
     await Phone.requireDoor('launch');
-    await Phone.launchRules([buildRule()]);
+    const rules = [buildRule()];
+    if ($('limitOn').checked) rules.push(buildLimitRule());
+    await Phone.launchRules(rules);
+    state.limitOn = $('limitOn').checked; state.limitMin = +$('limitMin').value;
+    state.limitPer = $('limitPer').value; state.gatePath = $('gatePath').value.trim();
     await db.set('policy', state);
     if ($('lock').checked) {
       await Phone.launchLock({
@@ -159,6 +191,8 @@ $('status').onclick = async () => {
   const saved = await db.get('policy', null);
   if (saved) state = Object.assign(state, saved);
   $('from').value = state.from; $('to').value = state.to;
+  $('limitOn').checked = !!state.limitOn; $('limitMin').value = state.limitMin || 15;
+  $('limitPer').value = state.limitPer || 'session'; $('gatePath').value = state.gatePath || '';
   renderDays(); renderChosen();
 })();
 </script>

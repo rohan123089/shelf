@@ -26,6 +26,7 @@ list. That list is the shell's controls and it stays closed.
 | `share-receiver.html` | Minimal share demo (`application/shelf-share`) |
 | `shelf-inbox.html` | Catch-all inbox — Share / select text / paste / pick CSV (Keep, Claude, banks, RCS text) |
 | `focus.html` | Block or redirect apps on a schedule — all policy in the file; Shelf only enforces (`Phone.launchRules` / `launchLock` / `apps`) |
+| `focus-reason.html` | The “why do you need it?” gate Focus redirects to past a limit — grants a few minutes with `Phone.launchAllow` |
 
 ### APIs in one minute
 

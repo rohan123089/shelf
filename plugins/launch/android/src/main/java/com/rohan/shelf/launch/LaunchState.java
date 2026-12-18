@@ -103,6 +103,29 @@ public final class LaunchState {
                 r.openPackage = o.optString("openPackage", "");
                 r.openPath = o.optString("openPath", "");
                 r.openId = o.optString("openId", "");
+                r.allowGrants = o.optBoolean("allowGrants", false);
+                r.allowedUntil = grantUntil(ctx, r.id);
+                JSONObject mo = o.optJSONObject("meter");
+                if (mo != null) {
+                    LaunchRules.Meter m = new LaunchRules.Meter();
+                    m.perDay = "day".equals(mo.optString("per", "session"));
+                    m.resetAfterMs = mo.optLong("resetAfterMs", 60000);
+                    JSONArray st = mo.optJSONArray("steps");
+                    if (st != null) for (int j = 0; j < st.length(); j++) {
+                        JSONObject so = st.optJSONObject(j);
+                        if (so == null) continue;
+                        LaunchRules.Step step = new LaunchRules.Step();
+                        step.at = so.optLong("at", 0);
+                        step.veil = (float) so.optDouble("veil", -1);
+                        step.action = so.optString("action", "");
+                        step.openPackage = so.optString("openPackage", "");
+                        step.openPath = so.optString("openPath", "");
+                        step.openId = so.optString("openId", "");
+                        m.steps.add(step);
+                    }
+                    java.util.Collections.sort(m.steps, (a, b) -> Long.compare(a.at, b.at));
+                    r.meter = m;
+                }
                 out.add(r);
             }
         } catch (JSONException ignored) {
@@ -116,6 +139,35 @@ public final class LaunchState {
 
     public static int ruleCount(Context ctx) {
         return rules(ctx).size();
+    }
+
+    /* ---------- grants (tool lets a rule stand down for a while) ---------- */
+
+    public static long grantUntil(Context ctx, String id) {
+        long u = prefs(ctx).getLong("grant_" + id, 0);
+        return u > System.currentTimeMillis() ? u : 0;
+    }
+
+    public static void grant(Context ctx, String id, long until) {
+        prefs(ctx).edit().putLong("grant_" + id, until).apply();
+    }
+
+    /* ---------- daily usage counters for meter rules ---------- */
+
+    private static String today() {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        return c.get(java.util.Calendar.YEAR) + "-" + c.get(java.util.Calendar.DAY_OF_YEAR);
+    }
+
+    public static long dailyMs(Context ctx, String id) {
+        String raw = prefs(ctx).getString("day_" + id, "");
+        int i = raw.indexOf('|');
+        if (i < 0 || !raw.substring(0, i).equals(today())) return 0;
+        try { return Long.parseLong(raw.substring(i + 1)); } catch (NumberFormatException e) { return 0; }
+    }
+
+    public static void setDailyMs(Context ctx, String id, long ms) {
+        prefs(ctx).edit().putString("day_" + id, today() + "|" + ms).apply();
     }
 
     /* ---------- lock (tool asks policy not to be loosened until a time) ---------- */

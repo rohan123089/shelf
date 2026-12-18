@@ -186,4 +186,61 @@ describe('Phone launch + display doors', () => {
     assert.equal(locked.blockSettings, true);
     assert.deepEqual(await win.Phone.apps(), [{ packageName: 'a', label: 'A' }]);
   });
+
+  it('launchRules normalizes meter steps (durations, veil, actions, sorted)', async () => {
+    let sent = null;
+    const { win } = loadPhone({
+      Launch: {
+        checkPermissions: async () => ({ launch: 'granted' }),
+        requestPermissions: async () => ({ launch: 'granted' }),
+        setRules: async ({ rules }) => { sent = rules; return { ok: true, ruleCount: rules.length }; },
+      },
+    });
+    await win.Phone.launchRules([{
+      id: 'ig', packages: ['com.instagram.android'], allowGrants: true,
+      meter: { per: 'session', resetAfter: '2m', steps: [
+        { at: '20m', action: { open: { path: 'apps/run.html?id=why' } } },
+        { at: '5m', veil: 0.2 },
+        { at: 600000, veil: 0.5 },
+      ] },
+    }]);
+    const r = sent[0];
+    assert.equal(r.allowGrants, true);
+    assert.equal(r.meter.per, 'session');
+    assert.equal(r.meter.resetAfterMs, 120000);
+    assert.deepEqual(r.meter.steps.map(s => s.at), [300000, 600000, 1200000]);
+    assert.equal(r.meter.steps[0].veil, 0.2);
+    assert.equal(r.meter.steps[2].action, 'open');
+    assert.equal(r.meter.steps[2].openPath, 'apps/run.html?id=why');
+    assert.equal(r.meter.steps[2].veil, -1);
+  });
+
+  it('launchRules rejects bad meters', async () => {
+    const { win } = loadPhone({
+      Launch: { checkPermissions: async () => ({ launch: 'granted' }), setRules: async () => ({}) },
+    });
+    const m = (meter) => win.Phone.launchRules([{ packages: ['a'], meter }]);
+    await assert.rejects(() => m({ steps: [] }), /at least one step/);
+    await assert.rejects(() => m({ steps: [{ at: 'soon', veil: 0.1 }] }), /duration/);
+    await assert.rejects(() => m({ steps: [{ at: '1m', veil: 2 }] }), /between 0 and 1/);
+    await assert.rejects(() => m({ steps: [{ at: '1m' }] }), /veil or an action/);
+    await assert.rejects(() => m({ per: 'week', steps: [{ at: '1m', veil: 0.1 }] }), /session" or "day/);
+  });
+
+  it('launchAllow sends a future until and audits without names', async () => {
+    let got = null;
+    const { win, writes } = loadPhone({
+      Launch: {
+        checkPermissions: async () => ({ launch: 'granted' }),
+        requestPermissions: async () => ({ launch: 'granted' }),
+        grant: async (o) => { got = o; return { ok: true }; },
+      },
+    });
+    await assert.rejects(() => win.Phone.launchAllow({ rule: 'ig', minutes: 0 }), /minutes > 0/);
+    await assert.rejects(() => win.Phone.launchAllow({ minutes: 5 }), /rule id/);
+    await win.Phone.launchAllow({ rule: 'ig', minutes: 5 });
+    assert.equal(got.id, 'ig');
+    assert.ok(got.until > Date.now() + 29e4 && got.until < Date.now() + 31e4);
+    assert.ok(writes.find(l => l.action === 'launch-allow'));
+  });
 });

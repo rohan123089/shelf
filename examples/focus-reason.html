@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Focus — why?</title>
+<!--
+  Example TOOL — the gate Focus sends you to when you pass your limit.
+  Shelf only lets this file pause the rule (Phone.launchAllow); what counts as
+  a reason, how long you get, how many times a day, and where reasons are kept
+  are all decided here. Load it via My files, then put its path
+  (apps/run.html?id=…) in Focus → Reason page path.
+-->
+</head>
+<body>
+<header class="mast"><h1>Past your limit</h1></header>
+<p class="note" id="note">Pick why you need it, and for how long.</p>
+
+<section class="tab" style="margin-top:12px">
+  <div id="reasons"></div>
+  <input id="other" placeholder="Something else…" style="width:90%;margin-top:8px">
+  <div style="margin-top:8px">
+    <label>Minutes <select id="mins"><option>2</option><option selected>5</option><option>10</option></select></label>
+  </div>
+</section>
+
+<div class="strip" style="border:0;padding:0;margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+  <button class="btn" id="go">Allow</button>
+  <button class="btn" id="leave">Never mind</button>
+</div>
+
+<script>
+const db = Store.ns('focusreason');
+const RULE_ID = 'focus-limit';   // must match the rule Focus sets
+const MAX_PER_DAY = 3;           // policy lives here
+const REASONS = ['Reply to a message', 'Look something up', 'Post something', 'Work / school'];
+const $ = id => document.getElementById(id);
+const say = t => { $('note').textContent = t; };
+let picked = '';
+
+$('reasons').innerHTML = REASONS.map(r =>
+  '<label style="display:block"><input type="radio" name="r" value="' + r + '"> ' + r + '</label>').join('');
+$('reasons').onchange = e => { picked = e.target.value; $('other').value = ''; };
+
+async function usedToday() {
+  const day = new Date().toDateString();
+  const log = await db.get('log', []);
+  return { log, n: log.filter(e => e.day === day).length, day };
+}
+
+(async () => {
+  const { n } = await usedToday();
+  if (n >= MAX_PER_DAY) {
+    say('You have used ' + n + ' exceptions today. Back to something else.');
+    $('go').disabled = true;
+  } else {
+    say((MAX_PER_DAY - n) + ' exception(s) left today.');
+  }
+})();
+
+$('go').onclick = async () => {
+  try {
+    const reason = $('other').value.trim() || picked;
+    if (!reason) return say('Say why first.');
+    const mins = +$('mins').value;
+    const { log, day } = await usedToday();
+    log.push({ at: Date.now(), day, reason, mins });
+    await db.set('log', log.slice(-200));             // reasons stay in THIS tool's store
+    await Phone.launchAllow({ rule: RULE_ID, minutes: mins });
+    say('Allowed for ' + mins + ' minutes. Opening your app again works now.');
+    Phone.tap();
+  } catch (e) { say(e.message || String(e)); }
+};
+
+$('leave').onclick = () => { if (window.Shelf && Shelf.goBack) Shelf.goBack(); else say('Use the back gesture.'); };
+</script>
+</body>
+</html>

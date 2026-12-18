@@ -193,6 +193,37 @@ public class LaunchPlugin extends Plugin {
         call.resolve(ret);
     }
 
+    /**
+     * Let a rule stand down until `until` (epoch ms). Only rules the tool marked
+     * allowGrants can be granted; works while locked, since the tool opted in.
+     */
+    @PluginMethod
+    public void grant(PluginCall call) {
+        String id = call.getString("id");
+        Long until = call.getLong("until");
+        if (id == null || id.isEmpty()) {
+            call.reject("grant needs a rule `id`.");
+            return;
+        }
+        if (until == null || until <= System.currentTimeMillis()) {
+            call.reject("grant needs an `until` time in the future (epoch ms).");
+            return;
+        }
+        boolean ok = false;
+        for (LaunchRules.Rule r : LaunchState.rules(getContext())) {
+            if (id.equals(r.id) && r.allowGrants) { ok = true; break; }
+        }
+        if (!ok) {
+            call.reject("No rule \"" + id + "\" with allowGrants. The tool must opt in when it sets the rule.");
+            return;
+        }
+        LaunchState.grant(getContext(), id, until);
+        JSObject ret = statusObject();
+        ret.put("ok", true);
+        ret.put("grantedUntil", until);
+        call.resolve(ret);
+    }
+
     /** Freeze policy until a time. Can be extended, never shortened. */
     @PluginMethod
     public void lock(PluginCall call) {

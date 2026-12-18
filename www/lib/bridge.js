@@ -62,6 +62,7 @@
     'Phone.launchRules': 'launchRules',
     'Phone.launchRulesClear': 'launchRulesClear',
     'Phone.launchLock': 'launchLock',
+    'Phone.launchAllow': 'launchAllow',
     'Phone.apps': 'apps',
     'Phone.settingsOpen': 'settingsOpen',
     'Phone.grayscale': 'grayscale',
