@@ -120,7 +120,7 @@ directly. **Loaded tools skip this** — the runner injects the globals and guar
 2. On the phone: **My files** → add the file (or paste the HTML).
 3. Open it. Edit, add again when you want a new version.
 
-That is the whole loop. Do **not** add a line to `SHELL_SCREENS` in `index.html`. That
+That is the whole loop. Do **not** add a row to the Settings menu in `index.html`. That
 list is the shell's controls and it is closed.
 
 **Porting an existing HTML page:** swap `localStorage` for `db.get`/`db.set` (they're
@@ -920,7 +920,7 @@ host, the answer is always a new entry in `services.js` (or Connections on the p
 
 `www/lib/shell.css` is the shared look: a surgical-drape green ground, chart-tab cards, a
 mono face for labels and numbers. Tools may keep their own styles; nothing depends on it.
-New tools should use its classes — `.mast`, `.rail`, `.stat`, `.tab`, `.btn`, `.note`,
+New tools should use its classes — `.mast`, `.rail`, `.stat`, `.box`, `.btn`, `.note`,
 `.back`, `.strip` — when they can.
 
 Copy: sentence case, active voice, no exclamation marks. A button says what happens when
@@ -993,7 +993,7 @@ Every static and drafted builder prompt tells the external AI to, in order:
 >
 > HOW YOU RESPOND: restate → map doors → pitfalls → options → then build one `.html` file.
 >
-> KIND: HTML FILE TOOL (My files). Do **not** add to `SHELL_SCREENS` / `www/apps/`.
+> KIND: HTML FILE TOOL (My files). Do **not** add to the Settings menu / `www/apps/`.
 > Classic scripts; relative paths; no CDN; only `Net.call`; no keys in code; `Phone.*` for
 > device; Jobs / shelf-job / `registerBackgroundTask` / bus.wake for background; optional
 > shelf-* blocks; permissions via Connect → Phone / Reach; new host → `shelf-need`.

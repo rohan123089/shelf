@@ -189,10 +189,96 @@ body {
   to   { opacity: 1; transform: none; }
 }
 
-/* ---------- shell menu (home) ---------- */
+/* ---------- tool boxes (home) ---------- */
+
+.boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 22px; }
+.box {
+  --hue: var(--deep);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 2px;
+  min-height: 132px;
+  padding: 16px;
+  border-radius: 18px;
+  text-decoration: none;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--hue) 13%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--hue) 28%, var(--line));
+  box-shadow: 0 1px 0 rgba(18, 58, 51, .05), 0 6px 14px -8px rgba(18, 58, 51, .25);
+  transition: transform 110ms ease, box-shadow 110ms ease;
+  animation: rise 380ms cubic-bezier(.2, .7, .3, 1) backwards;
+}
+.box:active { transform: scale(.97); box-shadow: none; }
+.box:focus-visible { outline: 2px solid var(--deep); outline-offset: 2px; }
+.box .badge {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  background: var(--hue);
+  color: #fff;
+  font-size: 19px;
+  font-weight: 800;
+}
+.box b { font-size: 15px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere;
+         display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.box small { font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.box.add {
+  background: transparent;
+  border: 2px dashed var(--line);
+  box-shadow: none;
+  color: var(--muted);
+}
+.box.add .badge { background: var(--drape-in); color: var(--deep); font-size: 24px; font-weight: 600; }
+.box.add b { color: var(--deep); }
+.boxes .box:nth-child(2) { animation-delay: 40ms; }
+.boxes .box:nth-child(3) { animation-delay: 80ms; }
+.boxes .box:nth-child(4) { animation-delay: 120ms; }
+.boxes .box:nth-child(n+5) { animation-delay: 160ms; }
+
+/* gear button in the masthead */
+.gear {
+  align-self: center;
+  width: 40px;
+  height: 40px;
+  margin: -6px -8px -6px 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--deep);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.gear::before {
+  content: "";
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  -webkit-mask: var(--gear) center / contain no-repeat;
+  mask: var(--gear) center / contain no-repeat;
+  --gear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z'/%3E%3C/svg%3E");
+}
+.gear:active { background: var(--drape-in); }
+.gear:focus-visible { outline: 2px solid var(--deep); outline-offset: 2px; }
+
+/* ---------- settings menu ---------- */
+
+.screen .label.first { margin-top: 22px; }
+.screen #settings .label { margin-top: 26px; }
+button.back { background: none; border: 0; cursor: pointer; }
+.menu-h { margin-top: 28px !important; }
+.menu button.row-link { width: 100%; background: none; border-top: 0; border-right: 0; border-bottom: 0; font: inherit; text-align: left; cursor: pointer; }
+.menu button.row-link + .row-link, .menu .row-link + button.row-link { border-top: 1px solid var(--line); }
 
 .menu-h { margin-top: 28px !important; }
-#tools-h { margin-top: 22px; }
 .menu { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); overflow: hidden; }
 .row-link {
   display: flex;
@@ -203,7 +289,6 @@ body {
   min-height: 56px;
   color: inherit;
   text-decoration: none;
-  border-left: 4px solid var(--accent, var(--deep));
 }
 .row-link + .row-link { border-top: 1px solid var(--line); }
 .row-link::after { content: "\203A"; font-size: 20px; color: var(--muted); }

@@ -8,27 +8,52 @@
 </head>
 <body class="screen">
 
-<header class="mast">
-  <h1>Shelf</h1>
-  <span class="date" id="date"></span>
-</header>
+<!-- ============ HOME: tools as boxes ============ -->
+<main id="home">
+  <header class="mast">
+    <h1>Shelf</h1>
+    <button class="gear" id="open-settings" type="button" aria-label="Settings"></button>
+  </header>
 
-<!-- Tool status lines from db.report(). Hidden while empty. -->
-<div class="rail" id="rail"></div>
+  <!-- Tool status lines from db.report(). Hidden while empty. -->
+  <div class="rail" id="rail"></div>
 
-<h2 class="label" id="tools-h" hidden>Your tools</h2>
-<nav class="tabs" id="tabs"></nav>
+  <nav class="boxes" id="boxes" aria-label="Your tools"></nav>
+</main>
 
-<h2 class="label menu-h">Shelf</h2>
-<nav class="menu" id="menu"></nav>
+<!-- ============ SETTINGS: everything else ============ -->
+<main id="settings" hidden>
+  <button class="back" id="close-settings" type="button">Shelf</button>
+  <header class="mast">
+    <h1>Settings</h1>
+    <span class="date" id="date"></span>
+  </header>
 
-<div class="strip">
-  <button class="btn" id="backup">Back up</button>
-  <button class="btn" id="restore">Restore</button>
-  <button class="btn" id="update">Get update</button>
-</div>
-<p class="note" id="note"></p>
-<p class="note" id="ver" style="margin-top:4px"></p>
+  <h2 class="label first">Tools</h2>
+  <nav class="menu">
+    <a class="row-link" href="apps/loader.html"><span><b>My files</b><small>Add, update or remove tools</small></span></a>
+    <a class="row-link" href="apps/manual.html"><span><b>What tools can do</b><small>Capabilities, and prompts for an AI</small></span></a>
+  </nav>
+
+  <h2 class="label">Phone and accounts</h2>
+  <nav class="menu">
+    <a class="row-link" href="apps/setup.html"><span><b>Connect</b><small>Permissions, accounts, keys, APIs, sync</small></span></a>
+    <a class="row-link" href="apps/activity.html"><span><b>Activity</b><small>Everything Shelf reached, and where it went</small></span></a>
+  </nav>
+
+  <h2 class="label">Data</h2>
+  <nav class="menu">
+    <button class="row-link" id="backup" type="button"><span><b>Back up</b><small>Save every tool’s data to one file</small></span></button>
+    <button class="row-link" id="restore" type="button"><span><b>Restore</b><small>Load a backup file</small></span></button>
+  </nav>
+
+  <h2 class="label">App</h2>
+  <nav class="menu">
+    <button class="row-link" id="update" type="button"><span><b>Get update</b><small id="ver">Download the latest Shelf</small></span></button>
+  </nav>
+</main>
+
+<p class="msg" id="note" role="status" style="margin-top:18px"></p>
 
 <script src="lib/guard.js"></script>
 <script src="lib/store.js"></script>
@@ -48,75 +73,54 @@
 <script src="lib/incoming.js"></script>
 <script src="lib/tool-api.js"></script>
 <script>
-/* ============================================================
-   SHELL_SCREENS — the shell's own controls. This list is closed.
-   New functionality is a loaded tool (My files), not an entry here.
-   ============================================================ */
-const SHELL_SCREENS = [
-  {
-    name: 'My files',
-    blurb: 'Add a tool. Open it. No rebuild.',
-    file: 'apps/loader.html',
-    ns: '_apps',
-    accent: '#3D6B8E',
-  },
-  {
-    name: 'Connect',
-    blurb: 'Phone permissions, accounts, keys and APIs.',
-    file: 'apps/setup.html',
-    ns: 'setup',
-    accent: '#5A6B4E',
-  },
-  {
-    name: 'What tools can do',
-    blurb: 'What a tool is allowed to do.',
-    file: 'apps/manual.html',
-    ns: 'manual',
-    accent: '#7A8B99',
-  },
-  {
-    name: 'Activity',
-    blurb: 'Everything Shelf reached, and where it went.',
-    file: 'apps/activity.html',
-    ns: 'activity',
-    accent: '#6B5B95',
-  },
-];
-
-const SHELL_NS = new Set(SHELL_SCREENS.map(s => s.ns));
-const LOADED_ACCENT = '#C45C26';
+/* Namespaces owned by the shell. Tools never get a rail entry under these.
+   The screens themselves are the Settings menu above — closed list: new
+   functionality is a loaded tool (My files), not a Settings row. */
+const SHELL_NS = new Set(['_apps', 'setup', 'manual', 'activity', 'keys', 'accounts', 'connect']);
 
 document.getElementById('date').textContent =
   new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
-const tabs = document.getElementById('tabs');
-
-function tabHtml(a) {
-  return `
-  <a class="tab" href="${a.file}" style="--accent:${a.accent}">
-    <h2>${a.name}</h2>
-    <p>${a.blurb}</p>
+/* ---------- tools as boxes ---------- */
+const HUES = ['#3D6B8E', '#5A6B4E', '#C45C26', '#6B5B95', '#1F6F63', '#8B5A2B', '#B23A32', '#4A5A66'];
+function hue(name) {
+  let h = 0;
+  for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return HUES[h % HUES.length];
+}
+function esc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function boxHtml(f) {
+  const clean = String(f.name || '?').replace(/\.html?$/i, '');
+  const initial = (clean.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase();
+  return `<a class="box" href="apps/run.html?id=${encodeURIComponent(f.id)}" style="--hue:${hue(f.name)}">
+    <span class="badge" aria-hidden="true">${esc(initial)}</span>
+    <b>${esc(clean)}</b>
+    <small>${f.type === 'hosted' ? 'Live site' : 'Tool'}</small>
   </a>`;
 }
 
-function menuHtml(a) {
-  return `<a class="row-link" href="${a.file}" style="--accent:${a.accent}">
-    <span><b>${a.name}</b><small>${a.blurb}</small></span>
-  </a>`;
-}
-
-document.getElementById('menu').innerHTML = SHELL_SCREENS.map(menuHtml).join('');
-
-(async () => {
+async function drawBoxes() {
   const files = await Store.ns('_apps').get('files', []);
-  document.getElementById('tools-h').hidden = !files.length;
-  document.getElementById('tabs').innerHTML = files.map(f => tabHtml({
-    name: f.name,
-    blurb: f.type === 'hosted' ? 'Live site' : 'HTML tool',
-    file: 'apps/run.html?id=' + encodeURIComponent(f.id),
-    accent: LOADED_ACCENT,
-  })).join('');
-})();
+  document.getElementById('boxes').innerHTML = files.map(boxHtml).join('') +
+    `<a class="box add" href="apps/loader.html"><span class="badge" aria-hidden="true">+</span><b>Add a tool</b><small>${files.length ? 'Or manage files' : 'Start here'}</small></a>`;
+}
+drawBoxes();
+
+/* ---------- home / settings ---------- */
+function showView() {
+  const s = location.hash === '#settings';
+  document.getElementById('home').hidden = s;
+  document.getElementById('settings').hidden = !s;
+  window.scrollTo(0, 0);
+}
+document.getElementById('open-settings').onclick = () => { location.hash = 'settings'; };
+document.getElementById('close-settings').onclick = () => {
+  if (history.length > 1 && location.hash) history.back(); else location.hash = '';
+};
+window.addEventListener('hashchange', showView);
+showView();
 
 async function drawRail() {
   const summaries = await Store.summaries();
@@ -179,14 +183,7 @@ document.getElementById('restore').onclick = async () => {
     const n = await Store.restore(file);
     say(`Restored ${n} records.`);
     drawRail();
-    const all = await Store.ns('_apps').get('files', []);
-    tabs.innerHTML = all.map(f => tabHtml({
-      name: f.name,
-      blurb: 'Loaded tool.',
-      file: 'apps/run.html?id=' + encodeURIComponent(f.id),
-      ns: 'file',
-      accent: LOADED_ACCENT,
-    })).join('') + shellTabs();
+    drawBoxes();
   } catch (e) {
     say(`That file didn't read as a backup: ${e.message}`);
   }
@@ -221,10 +218,10 @@ if (new URLSearchParams(location.search).get('restore') === '1') {
       return;
     }
     if (!Phone.isNative) {
-      say('On the phone, open Connect to sign in or set phone permissions.');
+      say('On the phone, open Settings → Connect to sign in or set phone permissions.');
       return;
     }
-    say('First launch — open Connect to sign in (or skip) and allow phone permissions.');
+    say('First launch — open Settings → Connect to allow phone permissions and sign in.');
   } catch (e) {
     say(e.message || String(e));
   }
@@ -284,12 +281,10 @@ if (CapApp && CapApp.addListener) {
     const App = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.App;
     if (App && App.getInfo) {
       const info = await App.getInfo();
-      el.textContent = 'Installed ' + (info.version || info.build || '—') +
-        '. Get update downloads the new app.';
+      el.textContent = 'Installed ' + (info.version || info.build || '—') + '. Download the latest Shelf.';
       return;
     }
   } catch (_) {}
-  el.textContent = '';
 })();
 </script>
 </body>

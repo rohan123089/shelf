@@ -1298,7 +1298,7 @@
   function hardRulesHtml() {
     return [
       'KIND: HTML FILE TOOL (My files → Add a tool / Pick from GitHub / Add from link).',
-      'One self-contained .html file. Do NOT add it to SHELL_SCREENS or www/apps/.',
+      'One self-contained .html file. Do NOT add it to the Settings menu or www/apps/.',
       '',
       'HARD RULES',
       '1. Classic scripts only — no modules, no npm, no CDN, no framework.',
