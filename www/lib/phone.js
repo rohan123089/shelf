@@ -564,6 +564,153 @@
     return r || { shown: false };
   }
 
+  /* ---------- overlay panels: HTML drawn over other apps ----------
+     A panel is a locked-down WebView in a SYSTEM_ALERT_WINDOW window. The
+     page gets no Shelf globals and no network (native blocks every request
+     that is not inline). It talks back with window.ShelfPanel.post(obj) and
+     hears the tool via window.onShelfMessage = fn. */
+
+  const PANEL_MAX_HTML = 256 * 1024;
+  const PANEL_MAX_MSG = 64 * 1024;
+  const PANEL_GRAVITY = ['top', 'bottom', 'center', 'left', 'right',
+    'top-left', 'top-right', 'bottom-left', 'bottom-right'];
+  const panelListeners = [];
+  let panelWired = false;
+
+  function panelDim(v, label) {
+    if (v == null || v === 'match') return 'match';
+    if (v === 'wrap') return 'wrap';
+    const n = Number(v);
+    if (!isFinite(n) || n <= 0 || n > 4000) {
+      throw new Error('overlayPanel ' + label + ' must be "match", "wrap" or 1–4000 (dp).');
+    }
+    return Math.round(n);
+  }
+
+  function panelOffset(v, label) {
+    if (v == null) return 0;
+    const n = Number(v);
+    if (!isFinite(n) || Math.abs(n) > 4000) {
+      throw new Error('overlayPanel ' + label + ' must be a number of dp.');
+    }
+    return Math.round(n);
+  }
+
+  function panelId(id) {
+    const v = id == null ? 'main' : String(id);
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(v)) {
+      throw new Error('overlayPanel id must be 1–32 letters, digits, _ or -.');
+    }
+    return v;
+  }
+
+  /**
+   *   await Phone.overlayPanel({
+   *     id: 'hud', html: '<button onclick="ShelfPanel.post({tap:1})">Snooze</button>',
+   *     width: 280, height: 120, gravity: 'top-right', x: 8, y: 40,
+   *     touchable: true,   // false = taps pass through to the app below
+   *     focusable: false,  // true only when the panel has a text field
+   *   })
+   * Calling again with the same id replaces that panel.
+   */
+  async function overlayPanel(opts = {}) {
+    const html = opts.html;
+    if (typeof html !== 'string' || !html.trim()) {
+      throw new Error('overlayPanel needs html (a string).');
+    }
+    if (html.length > PANEL_MAX_HTML) {
+      throw new Error('overlayPanel html is too large (max 256 KB).');
+    }
+    const gravity = opts.gravity == null ? 'center' : String(opts.gravity);
+    if (!PANEL_GRAVITY.includes(gravity)) {
+      throw new Error('overlayPanel gravity must be one of: ' + PANEL_GRAVITY.join(', ') + '.');
+    }
+    const args = {
+      id: panelId(opts.id),
+      html,
+      width: panelDim(opts.width, 'width'),
+      height: panelDim(opts.height, 'height'),
+      x: panelOffset(opts.x, 'x'),
+      y: panelOffset(opts.y, 'y'),
+      gravity,
+      touchable: opts.touchable !== false,
+      focusable: opts.focusable === true,
+      opacity: opts.opacity == null ? 1 : Math.min(1, Math.max(0, Number(opts.opacity) || 0)),
+    };
+
+    const O = plugin('Overlay');
+    if (!O || !O.panel) {
+      warn('overlayPanel');
+      if (isNative) throw new Error('This build has no overlay panels. Update Shelf, then try again.');
+      return { shown: false };
+    }
+    await requireDoor('overlay');
+    wirePanelMessages();
+    const r = await O.panel(args);
+    shelfAudit().write({
+      kind: 'phone', action: 'overlay-panel', target: 'overlay', dir: 'local',
+      out: html.length, note: args.id,
+    });
+    return r || { shown: true, id: args.id };
+  }
+
+  /** Send a JSON-able message to a panel (it receives window.onShelfMessage(msg)). */
+  async function overlayPanelPost(id, message) {
+    const json = JSON.stringify(message === undefined ? null : message);
+    if (json.length > PANEL_MAX_MSG) throw new Error('overlayPanel message is too large (max 64 KB).');
+    const O = plugin('Overlay');
+    if (!O || !O.panelPost) { warn('overlayPanelPost'); return { delivered: false }; }
+    const r = await O.panelPost({ id: panelId(id), json });
+    shelfAudit().write({
+      kind: 'phone', action: 'overlay-panel-post', target: 'overlay', dir: 'local',
+      out: json.length, note: panelId(id),
+    });
+    return r || { delivered: true };
+  }
+
+  /** Close one panel, or every panel when no id is given. */
+  async function overlayPanelClose(id) {
+    const O = plugin('Overlay');
+    if (!O || !O.panelClose) { warn('overlayPanelClose'); return { closed: false }; }
+    const r = await O.panelClose(id == null ? {} : { id: panelId(id) });
+    shelfAudit().write({
+      kind: 'phone', action: 'overlay-panel-close', target: 'overlay', dir: 'local',
+      note: id == null ? 'all' : panelId(id),
+    });
+    return r || { closed: true };
+  }
+
+  function wirePanelMessages() {
+    if (panelWired) return;
+    const O = plugin('Overlay');
+    if (!O || !O.addListener) return;
+    panelWired = true;
+    try {
+      O.addListener('overlayMessage', ev => {
+        let message = ev && ev.json;
+        try { message = JSON.parse(ev.json); } catch (_) {}
+        shelfAudit().write({
+          kind: 'phone', action: 'overlay-panel-message', target: 'overlay', dir: 'in',
+          in: String((ev && ev.json) || '').length,
+        });
+        for (const fn of panelListeners.slice()) {
+          try { fn({ id: ev && ev.id, message }); } catch (_) {}
+        }
+      });
+    } catch (_) { panelWired = false; }
+  }
+
+  /** fn({ id, message }) for every ShelfPanel.post() from a panel. Returns an off() function. */
+  function onOverlayMessage(fn) {
+    if (typeof fn !== 'function') return () => {};
+    panelListeners.push(fn);
+    wirePanelMessages();
+    return () => {
+      const i = panelListeners.indexOf(fn);
+      if (i >= 0) panelListeners.splice(i, 1);
+    };
+  }
+
   /* ---------- launch intercept (AccessibilityService) ----------
      User enables Shelf under Settings → Accessibility. Policy persists
      in native prefs so it still runs with no WebView alive. */
@@ -2004,6 +2151,7 @@
     usage, usageActive,
     notifyMute, notifyUnmute,
     overlayShow, overlayHide,
+    overlayPanel, overlayPanelPost, overlayPanelClose, onOverlayMessage,
     launchArm, launchDisarm, launchStatus, launchIntercept,
     settingsOpen, grayscale, grayscaleLevel,
     saveFile, pickFile, fs, secure, onAppUrl,

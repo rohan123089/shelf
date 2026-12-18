@@ -231,6 +231,26 @@
       },
     },
     {
+      id: 'overlayPanel',
+      group: 'Phone',
+      title: 'Put your own HTML over other apps',
+      plain: 'Draws a small HTML page (a HUD, timer, button, quick-reply) in a floating window above any app. Choose size, corner, and whether taps pass through. The page has no Shelf globals and no network; it talks to your tool only with ShelfPanel.post(obj) and hears back on window.onShelfMessage. Up to 6 panels, 256 KB each. Activity logs open/close and sizes, never the HTML or messages.',
+      call: "await Phone.allow('overlay')\nawait Phone.overlayPanel({ id: 'hud', width: 220, height: 90, gravity: 'top-right', x: 8, y: 48,\n  html: '<button onclick=\"ShelfPanel.post({tap:1})\">Snooze</button>' })\nconst off = Phone.onOverlayMessage(({ id, message }) => { /* message.tap */ })\nawait Phone.overlayPanelPost('hud', { text: '4 min left' })   // → window.onShelfMessage(msg)\nawait Phone.overlayPanelClose('hud')   // or no id: close all",
+      returns: 'overlayPanel → { shown, id }; overlayPanelPost → { delivered }; overlayPanelClose → { closed }',
+      needs: 'Connect → Reach → Display over other apps (overlay door)',
+      try: async () => {
+        if (!Phone.isNative) return 'Needs the installed app.';
+        const st = await Phone.allow('overlay');
+        if (st !== 'granted') return 'Allow Display over other apps, then try again. Status: ' + st;
+        await Phone.overlayPanel({
+          id: 'try', width: 240, height: 100, gravity: 'bottom', y: 80,
+          html: '<body style="margin:0;font:16px sans-serif;background:#123A33;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh" onclick="ShelfPanel.post({closed:1})">Panel test — tap to close</body>',
+        });
+        const off = Phone.onOverlayMessage(async () => { off(); await Phone.overlayPanelClose('try'); });
+        return 'Panel shown. Tap it to close.';
+      },
+    },
+    {
       id: 'launchIntercept',
       group: 'Phone',
       title: 'Launch intercept',

@@ -730,6 +730,25 @@ await Phone.overlayHide();
 
 Activity logs show/hide only — never overlay text.
 
+### Overlay panels (your own HTML over other apps)
+
+Same **Display over other apps** door as the overlay card. A panel is a locked-down WebView
+in a floating window: no Shelf globals, no network (native answers every non-inline request
+with an empty body and blocks navigation), no storage, CSP `default-src 'none'`. It talks to
+the tool only through `ShelfPanel.post(obj)` (flood-limited) and `window.onShelfMessage`.
+Activity logs open/post/close and byte sizes — never the HTML or messages. Not on the live-site
+bridge: a remote site cannot draw over other apps.
+
+```js
+await Phone.requireDoor('overlay');
+await Phone.overlayPanel({ id: 'hud', html, width: 220, height: 90,
+                           gravity: 'top-right', x: 8, y: 48,
+                           touchable: true, focusable: false });
+const off = Phone.onOverlayMessage(({ id, message }) => { /* from ShelfPanel.post */ });
+await Phone.overlayPanelPost('hud', { text: '4 min left' });
+await Phone.overlayPanelClose('hud');      // no id = close all
+```
+
 ### Launch intercept
 
 Special **Accessibility** setting — enable **Shelf launch intercept**. While armed,
