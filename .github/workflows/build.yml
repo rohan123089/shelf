@@ -48,6 +48,9 @@ jobs:
           GITHUB_OAUTH: ${{ secrets.GITHUB_OAUTH_CLIENT_ID }}
           GITHUB_OAUTH_SECRET: ${{ secrets.GITHUB_OAUTH_CLIENT_SECRET }}
           SHELF_FN_BASE: ${{ secrets.SHELF_FN_BASE }}
+          # Google Maps key. Bake ONLY a key restricted to com.rohan.shelf + the
+          # signing SHA-1 (see services.js) — an unrestricted one bills you.
+          MAPS_KEY: ${{ secrets.SHELF_MAPS_KEY }}
           GOOGLE_SERVICES: ${{ secrets.SHELF_GOOGLE_SERVICES_JSON }}
         run: |
           node <<'NODE'
@@ -59,6 +62,7 @@ jobs:
           if (process.env.GITHUB_OAUTH) out.githubOAuthClientId = process.env.GITHUB_OAUTH;
           if (process.env.GITHUB_OAUTH_SECRET) out.githubOAuthClientSecret = process.env.GITHUB_OAUTH_SECRET;
           if (process.env.SHELF_FN_BASE) out.shelfFnBase = process.env.SHELF_FN_BASE;
+          if (process.env.MAPS_KEY) out.maps = process.env.MAPS_KEY;
           // Only this build knows whether Firebase is compiled in. Inbox reads the
           // flag before calling PushNotifications.register(), which crashes the app
           // outright when there is no google-services.json.

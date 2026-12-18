@@ -10,7 +10,7 @@
    Read the warning at the bottom of services.js.
    ============================================================ */
 window.SECRETS = {
-  // maps: 'AIza...',    // restricted to this app's certificate
+  // maps: 'AIza...',    // restricted to this app's certificate (CI: SHELF_MAPS_KEY)
   // github: 'github_pat_...',  // Contents: Read — fallback if not signed in to GitHub
   // googleAndroidClientId: '….apps.googleusercontent.com',  // Sign in with Google
   // microsoftAndroidClientId: '……',  // Sign in with Microsoft (Entra public client)
