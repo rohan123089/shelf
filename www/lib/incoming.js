@@ -363,6 +363,7 @@
         label: host,
         base,
         auth: { in: 'none' },
+        auto: true,
         help: 'Added when you pulled a hosted page into My files, so that site can load its own files.',
       });
       return id;
@@ -374,6 +375,7 @@
           label: host,
           base,
           auth: { in: 'none' },
+          auto: true,
           help: 'Added when you pulled a hosted page into My files.',
         });
       } catch (_) {}

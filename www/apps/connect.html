@@ -155,6 +155,16 @@
 <!-- ---------- what I have ---------- -->
 <section class="panel" id="p-have">
   <div id="list"></div>
+  <div class="strip" style="border:0; padding-top:14px">
+    <button class="btn" id="exp">Save to a file</button>
+    <button class="btn" id="imp">Load from a file</button>
+  </div>
+  <p class="note" style="text-align:left">
+    The file lists hosts and how each key is sent — never the keys. Keep it, or paste an
+    entry into <code>services.js</code> with <b>Copy as code</b> to make it built in.
+  </p>
+  <pre class="draft" id="code" hidden></pre>
+  <input type="file" id="impfile" accept="application/json,.json" hidden>
 </section>
 
 <p class="note" id="note"></p>
@@ -289,15 +299,23 @@ async function drawList() {
       <div class="conn">
         <div>
           <b>${c.label}</b>
-          <span>${c.host || ''}</span>
+          <span>${c.host || ''}${c.auto ? ' · added automatically, lapses after 30 unused days' : ''}</span>
         </div>
         ${c.builtIn
           ? '<span class="lock">Built in</span>'
-          : `<button data-drop="${c.id}">Remove</button>`}
+          : `<span><button data-code="${c.id}">Copy as code</button>
+             <button data-drop="${c.id}">Remove</button></span>`}
       </div>`).join('');
 }
 
 $('list').addEventListener('click', async e => {
+  const k = e.target.closest('button[data-code]');
+  if (k) {
+    const code = Connections.asCode(k.dataset.code);
+    try { await navigator.clipboard.writeText(code); say('Copied. Paste it into www/lib/services.js.'); }
+    catch (_) { $('code').textContent = code; $('code').hidden = false; say('Copy this into www/lib/services.js.'); }
+    return;
+  }
   const b = e.target.closest('button[data-drop]');
   if (!b) return;
   await Connections.remove(b.dataset.drop);
@@ -305,6 +323,31 @@ $('list').addEventListener('click', async e => {
   count();
   say('Removed. Its key went with it.');
 });
+
+$('exp').onclick = async () => {
+  const text = JSON.stringify(await Connections.exportFile(), null, 2);
+  const name = `shelf-connections-${new Date().toISOString().slice(0, 10)}.json`;
+  if (window.Phone && Phone.isNative && Phone.shareFile) await Phone.shareFile(name, text, 'application/json');
+  else {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  say('Saved. No keys are in it.');
+};
+$('imp').onclick = () => $('impfile').click();
+$('impfile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const r = await Connections.importFile(JSON.parse(await f.text()));
+    say(`Added ${r.added.length}, already had ${r.skipped.length}` +
+        (r.failed.length ? `, ${r.failed.length} refused (${r.failed[0].error})` : '') +
+        '. Paste keys again on the Keys screen.');
+    await drawList(); count();
+  } catch (err) { say(err.message); }
+};
 
 async function count() {
   await Connections.ready;
