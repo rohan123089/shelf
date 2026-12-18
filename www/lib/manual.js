@@ -779,6 +779,15 @@
       needs: '',
     },
     {
+      id: 'shelf-tile',
+      group: 'Data',
+      title: 'Choose how the tool\'s tile looks',
+      plain: 'Put a shelf-tile block in the file and its box on the home screen takes that look: an emoji or up to three characters as the icon, a colour, a display name and a short line under it. Saving under My files applies it. Presentation only — plain text, never HTML.',
+      call: '<script type="application/shelf-tile">\n{\n  "icon": "⏱",\n  "color": "#C45C26",\n  "title": "Focus",\n  "note": "Pomodoro timer"\n}\n</script>',
+      returns: 'on save: the home tile shows icon, colour, title and note (all optional)',
+      needs: 'My files save; color as #RGB or #RRGGBB',
+    },
+    {
       id: 'shelf-need',
       group: 'APIs',
       title: 'Declare a connection the tool needs',

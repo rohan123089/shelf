@@ -112,6 +112,29 @@
   }
 
   /**
+   * How this tool's tile looks on the home screen. Presentation only:
+   * short plain strings, validated here, never rendered as HTML.
+   *   { "icon": "⏱", "color": "#C45C26", "title": "Focus", "note": "Pomodoro" }
+   */
+  function parseShelfTile(html) {
+    const blocks = parseScriptBlocks(html, 'application/shelf-tile');
+    if (!blocks.length || !blocks[0] || typeof blocks[0] !== 'object' || Array.isArray(blocks[0])) return null;
+    const raw = blocks[0];
+    const clip = (v, n) => Array.from(String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').trim()).slice(0, n).join('');
+    const tile = {};
+    const icon = clip(raw.icon, 3);
+    if (icon) tile.icon = icon;
+    const c = String(raw.color || '').trim();
+    if (/^#[0-9a-f]{6}$/i.test(c)) tile.color = c.toUpperCase();
+    else if (/^#[0-9a-f]{3}$/i.test(c)) tile.color = ('#' + c.slice(1).split('').map(x => x + x).join('')).toUpperCase();
+    const title = clip(raw.title, 28);
+    if (title) tile.title = title;
+    const note = clip(raw.note, 24);
+    if (note) tile.note = note;
+    return Object.keys(tile).length ? tile : null;
+  }
+
+  /**
    * Cross-tool doors this HTML asks Shelf to open.
    * publish / consume — Store.publish / Store.shared channels ("ns:key").
    * bus.publish / bus.consume — Bus topics (and patterns like "garden/*").
@@ -575,6 +598,7 @@
     if (preferId) i = all.findIndex(f => f.id === preferId);
     if (i < 0) i = all.findIndex(f => f.name === name);
 
+    const tile = parseShelfTile(html);
     const fromHtml = parseShelfSource(html);
     const nextSource = source || fromHtml || (i >= 0 ? all[i].source : null) || null;
 
@@ -582,11 +606,14 @@
     if (i >= 0) {
       id = all[i].id;
       all[i] = { ...all[i], name, html, added: now };
+      if (tile) all[i].tile = tile;
+      else delete all[i].tile;
       if (nextSource) all[i].source = nextSource;
       else delete all[i].source;
     } else {
       id = uid();
       const entry = { id, name, html, added: now };
+      if (tile) entry.tile = tile;
       if (nextSource) entry.source = nextSource;
       all.unshift(entry);
     }
@@ -740,6 +767,7 @@
     parseShelfShare,
     parseShelfSource,
     parseShelfNeed,
+    parseShelfTile,
     applyShelfNeeds,
     parseShelfManifest,
     applyShelfManifest,

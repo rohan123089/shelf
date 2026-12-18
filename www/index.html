@@ -91,13 +91,24 @@ function hue(name) {
 function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
+function inkOn(hex) {   // dark or white text for a badge colour
+  const n = parseInt(hex.slice(1), 16);
+  const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return lum > 0.62 ? '#16211C' : '#FFFFFF';
+}
 function boxHtml(f) {
+  let tile = f.tile;
+  if (!tile && window.Incoming && f.html) { try { tile = Incoming.parseShelfTile(f.html); } catch (_) {} }
+  tile = tile || {};
   const clean = String(f.name || '?').replace(/\.html?$/i, '');
-  const initial = (clean.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase();
-  return `<a class="box" href="apps/run.html?id=${encodeURIComponent(f.id)}" style="--hue:${hue(f.name)}">
-    <span class="badge" aria-hidden="true">${esc(initial)}</span>
-    <b>${esc(clean)}</b>
-    <small>${f.type === 'hosted' ? 'Live site' : 'Tool'}</small>
+  const title = tile.title || clean;
+  const color = tile.color || hue(f.name);
+  const glyph = tile.icon || (title.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase();
+  const emoji = tile.icon && /[^\u0000-\u007f]/.test(tile.icon);
+  return `<a class="box" href="apps/run.html?id=${encodeURIComponent(f.id)}" style="--hue:${color};--ink-on:${inkOn(color)}">
+    <span class="badge${emoji ? ' emoji' : ''}" aria-hidden="true">${esc(glyph)}</span>
+    <b>${esc(title)}</b>
+    <small>${esc(tile.note || (f.type === 'hosted' ? 'Live site' : 'Tool'))}</small>
   </a>`;
 }
 

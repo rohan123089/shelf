@@ -223,10 +223,13 @@ body {
   place-items: center;
   border-radius: 13px;
   background: var(--hue);
-  color: #fff;
+  color: var(--ink-on, #fff);
   font-size: 19px;
   font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
 }
+.box .badge.emoji { font-size: 22px; font-weight: 400; }
 .box b { font-size: 15px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere;
          display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .box small { font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }

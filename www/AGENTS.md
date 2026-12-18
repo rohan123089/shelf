@@ -235,6 +235,19 @@ await Net.call('canvas', '/users/self');
 3. If the connection needs a key, tell the person: **Connect → Keys** (paste).
 4. Catch errors and show `err.message`. Optionally gate with `Keys.has` / `Accounts.has`.
 
+**Tile look.** A tool picks how its home-screen box looks with a block in the file:
+
+```html
+<script type="application/shelf-tile">
+{ "icon": "⏱", "color": "#C45C26", "title": "Focus", "note": "Pomodoro timer" }
+</script>
+```
+
+All four are optional: `icon` is an emoji or up to 3 characters, `color` is `#RGB`/`#RRGGBB`,
+`title` replaces the file name (28 chars), `note` replaces "Tool" under it (24 chars). Plain
+text only. My files saves it with the file; a tool with no block gets a colour and initial
+from its name.
+
 **Add to home screen** (phone only) asks Android to put a launcher shortcut for that
 tool. Tap it later and Shelf opens that file. See `Phone.pinHome`.
 
