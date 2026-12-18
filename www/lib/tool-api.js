@@ -461,6 +461,17 @@
       'window.SERVICES = api.SERVICES;' +
       'window.Connections = api.Connections;' +
       'window.Guard = api.Guard;' +
+      // Navigation is a way out CSP can't see (location.href = url?data,
+      // links, meta refresh). Cancel every cross-document navigation;
+      // in-page #hash changes and reloads are fine.
+      'try{var N=window.navigation;if(N&&N.addEventListener){' +
+      'N.addEventListener("navigate",function(e){' +
+      'if(e.hashChange||e.navigationType==="reload")return;' +
+      'if(e.cancelable)e.preventDefault();' +
+      'try{var A=parent.__ShelfAudit;A&&A.write&&A.write({kind:"blocked",action:"navigate",' +
+      'target:String(e.destination&&e.destination.url||"").slice(0,60),dir:"out",ok:false,' +
+      'note:"Navigation out of the tool - refused."});}catch(_){}' +
+      '});}}catch(_){}' +
       '})();<\/script>'
     );
   }

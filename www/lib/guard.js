@@ -51,8 +51,9 @@
     try {
       const u = new URL(url, location.href);
       if (u.origin === location.origin) return true;
-      return ['capacitor:', 'file:', 'blob:', 'data:'].includes(u.protocol) ||
-             ['localhost', '127.0.0.1'].includes(u.hostname);
+      // Same-origin is handled above (Capacitor serves the app from localhost).
+      // Other localhost ports/hosts are NOT local: they'd bypass Net.call.
+      return ['capacitor:', 'file:', 'blob:', 'data:'].includes(u.protocol);
     } catch (_) {
       // Unparseable → refuse. Never treat parse failure as local.
       return false;
@@ -112,6 +113,7 @@
       return new RealWS(url, protocols);
     };
     window.WebSocket.prototype = RealWS.prototype;
+    ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'].forEach(k => { window.WebSocket[k] = RealWS[k]; });
   }
 
   if (RealES) {
