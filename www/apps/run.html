@@ -134,8 +134,11 @@ function wireEscape() {
   }
 
   // Seal parent.* so the same-origin iframe cannot reach Keys.get / Net.raw.
-  ToolAPI.lockParent();
-  window.addEventListener('pagehide', () => ToolAPI.unlockParent());
+  // The unlock closure stays private to this module; ToolAPI exposes none.
+  const unlock = ToolAPI.lockParent();
+  if (typeof unlock === 'function') {
+    window.addEventListener('pagehide', () => unlock());
+  }
 
   const shim = ToolAPI.shimScript(app.name);
 

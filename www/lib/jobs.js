@@ -512,10 +512,10 @@
       }
     } catch (_) {}
     wake.iframe = null;
-    if (wake.locked && window.ToolAPI && ToolAPI.unlockParent) {
-      try { ToolAPI.unlockParent(); } catch (_) {}
+    if (typeof wake.unlock === 'function') {
+      try { wake.unlock(); } catch (_) {}
     }
-    wake.locked = false;
+    wake.unlock = null;
     try { wake.resolve(result); } catch (_) {}
   }
 
@@ -555,13 +555,13 @@
     const prevApp = window.__app;
     window.__app = 'file:' + app.name;
 
-    let locked = false;
+    let unlock = null;
     try {
       if (ToolAPI.lockParent) {
-        ToolAPI.lockParent();
-        locked = true;
+        const u = ToolAPI.lockParent();
+        if (typeof u === 'function') unlock = u;
       }
-    } catch (_) { locked = false; }
+    } catch (_) { unlock = null; }
 
     const shim = ToolAPI.shimScript(app.name, {
       background: true,
@@ -586,7 +586,7 @@
         const wake = {
           id: task.id,
           iframe,
-          locked,
+          unlock,
           timer: null,
           resolve,
         };
@@ -609,7 +609,7 @@
     } finally {
       try { window.__app = prevApp; } catch (_) {}
       // If finishWake never ran (should not happen), unlock.
-      if (locked && activeWake && activeWake.id === task.id) {
+      if (activeWake && activeWake.id === task.id) {
         finishWake(activeWake, { ok: false, reason: 'error' });
       }
     }

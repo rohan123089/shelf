@@ -428,12 +428,19 @@
   /** Build the iframe shim that assigns sealed APIs (and never parent.*). */
   function shimScript(safeAppName, opts) {
     opts = opts || {};
+    // One-shot handoff of the sealed API. The shim (first script in the
+    // iframe) consumes and deletes it, so tool code finds nothing on parent.
+    const handoffApi = lockedApi || seal(window);
+    window.__shelfHandoff = function () {
+      try { delete window.__shelfHandoff; } catch (_) { window.__shelfHandoff = undefined; }
+      return handoffApi;
+    };
     const nameLit = JSON.stringify(String(safeAppName || 'tool'));
     const bgLit = opts.background ? 'true' : 'false';
     const wakeLit = JSON.stringify(opts.wake && typeof opts.wake === 'object' ? opts.wake : null);
     return (
       '<script>(function(){' +
-      'var api = parent.ToolAPI.seal(parent);' +
+      'var api = parent.__shelfHandoff();' +
       'window.__app = "file:" + ' + nameLit + ';' +
       'window.__shelfBackgroundMode = ' + bgLit + ';' +
       'window.__shelfWake = ' + wakeLit + ';' +
@@ -459,6 +466,8 @@
   }
 
   let locked = null;
+  let lockedApi = null;
+  const realToolAPI = {};
 
   /**
    * Replace parent globals with seals so parent.Keys.get etc. fail.
@@ -466,12 +475,14 @@
    * Hide the global adapters while a same-origin tool is open.
    */
   function lockParent() {
-    if (locked) return;
+    if (locked) return null;
     if (window.Guard && Guard.hosts) {
       window.__ShelfGuardHosts = Guard.hosts.bind(Guard);
     }
     const api = seal(window);
+    lockedApi = api;
     locked = {
+      ToolAPI: window.ToolAPI,
       Store: window.Store,
       Bus: window.Bus,
       Phone: window.Phone,
@@ -510,10 +521,21 @@
     window.__ShelfKeyVault = undefined;
     window.__ShelfNetRaw = undefined;
     window.__ShelfRawFetch = undefined;
+    // Tools must not reach unlock/seal through parent.ToolAPI: expose only
+    // the inert helpers while locked. The unlock closure is returned to the
+    // (shell) caller and never published on any global.
+    window.ToolAPI = Object.freeze({
+      shimScript,
+      cspMeta,
+      lockParent: lockParent, // no-op (returns null) while locked
+    });
+    return unlockParent;
   }
 
   function unlockParent() {
     if (!locked) return;
+    window.ToolAPI = locked.ToolAPI;
+    lockedApi = null;
     window.Store = locked.Store;
     window.Bus = locked.Bus;
     window.Phone = locked.Phone;
@@ -556,12 +578,12 @@
     );
   }
 
-  window.ToolAPI = {
+  Object.assign(realToolAPI, {
     seal,
     shimScript,
     lockParent,
-    unlockParent,
     cspMeta,
     readOnlyServices,
-  };
+  });
+  window.ToolAPI = realToolAPI;
 })();
