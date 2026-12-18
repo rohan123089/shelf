@@ -15,16 +15,25 @@ const { onRequest } = require('firebase-functions/v2/https');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { defineSecret } = require('firebase-functions/params');
 const { assertKey } = require('./lib/auth');
+const guard = require('./lib/guard');
 const { pushToChannel, setTopicMembership } = require('./lib/push');
 
 const shelfFnKey = defineSecret('SHELF_FN_KEY');
 
 setGlobalOptions({ region: 'us-central1', maxInstances: 20 });
 
-function cors(res) {
-  res.set('Access-Control-Allow-Origin', '*');
-  res.set('Access-Control-Allow-Headers', 'Content-Type, X-Shelf-Fn-Key, Authorization');
-  res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+function cors(req, res) {
+  const h = guard.corsHeaders(req);
+  for (const k of Object.keys(h)) res.set(k, h[k]);
+}
+
+/** Common front: CORS, method check, rate limit, key. Returns true when the caller may proceed. */
+function gate(req, res) {
+  cors(req, res);
+  if (req.method === 'OPTIONS') { res.status(204).send(''); return false; }
+  if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return false; }
+  if (!guard.requests.hit(guard.clientId(req))) { res.status(429).json({ error: 'Slow down.' }); return false; }
+  return assertKey(req, res);
 }
 
 function readBody(req) {
@@ -40,50 +49,35 @@ const httpsOpts = { secrets: [shelfFnKey] };
 
 /** Generic wake — any app or function. */
 exports.push = onRequest(httpsOpts, async (req, res) => {
-  cors(res);
-  if (req.method === 'OPTIONS') return res.status(204).send('');
-  if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
-  if (!assertKey(req, res)) return;
+  if (!gate(req, res)) return;
 
   try {
     const body = readBody(req);
     const channel = body.channel;
-    if (!channel) return res.status(400).json({ error: 'channel is required' });
-    const envelope = {
-      channel: String(channel),
-      kind: body.kind || 'push',
-      title: body.title || '',
-      body: body.body || '',
-      app: body.app || '',
-    };
+    if (!guard.validChannel(channel)) return res.status(400).json({ error: 'channel must be 2-64 letters, digits, - or _' });
+    const envelope = Object.assign({ channel }, guard.cleanEnvelope(body, { kind: 'push' }));
     const out = await pushToChannel(channel, envelope);
     res.json({ ok: true, ...out });
   } catch (err) {
-    res.status(500).json({ error: (err && err.message) || String(err) });
+    console.error(err);
+    res.status(500).json({ error: 'Internal error' });
   }
 });
 
 /** Thin alias for Pi boot pings (kind defaults to ping). */
 exports.ping = onRequest(httpsOpts, async (req, res) => {
-  cors(res);
-  if (req.method === 'OPTIONS') return res.status(204).send('');
-  if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
-  if (!assertKey(req, res)) return;
+  if (!gate(req, res)) return;
 
   try {
     const body = readBody(req);
-    const channel = body.channel || 'pi';
-    const envelope = {
-      channel: String(channel),
-      kind: 'ping',
-      title: body.title || 'Pi online',
-      body: body.body || '',
-      app: body.app || 'pi-boot',
-    };
+    const channel = body.channel == null ? 'pi' : body.channel;
+    if (!guard.validChannel(channel)) return res.status(400).json({ error: 'channel must be 2-64 letters, digits, - or _' });
+    const envelope = Object.assign({ channel }, guard.cleanEnvelope(body, { kind: 'ping', title: 'Pi online', app: 'pi-boot' }), { kind: 'ping' });
     const out = await pushToChannel(channel, envelope);
     res.json({ ok: true, ...out });
   } catch (err) {
-    res.status(500).json({ error: (err && err.message) || String(err) });
+    console.error(err);
+    res.status(500).json({ error: 'Internal error' });
   }
 });
 
@@ -92,22 +86,20 @@ exports.ping = onRequest(httpsOpts, async (req, res) => {
  * Called by Shelf Inbox.subscribe / unsubscribe (via Net.call).
  */
 exports.topic = onRequest(httpsOpts, async (req, res) => {
-  cors(res);
-  if (req.method === 'OPTIONS') return res.status(204).send('');
-  if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
-  if (!assertKey(req, res)) return;
+  if (!gate(req, res)) return;
 
   try {
     const body = readBody(req);
     const channel = body.channel;
     const token = body.token;
     const op = body.op === 'unsubscribe' ? 'unsubscribe' : 'subscribe';
-    if (!channel || !token) {
-      return res.status(400).json({ error: 'channel and token are required' });
+    if (!guard.validChannel(channel) || !guard.validToken(token)) {
+      return res.status(400).json({ error: 'valid channel and token are required' });
     }
     const out = await setTopicMembership(token, channel, op);
     res.json({ ok: true, ...out });
   } catch (err) {
-    res.status(500).json({ error: (err && err.message) || String(err) });
+    console.error(err);
+    res.status(500).json({ error: 'Internal error' });
   }
 });

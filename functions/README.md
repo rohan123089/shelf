@@ -27,6 +27,15 @@ firebase deploy --only functions
 7. On the phone: **Connect → Advanced** → paste the same key under **Shelf functions**.
 8. Bake (optional) `SHELF_FN_BASE` = `https://us-central1-<project>.cloudfunctions.net` so the APK knows the base URL without Connections.
 
+## Hardening
+
+- The key is compared in constant time (`crypto.timingSafeEqual` over SHA-256 hashes). Repeated wrong keys from one client get `429`.
+- CORS is **off** unless you set `ALLOWED_ORIGINS` (comma separated origins, or `*`). The phone calls from native code and does not need it.
+- `channel` must match `[A-Za-z0-9_-]{2,64}`; `token` is length- and charset-checked; `title` ≤ 100, `body` ≤ 500, `kind` ≤ 32, `app` ≤ 64.
+- Rate limits are per function instance, in memory. They slow abuse; they are not a quota. Use Firebase App Check or Cloud Armor if you need more.
+- Server errors return a generic message; details go to the function log.
+- Rotate the key by setting the secret again and pasting the new one under Connect → Advanced.
+
 ## Envelope
 
 Every wake uses the same FCM data shape (string values):
