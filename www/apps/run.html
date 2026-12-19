@@ -69,6 +69,7 @@
 <script src="../lib/inbox.js"></script>
 <script src="../lib/incoming.js"></script>
 <script src="../lib/tool-api.js"></script>
+<script src="../lib/tool-rpc.js"></script>
 <script>
 // The way out. A tool owns the whole screen, so the only chrome is a
 // grab bar at the top edge: tap it, then tap Shelf. The iframe's own
@@ -152,6 +153,10 @@ function wireEscape() {
     }, 60000);
   }
 
+  // Isolated mode (opt-in, Connect → Safety): the tool runs in a sandboxed
+  // frame with an opaque origin and reaches Shelf only through postMessage.
+  const isolated = !!(window.ToolRPC && await ToolRPC.enabled());
+
   // Seal parent.* so the same-origin iframe cannot reach Keys.get / Net.raw.
   // The unlock closure stays private to this module; ToolAPI exposes none.
   const unlock = ToolAPI.lockParent();
@@ -163,6 +168,36 @@ function wireEscape() {
     }
     if (typeof unlock === 'function') unlock();
   });
+
+  if (isolated) {
+    ToolAPI.shimScript(app.name); // arms the one-shot handoff of this tool's sealed API
+    const api = window.__shelfHandoff();
+    const rpc = ToolRPC.attach(window, frame, api);
+    window.addEventListener('pagehide', () => rpc.stop());
+    if (incomingShare) {
+      window.__incomingShare = incomingShare;
+      try { api.Shelf.__emitShare(incomingShare); } catch (_) {}
+      try {
+        shellStore.__ns('_shell').send({
+          kind: 'share-delivered', tool: app.name, payload: incomingShare,
+        });
+      } catch (_) {}
+    }
+    const [guardJs, cssText] = await Promise.all([
+      ToolRPC.fetchText('../lib/guard.js'),
+      ToolRPC.fetchText('../lib/shell.css'),
+    ]);
+    frame.setAttribute('sandbox', ToolRPC.SANDBOX);
+    frame.srcdoc = ToolRPC.isolatedDoc({
+      shape: ToolRPC.describe(api),
+      app: 'file:' + app.name,
+      guardJs,
+      css: cssText,
+      html: app.html || '',
+    });
+    try { if (window.Jobs && Jobs.runDue) Jobs.runDue(); } catch (_) {}
+    return;
+  }
 
   const shim = ToolAPI.shimScript(app.name);
 

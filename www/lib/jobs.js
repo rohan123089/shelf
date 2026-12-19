@@ -518,6 +518,8 @@
       }
     } catch (_) {}
     wake.iframe = null;
+    try { if (wake.rpc) wake.rpc.stop(); } catch (_) {}
+    wake.rpc = null;
     if (typeof wake.unlock === 'function') {
       try { wake.unlock(); } catch (_) {}
     }
@@ -558,6 +560,8 @@
     }
 
     const app = await resolveToolApp(task.toolId || task.toolName);
+    // Read before lockParent: after it, Store no longer opens shell namespaces.
+    const isolated = !!(window.ToolRPC && ToolRPC.enabled && await ToolRPC.enabled());
     const prevApp = window.__app;
     window.__app = 'file:' + app.name;
 
@@ -569,7 +573,9 @@
       }
     } catch (_) { unlock = null; }
 
-    const shim = ToolAPI.shimScript(app.name, {
+    // Isolated mode (opt-in): the tool runs in a sandboxed opaque-origin frame
+    // and talks to the sealed API over postMessage. See tool-rpc.js.
+    const shim = isolated ? '' : ToolAPI.shimScript(app.name, {
       background: true,
       wake: task.wake || null,
     });
@@ -586,6 +592,30 @@
       'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;' +
       'left:-9999px;bottom:0;border:0;';
 
+    let srcdoc = null;
+    let rpc = null;
+    if (isolated) {
+      iframe.setAttribute('sandbox', ToolRPC.SANDBOX);
+      ToolAPI.shimScript(app.name); // arms the one-shot handoff of this tool's sealed API
+      const api = window.__shelfHandoff();
+      const [guardJs, cssText] = await Promise.all([
+        ToolRPC.fetchText(shellLibHref('guard.js')),
+        ToolRPC.fetchText(shellLibHref('shell.css')),
+      ]);
+      srcdoc = ToolRPC.isolatedDoc({
+        shape: ToolRPC.describe(api),
+        app: 'file:' + app.name,
+        background: true,
+        wake: task.wake || null,
+        guardJs,
+        css: cssText,
+        html: app.html || '',
+      });
+      rpc = ToolRPC.attach(window, iframe, api);
+    } else {
+      srcdoc = csp + shim + guard + css + (app.html || '');
+    }
+
     let result;
     try {
       result = await new Promise((resolve) => {
@@ -593,6 +623,7 @@
           id: task.id,
           iframe,
           unlock,
+          rpc,
           timer: null,
           resolve,
         };
@@ -603,7 +634,7 @@
 
         try {
           document.body.appendChild(iframe);
-          iframe.srcdoc = csp + shim + guard + css + (app.html || '');
+          iframe.srcdoc = srcdoc;
         } catch (err) {
           finishWake(wake, {
             ok: false,
