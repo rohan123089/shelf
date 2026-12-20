@@ -86,9 +86,10 @@
 <script src="../lib/tool-rpc.js"></script>
 <script>
 // The way out. A tool owns the whole screen, so the only chrome is a
-// grab bar at the top edge: tap it, then tap Shelf. The iframe's own
-// navigations land in this window's history, so the system back button
-// would walk through them rather than leave — take it over instead.
+// grab bar at the top edge: tap it, then tap Shelf. That is the ONLY way
+// out. The system back button belongs to the tool: it is posted into the
+// frame (a "shelfback" event, or one step back through the tool's own
+// pages) and never leaves.
 function wireEscape() {
   const handle = document.getElementById('escape');
   const bar = document.getElementById('escape-bar');
@@ -110,10 +111,14 @@ function wireEscape() {
 
   // Nailed down: the tool shares this origin and must not be able to
   // unhook the exit.
+  const back = () => {
+    try { document.getElementById('frame').contentWindow.postMessage({ __shelfBack: 1 }, '*'); } catch (_) {}
+    return true;   // handled: stay in the tool
+  };
   try {
-    Object.defineProperty(window, '__shelfBack', { value: leave });
+    Object.defineProperty(window, '__shelfBack', { value: back });
   } catch (_) {
-    window.__shelfBack = leave;
+    window.__shelfBack = back;
   }
 }
 

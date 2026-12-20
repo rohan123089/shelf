@@ -405,7 +405,7 @@
     );
   }
 
-  /* Fit + adapt: a tool owns the whole screen, so make sure its page fits it.
+  /* Fit, adapt and back: a tool owns the whole screen, so make sure its page fits it.
      CSS keeps media and wide blocks inside the width; the script shrinks a
      page that is still wider than the screen (a desktop-width layout) to fit,
      and re-checks on rotate/resize. It only ever shrinks, never past 50%. */
@@ -423,6 +423,15 @@
       'addEventListener("load",function(){fit();setTimeout(fit,400);' +
       'if(window.ResizeObserver&&document.body)new ResizeObserver(later).observe(document.body);});' +
       'addEventListener("resize",later);addEventListener("orientationchange",later);' +
+      /* The system back button belongs to the tool, not to Shelf: the shell posts it in.
+         A tool can listen for "shelfback" (preventDefault to claim it, e.g. to close a
+         dialog); otherwise, if the tool has moved by hash or pushState, go back one step.
+         It never leaves the tool - only Shelf's own back control does that. */
+      'addEventListener("message",function(e){' +
+      'if(e.source!==parent||!e.data||e.data.__shelfBack!==1)return;' +
+      'var ev=new Event("shelfback",{cancelable:true});' +
+      'if(dispatchEvent(ev)===false)return;' +
+      'if(location.hash||history.state!==null)history.back();});' +
       '})();</' + 'script>'
     );
   }

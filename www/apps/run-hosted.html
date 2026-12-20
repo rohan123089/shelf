@@ -84,8 +84,8 @@
 <script>
 // The site gets the whole screen. Shelf's controls live behind a grab
 // bar at the top edge — tap it and a small pill appears, which closes
-// itself. The system back button leaves for Shelf, because the site's
-// own navigations sit in this window's history.
+// itself. That is the only way out: the system back button stays with
+// the site and steps back through its own pages, but never leaves.
 function wireEscape() {
   const handle = document.getElementById('escape');
   const bar = document.getElementById('escape-bar');
@@ -110,7 +110,16 @@ function wireEscape() {
   document.getElementById('exit').onclick = leave;
   setTimeout(() => handle.classList.add('dim'), 4000);
 
-  window.__shelfBack = leave;
+  // Count the site's own page loads; back walks them, and stops at the first page.
+  const frame = document.getElementById('frame');
+  let depth = -1, going = false;
+  frame.addEventListener('load', () => {
+    if (going) { going = false; depth = Math.max(0, depth - 1); } else { depth += 1; }
+  });
+  window.__shelfBack = () => {
+    if (depth > 0) { going = true; history.back(); }
+    return true;   // handled: stay on the site
+  };
   return hold;
 }
 
