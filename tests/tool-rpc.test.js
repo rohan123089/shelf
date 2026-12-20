@@ -312,3 +312,33 @@ describe('ToolRPC wiring in the runners', () => {
     assert.ok(R);
   });
 });
+
+describe('examples/github-pull.html in sandbox mode', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.resolve(__dirname, '../examples/github-pull.html'), 'utf8');
+
+  it('uses no shell namespace and awaits the parser', () => {
+    assert.equal(/_apps/.test(html), false);
+    assert.match(html, /await Incoming\.parseShelfSource\(/);
+  });
+
+  it('its parse call works when the parser is async over messages', async () => {
+    const win = baseWindow();
+    loadLibs(win, ['www/lib/incoming.js', 'www/lib/tool-rpc.js']);
+    const R = win.ToolRPC;
+    const api = { Incoming: { parseShelfSource: win.Incoming.parseShelfSource, pullGithub: async s => ({ name: s.path, updated: true }) } };
+    const toGuest = [], toHost = [];
+    const host = R.createHost(api, m => toGuest.push(m));
+    const guest = R.createGuest(m => toHost.push(m), R.describe(api));
+    const pump = async () => { for (let i = 0; i < 10; i++) { await new Promise(r => setImmediate(r)); while (toHost.length) await host.handle(toHost.shift()); while (toGuest.length) guest.handle(toGuest.shift()); } };
+    const doc = html.replace('owner/your-tools', 'me/tools');
+    const p = guest.api.Incoming.parseShelfSource(doc);
+    await pump();
+    const src = await p;
+    assert.equal(src.owner, 'me');
+    const q = guest.api.Incoming.pullGithub(src);
+    await pump();
+    assert.equal((await q).updated, true);
+  });
+});

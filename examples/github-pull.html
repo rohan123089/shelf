@@ -42,27 +42,20 @@ const db = Store.ns('github-pull');
 const note = document.getElementById('note');
 const say = t => { note.textContent = t; };
 
-async function thisTool() {
-  const all = await Store.ns('_apps').get('files', []);
-  const tag = window.__app || '';
-  return all.find(f => tag === 'file:' + f.name) ||
-    all.find(f => f.name === 'github-pull.html') ||
-    null;
-}
-
 document.getElementById('pull').onclick = async () => {
-  const mine = await thisTool();
-  const src = (mine && mine.source) ||
-    (window.Incoming && Incoming.parseShelfSource
-      ? Incoming.parseShelfSource(document.documentElement.outerHTML)
-      : null);
+  // `await` works whether parseShelfSource is sync (default runner) or async
+  // (sandbox mode, where every Shelf call goes over messages).
+  const src = window.Incoming && Incoming.parseShelfSource
+    ? await Incoming.parseShelfSource(document.documentElement.outerHTML)
+    : null;
   if (!src || src.owner === 'owner') {
     say('Edit the application/shelf-source block to your real owner/repo and path, save in My files, then try again.');
     return;
   }
   say('Pulling…');
   try {
-    const r = await Incoming.pullGithub(src, mine ? { id: mine.id } : {});
+    // Saves over the My files entry with the same name, so this updates itself.
+    const r = await Incoming.pullGithub(src);
     await db.report({ value: 1, label: 'pulled', hint: r.name });
     say(
       (r.updated ? 'Updated' : 'Saved') + ' ' + r.name +
