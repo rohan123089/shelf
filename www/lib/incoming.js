@@ -793,6 +793,16 @@
     listGithubRepos,
     listGithubHtml,
     ensureOriginConnection,
+    /** Shell-only: take bridge grants back from a live site (one group, or all). */
+    async revokeHostedGrant(id, group) {
+      const all = await files();
+      const i = all.findIndex(f => f.id === id && f.type === 'hosted');
+      if (i < 0) return false;
+      const have = Array.isArray(all[i].grants) ? all[i].grants : [];
+      all[i] = { ...all[i], grants: group == null ? [] : have.filter(g => g !== group) };
+      await appsDb().set('files', all);
+      return true;
+    },
     /** Register a live https site to open in Shelf with the bridge (Firebase, etc.). */
     async addHostedSite(url, { name, id: preferId } = {}) {
       const src = parseHttpUrl(url);

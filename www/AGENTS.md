@@ -205,6 +205,11 @@ entry in My files and reset if the site is removed and re-added or its address c
 Consent only: the site's own page still runs in an iframe next to Shelf's, so approve groups
 only for sites you trust.
 
+**Revoking:** Connect → Safety → *What tools and sites may do* lists every tool power and every
+site group you approved, each with Revoke (and Revoke all). Backed by the shell-only
+`Store.revokePower` / `Store.revokeAllPowers` / `Incoming.revokeHostedGrant`, which are not on
+the tool seal. A revoked power is refused on the tool's next call.
+
 **Google sign-in on a live site:** popup/redirect Google login does **not** work in the
 iframe (Google blocks it). For a site **you did not build**, use **Open in browser** —
 Shelf cannot rewrite someone else’s login. For a site **you build**, sign in once under

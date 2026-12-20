@@ -199,6 +199,29 @@
     return !!(g && Array.isArray(g.powers) && g.powers.indexOf(power) >= 0);
   }
 
+  /** Shell-only: take one named power back from one tool. */
+  async function revokePower(toolId, power) {
+    const id = String(toolId || '');
+    const all = await readGrants();
+    const g = all[id];
+    if (!g || !Array.isArray(g.powers) || g.powers.indexOf(power) < 0) return false;
+    g.powers = g.powers.filter(p => p !== power);
+    await writeGrants(all);
+    return true;
+  }
+
+  /** Shell-only: take every power back from one tool. Returns how many went. */
+  async function revokeAllPowers(toolId) {
+    const id = String(toolId || '');
+    const all = await readGrants();
+    const g = all[id];
+    if (!g || !Array.isArray(g.powers) || !g.powers.length) return 0;
+    const n = g.powers.length;
+    g.powers = [];
+    await writeGrants(all);
+    return n;
+  }
+
   async function grantManifest(toolId, manifest) {
     const id = String(toolId || '').trim();
     if (!id) throw new Error('grantManifest needs a tool id (e.g. file:demo.html).');
@@ -417,6 +440,8 @@
     /** Shell / Incoming: record grants from a shelf-manifest block. */
     grantManifest,
     hasPower,
+    revokePower,
+    revokeAllPowers,
     /** Shell / tests: read current grants map. */
     async grants() { return readGrants(); },
     findWakeTargets,

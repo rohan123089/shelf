@@ -623,6 +623,17 @@ describe('Per-tool powers (overlayPanel / control / settings)', () => {
     assert.deepEqual(hits, []);
   });
 
+  it('revoke calls stay on the shell: not on the sealed Store or Incoming', () => {
+    const win = baseWindow();
+    loadShell(win);
+    loadLibs(win, ['www/lib/incoming.js']);
+    const api = win.ToolAPI.seal(win, { app: 'file:a.html' });
+    for (const k of ['revokePower', 'revokeAllPowers', 'grants', 'grantManifest', 'hasPower']) {
+      assert.equal(typeof api.Store[k], 'undefined', k);
+    }
+    assert.equal(typeof api.Incoming.revokeHostedGrant, 'undefined');
+  });
+
   it('powers belong to one tool: a second seal for another app is gated on its own grants', async () => {
     const { win, have, hits } = phoneWithPlugins();
     have['file:a.html'] = ['settings'];

@@ -250,6 +250,17 @@
   </div>
 </details>
 
+<details class="adv" id="allowed" style="margin-top:28px">
+  <summary>Safety: what tools and sites may do</summary>
+  <div class="inner">
+    <p class="help">
+      Everything you approved when you loaded a tool or opened a live site. Revoke takes effect on the
+      tool's next call. A tool that asks again will show you the prompt again.
+    </p>
+    <div id="allowed-list"></div>
+  </div>
+</details>
+
 <details class="adv" id="blocklist-box" style="margin-top:12px">
   <summary>Safety: apps phone control must never touch</summary>
   <div class="inner">
@@ -291,6 +302,7 @@
 <script src="../lib/outbox.js"></script>
 <script src="../lib/hub.js"></script>
 <script src="../lib/inbox.js"></script>
+<script src="../lib/incoming.js"></script>
 <script>
 const LABELS = {
   notifications: { title: 'Notifications', hint: 'Reminders and alerts from tools' },
@@ -880,6 +892,97 @@ document.getElementById('done').onclick = async () => {
   box.onchange = () => Store.ns('_shell').set('isolatedTools', box.checked);
 })();
 
+const POWER_WORDS = {
+  overlayPanel: 'draw its own panels over other apps',
+  control: 'read and tap other apps (phone control)',
+  settings: 'change brightness, volume, rotation and similar settings',
+  overlay: 'cover the screen',
+  launch: 'block or intercept apps opening',
+  notifyPolicy: 'mute your notifications',
+  usage: 'see which apps you use',
+};
+const GROUP_WORDS = {
+  phone: 'camera, location, contacts, messages, calendar, reminders',
+  power: 'overlays, app blocking, muting, usage stats',
+  net: 'use your connected services',
+  accounts: 'use your connected accounts',
+  jobs: 'schedule background work',
+  sync: 'outbox, hub and inbox',
+  fs: 'files in its own folder',
+  shared: 'share data with other tools',
+};
+
+function allowedRow(title, items, words, revokeOne, revokeAll) {
+  const row = document.createElement('div');
+  row.style.cssText = 'padding:10px 0; border-top:1px solid rgba(0,0,0,.1)';
+  const h = document.createElement('strong');
+  h.textContent = title;
+  row.appendChild(h);
+  for (const key of items) {
+    const line = document.createElement('div');
+    line.style.cssText = 'display:flex; gap:10px; align-items:center; margin-top:6px';
+    const t = document.createElement('span');
+    t.style.flex = '1';
+    t.textContent = words[key] || key;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn';
+    b.textContent = 'Revoke';
+    b.onclick = async () => { b.disabled = true; await revokeOne(key); await renderAllowed(); };
+    line.append(t, b);
+    row.appendChild(line);
+  }
+  if (items.length > 1) {
+    const all = document.createElement('button');
+    all.type = 'button';
+    all.className = 'btn';
+    all.style.marginTop = '8px';
+    all.textContent = 'Revoke all';
+    all.onclick = async () => { all.disabled = true; await revokeAll(); await renderAllowed(); };
+    row.appendChild(all);
+  }
+  return row;
+}
+
+async function renderAllowed() {
+  const list = document.getElementById('allowed-list');
+  if (!list) return;
+  list.textContent = '';
+  let n = 0;
+  try {
+    const grants = await Store.grants();
+    for (const toolId of Object.keys(grants).sort()) {
+      const powers = (grants[toolId] && grants[toolId].powers) || [];
+      if (!powers.length) continue;
+      n++;
+      list.appendChild(allowedRow(
+        'Tool: ' + toolId.replace(/^file:/, ''), powers, POWER_WORDS,
+        p => Store.revokePower(toolId, p),
+        () => Store.revokeAllPowers(toolId)
+      ));
+    }
+    const files = await Store.__ns('_apps').get('files', []);
+    for (const f of files) {
+      if (f.type !== 'hosted' || !Array.isArray(f.grants) || !f.grants.length) continue;
+      n++;
+      list.appendChild(allowedRow(
+        'Site: ' + (f.name || f.url), f.grants, GROUP_WORDS,
+        g => Incoming.revokeHostedGrant(f.id, g),
+        () => Incoming.revokeHostedGrant(f.id)
+      ));
+    }
+  } catch (err) {
+    list.textContent = (err && err.message) || String(err);
+    return;
+  }
+  if (!n) {
+    const p = document.createElement('p');
+    p.className = 'help';
+    p.textContent = 'Nothing yet. Tools and sites get only the basics until you approve more.';
+    list.appendChild(p);
+  }
+}
+
 (async () => {
   const area = document.getElementById('blocklist');
   const save = document.getElementById('blocklist-save');
@@ -941,6 +1044,7 @@ document.getElementById('done').onclick = async () => {
   };
 })();
 
+renderAllowed();
 refreshPerms();
 renderAccounts();
 renderBuilder();
