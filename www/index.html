@@ -6,7 +6,7 @@
 <title>Shelf</title>
 <link rel="stylesheet" href="lib/shell.css">
 </head>
-<body class="screen">
+<body class="screen booting">
 
 <!-- ============ HOME: tools as boxes ============ -->
 <main id="home">
@@ -53,7 +53,7 @@
   </nav>
 </main>
 
-<p class="msg" id="note" role="status" style="margin-top:18px"></p>
+<div class="toast" id="note" role="status" aria-live="polite"></div>
 
 <script src="lib/guard.js"></script>
 <script src="lib/store.js"></script>
@@ -118,21 +118,33 @@ async function drawBoxes() {
   document.getElementById('boxes').innerHTML = files.map(boxHtml).join('') +
     `<a class="box add" href="apps/loader.html"><span class="badge" aria-hidden="true">+</span><b>Add a tool</b><small>${files.length ? 'Or manage files' : 'Start here'}</small></a>`;
 }
-drawBoxes();
 
 /* ---------- home / settings ---------- */
+let homeScroll = 0;
+let shownSettings = null;
 function showView() {
   const s = location.hash === '#settings';
-  document.getElementById('home').hidden = s;
-  document.getElementById('settings').hidden = !s;
-  window.scrollTo(0, 0);
+  if (s === shownSettings) return;
+  const first = shownSettings === null;
+  if (s && !first) homeScroll = window.scrollY;
+  shownSettings = s;
+  const home = document.getElementById('home');
+  const settings = document.getElementById('settings');
+  home.hidden = s;
+  settings.hidden = !s;
+  const el = s ? settings : home;
+  el.classList.remove('view-in-right', 'view-in-fade');
+  if (!first) {
+    void el.offsetWidth;   // restart the entrance
+    el.classList.add(s ? 'view-in-right' : 'view-in-fade');
+  }
+  window.scrollTo(0, s || first ? 0 : homeScroll);
 }
 document.getElementById('open-settings').onclick = () => { location.hash = 'settings'; };
 document.getElementById('close-settings').onclick = () => {
   if (history.length > 1 && location.hash) history.back(); else location.hash = '';
 };
 window.addEventListener('hashchange', showView);
-showView();
 
 async function drawRail() {
   const summaries = await Store.summaries();
@@ -147,11 +159,17 @@ async function drawRail() {
       </div>`;
     }).join('');
 }
-drawRail();
 Store.on(msg => { if (msg.type === 'summary' || msg.type === 'restore') drawRail(); });
 
 const note = document.getElementById('note');
-const say = t => { note.textContent = t; };
+let noteTimer = 0;
+const say = t => {
+  clearTimeout(noteTimer);
+  if (!t) { note.classList.remove('show'); return; }
+  note.textContent = t;
+  note.classList.add('show');
+  noteTimer = setTimeout(() => note.classList.remove('show'), Math.min(8000, 2800 + t.length * 45));
+};
 
 document.getElementById('update').onclick = async () => {
   const btn = document.getElementById('update');
@@ -221,19 +239,21 @@ if (new URLSearchParams(location.search).get('restore') === '1') {
   tryPendingBackup();
 }
 
-(async () => {
+/* Boot: decide first-run before anything is shown (no Home flash before
+   the welcome redirect), then draw tiles + stats together and reveal once. */
+async function firstRun() {
   try {
     const shell = Store.ns('_shell');
     // Existing installs that already ran Connect count as welcomed.
-    if (await shell.get('welcomed', false)) return;
+    if (await shell.get('welcomed', false)) return false;
     if (await shell.get('connectDone', false) || await shell.get('asked', false)) {
       await shell.set('welcomed', true);
-      return;
+      return false;
     }
     // First launch: the welcome tour sets everything up and says what Shelf can do.
     if (!new URLSearchParams(location.search).has('restore')) {
       location.replace('apps/welcome.html');
-      return;
+      return true;
     }
     if (!window.Phone) {
       say('Phone layer did not load. Reinstall Shelf from the latest release.');
@@ -247,6 +267,25 @@ if (new URLSearchParams(location.search).get('restore') === '1') {
   } catch (e) {
     say(e.message || String(e));
   }
+  return false;
+}
+
+function reveal() {
+  if (!document.body.classList.contains('booting')) return;
+  document.getElementById('boxes').classList.add('enter');
+  document.body.classList.remove('booting');
+  // drop the one-shot entrance class once it has played
+  setTimeout(() => document.getElementById('boxes').classList.remove('enter'), 1200);
+}
+(async () => {
+  showView();
+  const failsafe = setTimeout(reveal, 900);   // never leave a blank screen
+  let leaving = false;
+  try { leaving = await firstRun(); } catch (_) {}
+  if (leaving) return;
+  try { await Promise.all([drawBoxes(), drawRail()]); } catch (_) {}
+  clearTimeout(failsafe);
+  requestAnimationFrame(reveal);
 })();
 
 /* Catch up scheduled jobs when Shelf opens or returns to foreground. */

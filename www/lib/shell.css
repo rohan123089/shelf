@@ -207,21 +207,39 @@ body {
   color: var(--ink);
   background: color-mix(in srgb, var(--hue) 13%, var(--card));
   border: 1px solid color-mix(in srgb, var(--hue) 28%, var(--line));
-  box-shadow: 0 1px 0 rgba(18, 58, 51, .05), 0 6px 14px -8px rgba(18, 58, 51, .25);
-  transition: transform 110ms ease, box-shadow 110ms ease;
-  animation: rise 380ms cubic-bezier(.2, .7, .3, 1) backwards;
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 55%);
+  box-shadow: 0 1px 0 rgba(18, 58, 51, .05), 0 8px 16px -10px rgba(18, 58, 51, .32);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  will-change: transform;
+  transition: transform 160ms cubic-bezier(.2, .7, .3, 1), box-shadow 160ms ease, background-color 160ms ease;
 }
-.box:active { transform: scale(.97); box-shadow: none; }
-.box:focus-visible { outline: 2px solid var(--deep); outline-offset: 2px; }
+.box:active {
+  transform: scale(.965);
+  box-shadow: 0 1px 0 rgba(18, 58, 51, .05), 0 2px 6px -4px rgba(18, 58, 51, .25);
+  transition-duration: 70ms;
+}
+.box:focus-visible { outline: 2px solid var(--deep); outline-offset: 3px; }
+@media (hover: hover) {
+  .box:hover { transform: translateY(-2px); box-shadow: 0 1px 0 rgba(18, 58, 51, .05), 0 12px 20px -10px rgba(18, 58, 51, .36); }
+  .box:hover:active { transform: scale(.965); }
+}
+
+/* Entrance runs once, on first paint only. Re-showing Home or redrawing
+   tiles never replays it (that replay was the flicker). */
+.boxes.enter .box { animation: rise 420ms cubic-bezier(.2, .7, .3, 1) backwards; }
 .box .badge {
   position: absolute;
   top: 14px;
   left: 14px;
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   display: grid;
   place-items: center;
-  border-radius: 13px;
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 4px 8px -4px color-mix(in srgb, var(--hue) 70%, transparent);
   background: var(--hue);
   color: var(--ink-on, #fff);
   font-size: 19px;
@@ -239,12 +257,50 @@ body {
   box-shadow: none;
   color: var(--muted);
 }
-.box.add .badge { background: var(--drape-in); color: var(--deep); font-size: 24px; font-weight: 600; }
+.box.add { background-image: none; }
+.box.add .badge { background: var(--drape-in); color: var(--deep); font-size: 24px; font-weight: 600; box-shadow: none; }
 .box.add b { color: var(--deep); }
-.boxes .box:nth-child(2) { animation-delay: 40ms; }
-.boxes .box:nth-child(3) { animation-delay: 80ms; }
-.boxes .box:nth-child(4) { animation-delay: 120ms; }
-.boxes .box:nth-child(n+5) { animation-delay: 160ms; }
+.box.add:active { background-color: color-mix(in srgb, var(--drape-in) 50%, transparent); }
+.boxes.enter .box:nth-child(2) { animation-delay: 40ms; }
+.boxes.enter .box:nth-child(3) { animation-delay: 80ms; }
+.boxes.enter .box:nth-child(4) { animation-delay: 120ms; }
+.boxes.enter .box:nth-child(n+5) { animation-delay: 160ms; }
+
+/* ---------- boot + view switching ----------
+   Home stays invisible until its tiles and stats are drawn, so nothing
+   pops in or pushes the layout down afterwards. Views then ease in
+   (no exit animation, so there is never a blank or doubled frame). */
+body.booting main { opacity: 0; }
+main { transition: opacity 180ms ease; }
+.view-in-right { animation: view-right 240ms cubic-bezier(.2, .7, .3, 1) both; }
+.view-in-fade  { animation: view-fade 180ms ease-out both; }
+@keyframes view-right { from { opacity: 0; transform: translateX(22px); } to { opacity: 1; transform: none; } }
+@keyframes view-fade  { from { opacity: 0; } to { opacity: 1; } }
+
+/* toast: status messages float over the view instead of sitting
+   (unseen) at the bottom of a long page */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  z-index: 30;
+  width: max-content;
+  max-width: min(92vw, 560px);
+  padding: 11px 16px;
+  border-radius: 12px;
+  background: var(--deep);
+  color: var(--drape);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  letter-spacing: .02em;
+  box-shadow: 0 10px 24px -10px rgba(18, 58, 51, .6);
+  opacity: 0;
+  transform: translate(-50%, 12px);
+  pointer-events: none;
+  transition: opacity 200ms ease, transform 240ms cubic-bezier(.2, .7, .3, 1);
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* gear button in the masthead */
 .gear {
@@ -269,7 +325,8 @@ body {
   mask: var(--gear) center / contain no-repeat;
   --gear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z'/%3E%3C/svg%3E");
 }
-.gear:active { background: var(--drape-in); }
+.gear { transition: background-color 140ms ease, transform 240ms cubic-bezier(.2, .7, .3, 1); touch-action: manipulation; }
+.gear:active { background: var(--drape-in); transform: rotate(40deg) scale(.94); }
 .gear:focus-visible { outline: 2px solid var(--deep); outline-offset: 2px; }
 
 /* ---------- settings menu ---------- */
@@ -278,7 +335,7 @@ body {
 .screen #settings .label { margin-top: 26px; }
 button.back { background: none; border: 0; cursor: pointer; }
 .menu-h { margin-top: 28px !important; }
-.menu button.row-link { width: 100%; background: none; border-top: 0; border-right: 0; border-bottom: 0; font: inherit; text-align: left; cursor: pointer; }
+.menu button.row-link { width: 100%; background: none; border: 0; border-radius: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .menu button.row-link + .row-link, .menu .row-link + button.row-link { border-top: 1px solid var(--line); }
 
 .menu-h { margin-top: 28px !important; }
@@ -297,8 +354,13 @@ button.back { background: none; border: 0; cursor: pointer; }
 .row-link::after { content: "\203A"; font-size: 20px; color: var(--muted); }
 .row-link b { display: block; font-size: 15px; }
 .row-link small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+.row-link { transition: background-color 120ms ease; touch-action: manipulation; }
+.row-link::after { transition: transform 160ms cubic-bezier(.2, .7, .3, 1); }
 .row-link:active { background: var(--drape); }
+.row-link:active::after { transform: translateX(3px); }
+.row-link:disabled { opacity: .55; cursor: default; }
 .row-link:focus-visible { outline: 2px solid var(--deep); outline-offset: -2px; }
+@media (hover: hover) { .row-link:hover { background: color-mix(in srgb, var(--drape) 55%, var(--card)); } }
 
 /* ---------- footer strip ---------- */
 
