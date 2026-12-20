@@ -43,6 +43,10 @@ jobs:
       - name: Bake secrets
         env:
           TOKEN: ${{ secrets.SHELF_UPDATE_TOKEN }}
+          # A public repo's Releases are open to everyone, so anything baked into the
+          # APK is too. The update token is only for a private repo; never bake it
+          # once the repo is public.
+          REPO_PRIVATE: ${{ github.event.repository.private }}
           GOOGLE: ${{ secrets.GOOGLE_ANDROID_CLIENT_ID }}
           MICROSOFT: ${{ secrets.MICROSOFT_ANDROID_CLIENT_ID }}
           GITHUB_OAUTH: ${{ secrets.GITHUB_OAUTH_CLIENT_ID }}
@@ -56,7 +60,8 @@ jobs:
           node <<'NODE'
           const fs = require('fs');
           const out = {};
-          if (process.env.TOKEN) out.github = process.env.TOKEN;
+          if (process.env.TOKEN && process.env.REPO_PRIVATE === 'true') out.github = process.env.TOKEN;
+          else if (process.env.TOKEN) console.log('Public repo: NOT baking SHELF_UPDATE_TOKEN (delete that secret).');
           if (process.env.GOOGLE) out.googleAndroidClientId = process.env.GOOGLE;
           if (process.env.MICROSOFT) out.microsoftAndroidClientId = process.env.MICROSOFT;
           if (process.env.GITHUB_OAUTH) out.githubOAuthClientId = process.env.GITHUB_OAUTH;
