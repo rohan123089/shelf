@@ -250,6 +250,24 @@
   </div>
 </details>
 
+<details class="adv" id="blocklist-box" style="margin-top:12px">
+  <summary>Safety: apps phone control must never touch</summary>
+  <div class="inner">
+    <p class="help">
+      Tools with the phone-control power can read and tap other apps. List apps they must stay out of
+      (a bank, a wallet, a password manager), one package name per line, for example
+      <code>com.chase.sig.android</code>. Shelf, Settings, permission and install screens are always blocked.
+      Package names are exact. This is a guard rail, not a guarantee.
+    </p>
+    <textarea id="blocklist" rows="5" style="width:100%; font-family:monospace" spellcheck="false"
+      placeholder="com.example.bank"></textarea>
+    <div style="margin-top:8px; display:flex; gap:10px; align-items:center">
+      <button type="button" class="btn" id="blocklist-save">Save</button>
+      <span id="blocklist-msg" class="help" role="status"></span>
+    </div>
+  </div>
+</details>
+
 <div class="strip" style="border:0; padding:0; margin:28px 0 40px">
   <a class="btn" href="../index.html" id="done">Done</a>
 </div>
@@ -856,6 +874,27 @@ document.getElementById('done').onclick = async () => {
   if (!box) return;
   box.checked = (await Store.ns('_shell').get('isolatedTools', false)) === true;
   box.onchange = () => Store.ns('_shell').set('isolatedTools', box.checked);
+})();
+
+(async () => {
+  const area = document.getElementById('blocklist');
+  const save = document.getElementById('blocklist-save');
+  const msg = document.getElementById('blocklist-msg');
+  if (!area || !save) return;
+  try {
+    area.value = (await Phone.control.getBlocklist()).join('\n');
+  } catch (_) {}
+  save.onclick = async () => {
+    const list = area.value.split(/[\s,]+/).map(x => x.trim()).filter(Boolean);
+    msg.textContent = 'Saving…';
+    try {
+      const r = await Phone.control.setBlocklist(list);
+      msg.textContent = r ? 'Saved: ' + (r.count == null ? list.length : r.count) + ' app(s) blocked.'
+                           : 'Saved on this build only once Shelf is installed on the phone.';
+    } catch (err) {
+      msg.textContent = (err && err.message) || String(err);
+    }
+  };
 })();
 
 refreshPerms();

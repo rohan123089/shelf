@@ -158,3 +158,19 @@ describe('Phone.control blocklist (shell only)', () => {
   });
 });
 
+
+describe('Connect page blocklist screen', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.resolve(__dirname, '../www/apps/setup.html'), 'utf8');
+
+  it('has the box and talks to the shell-only API', () => {
+    assert.match(html, /id="blocklist"/);
+    assert.match(html, /Phone\.control\.getBlocklist\(\)/);
+    assert.match(html, /Phone\.control\.setBlocklist\(list\)/);
+  });
+
+  it('setup.html runs in the shell, not in a sealed tool', () => {
+    assert.equal(/ToolAPI\.lockParent/.test(html), false);
+  });
+});
