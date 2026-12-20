@@ -9,19 +9,21 @@
     </queries>
 
     <application>
-        <!-- Off until the person turns on "Use Shelf as my home screen". -->
-        <activity-alias
-            android:name="com.rohan.shelf.homescreen.HomeAlias"
-            android:targetActivity="com.rohan.shelf.MainActivity"
-            android:enabled="false"
-            android:exported="true"
-            android:label="Shelf">
+        <!-- Watches only the Pixel launcher, and only to notice its app drawer opening.
+             Its own entry in Accessibility, separate from phone control; it reads nothing. -->
+        <service
+            android:name=".ShelfDrawerService"
+            android:label="Shelf app list"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
+                <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>
-        </activity-alias>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/shelf_drawer_service" />
+        </service>
+
 
         <!-- Home-screen widget: shows one tool's report (value / label / hint). -->
         <receiver

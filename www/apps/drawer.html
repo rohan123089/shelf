@@ -26,6 +26,11 @@
   .row.in { padding-left: 22px; }
   .row.fold { color: #888; font-size: 15px; margin-top: 18px; }
   .msg { color: #888; font-size: 15px; padding: 18px 0; }
+  footer { margin-top: 28px; border-top: 1px solid #222; padding-top: 6px; }
+  #swipe-btn { display: flex; width: 100%; justify-content: space-between; align-items: center; background: none;
+    border: 0; color: #fff; font: inherit; font-size: 16px; padding: 12px 0; text-align: left; }
+  #swipe-state { font-weight: 600; color: #888; } #swipe-state.on { color: #fff; }
+  #swipe-note { color: #777; font-size: 13px; line-height: 1.45; margin: 0 0 8px; }
   #sheet { position: fixed; inset: 0; background: rgba(0,0,0,.8); display: none; align-items: flex-end; }
   #sheet.on { display: flex; }
   #sheet div { width: 100%; background: #111; border-top: 1px solid #333; padding: 8px 20px calc(16px + env(safe-area-inset-bottom)); }
@@ -39,6 +44,10 @@
   <a href="../index.html">Shelf</a>
 </div>
 <main id="list"></main>
+<footer id="swipe" hidden>
+  <button id="swipe-btn" type="button"><span id="swipe-label">Use this list when I swipe up</span><b id="swipe-state"></b></button>
+  <p id="swipe-note"></p>
+</footer>
 <div id="sheet"><div id="sheet-body"></div></div>
 
 <script src="../lib/guard.js"></script>
@@ -224,12 +233,43 @@ list.addEventListener('click', e => {
 $('sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('sheet').classList.remove('on'); });
 $('q').addEventListener('input', draw);
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter' && shown[0]) { e.preventDefault(); launch(shown[0].package); } });
+/* Swipe-up on/off. On needs Shelf's own Accessibility entry switched on once. */
+const fromSwipe = /[?&]from=swipe/.test(location.search);
+async function drawSwipe() {
+  const L = window.__ShelfLauncher;
+  let st = null;
+  try { st = L && L.swipeStatus ? await L.swipeStatus() : null; } catch (_) {}
+  if (!st) return;
+  $('swipe').hidden = false;
+  const live = st.enabled && st.serviceOn;
+  $('swipe-state').textContent = live ? 'On' : 'Off';
+  $('swipe-state').className = live ? 'on' : '';
+  $('swipe-note').textContent = st.enabled && !st.serviceOn
+    ? 'Almost: switch on "Shelf app list" in Accessibility, then come back. Tap here to open it.'
+    : live ? 'Swiping up on the Pixel home screen opens this list. Turn this off and the Pixel drawer is back.'
+           : 'Off. The Pixel drawer opens when you swipe up.';
+  $('swipe-btn').onclick = async () => {
+    try {
+      if (st.enabled && !st.serviceOn) { await L.swipeSettings(); return; }
+      await L.swipeEnable(!st.enabled);
+      const now = await L.swipeStatus();
+      if (now.enabled && !now.serviceOn) await L.swipeSettings();
+    } catch (e) { alert(e.message || e); }
+    drawSwipe();
+  };
+}
+drawSwipe();
+
 window.__shelfBack = () => {
   if ($('sheet').classList.contains('on')) { $('sheet').classList.remove('on'); return true; }
   if ($('q').value) { $('q').value = ''; draw(); return true; }
+  if (fromSwipe && window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.App) {
+    Capacitor.Plugins.App.exitApp();      // back to the Pixel home page
+    return true;
+  }
   return false;
 };
-document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(); drawSwipe(); } });
 load();
 </script>
 </body>

@@ -2779,25 +2779,25 @@
     return H.googleSearch({ query: clipText(query, 300) });
   }
 
-  async function drawerHomeStatus() {
+  async function drawerSwipeStatus() {
     const H = plugin('Homescreen');
-    if (!H || typeof H.homeStatus !== 'function') return null;
-    return H.homeStatus();
+    if (!H || typeof H.swipeStatus !== 'function') return null;
+    return H.swipeStatus();
   }
 
-  async function drawerHomeEnable(on) {
-    const H = homescreenPlugin('homeEnable');
+  async function drawerSwipeEnable(on) {
+    const H = homescreenPlugin('swipeEnable');
     if (!H) return null;
     shelfAudit().write({
-      kind: 'phone', action: 'drawer-home', target: 'launcher', dir: 'local', note: on ? 'on' : 'off',
+      kind: 'phone', action: 'drawer-swipe', target: 'launcher', dir: 'local', note: on ? 'on' : 'off',
     });
-    return H.homeEnable({ on: !!on });
+    return H.swipeEnable({ on: !!on });
   }
 
-  async function drawerHomeChoose() {
-    const H = homescreenPlugin('homeChoose');
+  async function drawerSwipeSettings() {
+    const H = homescreenPlugin('swipeSettings');
     if (!H) return null;
-    return H.homeChoose();
+    return H.swipeSettings();
   }
 
   /** db.report() mirror: Store calls this; native matches widgets by declared ns. */
@@ -2826,9 +2826,9 @@
     drawerApps,
     drawerLaunch,
     drawerSearch,
-    homeStatus: drawerHomeStatus,
-    homeEnable: drawerHomeEnable,
-    homeChoose: drawerHomeChoose,
+    swipeStatus: drawerSwipeStatus,
+    swipeEnable: drawerSwipeEnable,
+    swipeSettings: drawerSwipeSettings,
   };
   if (window.Store && typeof Store.__setReportHook === 'function') {
     Store.__setReportHook(launcherReport);

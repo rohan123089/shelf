@@ -38,7 +38,6 @@ public class HomescreenPlugin extends Plugin {
 
     private static final String EXTRA_PATH = "shelf_home_path";
     private static final String EXTRA_ID = "shelf_home_id";
-    private static final String DRAWER_PATH = "apps/drawer.html";
 
     private String pendingPath = null;
     private String pendingId = null;
@@ -56,12 +55,6 @@ public class HomescreenPlugin extends Plugin {
         super.handleOnNewIntent(intent);
         if (intent == null) return;
         getActivity().setIntent(intent);
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
-            JSObject home = new JSObject();
-            home.put("path", DRAWER_PATH);
-            notifyListeners("open", home);
-            return;
-        }
         String path = intent.getStringExtra(EXTRA_PATH);
         if (path == null || path.isEmpty()) return;
         String id = intent.getStringExtra(EXTRA_ID);
@@ -261,54 +254,33 @@ public class HomescreenPlugin extends Plugin {
         }
     }
 
-    private ComponentName homeAlias() {
-        return new ComponentName(getContext(), "com.rohan.shelf.homescreen.HomeAlias");
-    }
+    /* ---- swipe-up: show Shelf's list instead of the Pixel drawer ---- */
 
-    /** { enabled, isDefault }: is Shelf offered as a home app, and is it the chosen one. */
+    /** { enabled, serviceOn }: the switch, and whether Android's accessibility entry is on. */
     @PluginMethod
-    public void homeStatus(PluginCall call) {
-        PackageManager pm = getContext().getPackageManager();
-        boolean enabled = pm.getComponentEnabledSetting(homeAlias())
-            == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
-        boolean isDefault = false;
-        Intent h = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
-        ResolveInfo ri = pm.resolveActivity(h, PackageManager.MATCH_DEFAULT_ONLY);
-        if (ri != null && ri.activityInfo != null) {
-            isDefault = getContext().getPackageName().equals(ri.activityInfo.packageName);
-        }
+    public void swipeStatus(PluginCall call) {
         JSObject ret = new JSObject();
-        ret.put("enabled", enabled);
-        ret.put("isDefault", isDefault);
+        ret.put("enabled", ShelfDrawerService.isEnabled(getContext()));
+        ret.put("serviceOn", ShelfDrawerService.isServiceOn(getContext()));
         call.resolve(ret);
     }
 
-    /** on:true offers Shelf as a home app; on:false takes it back out. */
     @PluginMethod
-    public void homeEnable(PluginCall call) {
-        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
-        try {
-            getContext().getPackageManager().setComponentEnabledSetting(
-                homeAlias(),
-                on ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                   : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                PackageManager.DONT_KILL_APP);
-            call.resolve();
-        } catch (Exception e) {
-            call.reject("Could not change the home setting: " + e.getMessage(), e);
-        }
+    public void swipeEnable(PluginCall call) {
+        ShelfDrawerService.setEnabled(getContext(), Boolean.TRUE.equals(call.getBoolean("on", false)));
+        swipeStatus(call);
     }
 
-    /** Opens Android's "Default home app" screen so the person picks Shelf (or the old one). */
+    /** Opens Android's Accessibility screen, where "Shelf app list" is switched on once. */
     @PluginMethod
-    public void homeChoose(PluginCall call) {
+    public void swipeSettings(PluginCall call) {
         try {
-            Intent i = new Intent(Settings.ACTION_HOME_SETTINGS);
+            Intent i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(i);
             call.resolve();
         } catch (Exception e) {
-            call.reject("Could not open the home app setting: " + e.getMessage(), e);
+            call.reject("Could not open Accessibility settings: " + e.getMessage(), e);
         }
     }
 
@@ -520,11 +492,6 @@ public class HomescreenPlugin extends Plugin {
 
     private void stashFromIntent(Intent intent) {
         if (intent == null) return;
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
-            pendingPath = DRAWER_PATH;
-            pendingId = null;
-            return;
-        }
         String path = intent.getStringExtra(EXTRA_PATH);
         if (path == null || path.isEmpty()) return;
         pendingPath = path;

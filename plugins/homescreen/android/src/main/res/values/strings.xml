@@ -2,4 +2,5 @@
 <resources>
     <string name="shelf_widget_name">Shelf tool</string>
     <string name="shelf_widget_desc">Shows one value from a Shelf tool. Tap to open the tool.</string>
+    <string name="shelf_drawer_service_desc">When you swipe up on the Pixel home screen, shows Shelf\'s plain app list instead of the Pixel app drawer. It only watches the Pixel launcher, only to see that its app drawer opened, and reads nothing else. Turn it off here, or with the switch at the bottom of the Shelf list, and the Pixel drawer is back.</string>
 </resources>
