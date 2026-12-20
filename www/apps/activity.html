@@ -56,7 +56,7 @@
   <button class="btn" id="save">Save log</button>
   <button class="btn" id="wipe">Clear log</button>
 </div>
-<p class="note" id="note">Kept on this phone. Records where things went, never what was in them.</p>
+<p class="note" id="note"></p>
 
 <script src="../lib/guard.js"></script>
 <script src="../lib/store.js"></script>
@@ -86,8 +86,7 @@ function draw() {
 
   if (!rows.length) {
     log.innerHTML = `<p class="empty">
-      No activity yet.<br>
-      Every API call, calendar read and key use is listed here, with where it went and how much.
+      No activity yet.
     </p>`;
     return;
   }

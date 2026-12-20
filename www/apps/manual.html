@@ -30,7 +30,6 @@
   <h1>What tools can do</h1>
 </header>
 
-<p class="lede">What Shelf lends to a tool, and what it does not. Building one with an AI? Use <b>For an AI</b>.</p>
 
 <div class="modes">
   <button class="mode" data-m="plain" aria-pressed="true">Plain words</button>
@@ -282,7 +281,7 @@ function buildBrief() {
   const aiService = await SHELF_AI.pickAiService();
 
   let html = `
-    <p class="help">Shelf prepares instructions for the AI you build with (Claude, ChatGPT, Cursor). It does not write the HTML. Every paste includes the full capability list.</p>
+    <p class="help">Instructions to paste into the AI you build with.</p>
 
     <div class="cap">
       <h3>Write a prompt for this problem</h3>

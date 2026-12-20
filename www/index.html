@@ -11,10 +11,7 @@
 <!-- ============ HOME: tools as boxes ============ -->
 <main id="home">
   <header class="mast home">
-    <div>
-      <p class="hello" id="hello"></p>
-      <h1>Shelf</h1>
-    </div>
+    <h1>Shelf</h1>
     <button class="gear" id="open-settings" type="button" aria-label="Settings"></button>
   </header>
 
@@ -29,30 +26,22 @@
   <button class="back" id="close-settings" type="button">Shelf</button>
   <header class="mast">
     <h1>Settings</h1>
-    <span class="date" id="date"></span>
   </header>
 
-  <h2 class="label first">Tools</h2>
-  <nav class="menu">
-    <a class="row-link" data-i="files" href="apps/loader.html"><span><b>My files</b><small>Add, update or remove tools</small></span></a>
-    <a class="row-link" data-i="manual" href="apps/manual.html"><span><b>What tools can do</b><small>Capabilities, and prompts for an AI</small></span></a>
+  <nav class="menu first">
+    <a class="row-link" data-i="files" href="apps/loader.html"><span><b>My files</b></span></a>
+    <a class="row-link" data-i="connect" href="apps/setup.html"><span><b>Connect</b></span></a>
+    <a class="row-link" data-i="activity" href="apps/activity.html"><span><b>Activity</b></span></a>
   </nav>
 
-  <h2 class="label">Phone and accounts</h2>
   <nav class="menu">
-    <a class="row-link" data-i="connect" href="apps/setup.html"><span><b>Connect</b><small>Permissions, accounts, keys, APIs, sync</small></span></a>
-    <a class="row-link" data-i="activity" href="apps/activity.html"><span><b>Activity</b><small>Everything Shelf reached, and where it went</small></span></a>
+    <button class="row-link" data-i="backup" id="backup" type="button"><span><b>Back up</b></span></button>
+    <button class="row-link" data-i="restore" id="restore" type="button"><span><b>Restore</b></span></button>
   </nav>
 
-  <h2 class="label">Data</h2>
   <nav class="menu">
-    <button class="row-link" data-i="backup" id="backup" type="button"><span><b>Back up</b><small>Save every tool’s data to one file</small></span></button>
-    <button class="row-link" data-i="restore" id="restore" type="button"><span><b>Restore</b><small>Load a backup file</small></span></button>
-  </nav>
-
-  <h2 class="label">App</h2>
-  <nav class="menu">
-    <button class="row-link" data-i="update" id="update" type="button"><span><b>Get update</b><small id="ver">Download the latest Shelf</small></span></button>
+    <a class="row-link" data-i="manual" href="apps/manual.html"><span><b>Guide</b></span></a>
+    <button class="row-link" data-i="update" id="update" type="button"><span><b>Update</b><small id="ver"></small></span></button>
   </nav>
 </main>
 
@@ -82,8 +71,6 @@
    functionality is a loaded tool (My files), not a Settings row. */
 const SHELL_NS = new Set(['_apps', 'setup', 'manual', 'activity', 'keys', 'accounts', 'connect']);
 
-document.getElementById('date').textContent =
-  new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
 /* ---------- tools as boxes ---------- */
 const HUES = ['#3D6B8E', '#5A6B4E', '#C45C26', '#6B5B95', '#1F6F63', '#8B5A2B', '#B23A32', '#4A5A66'];
@@ -112,17 +99,14 @@ function boxHtml(f) {
   return `<a class="box" href="apps/run.html?id=${encodeURIComponent(f.id)}" style="--hue:${color};--ink-on:${inkOn(color)}">
     <span class="badge${emoji ? ' emoji' : ''}" aria-hidden="true">${esc(glyph)}</span>
     <b>${esc(title)}</b>
-    <small>${esc(tile.note || (f.type === 'hosted' ? 'Live site' : 'Tool'))}</small>
+    <small>${esc(tile.note || (f.type === 'hosted' ? 'Live' : ''))}</small>
   </a>`;
 }
 
 async function drawBoxes() {
   const files = await Store.ns('_apps').get('files', []);
   document.getElementById('boxes').innerHTML = files.map(boxHtml).join('') +
-    `<a class="box add" href="apps/loader.html"><span class="badge" aria-hidden="true">+</span><b>Add a tool</b><small>${files.length ? 'Or manage files' : 'Start here'}</small></a>`;
-  const day = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
-  document.getElementById('hello').textContent =
-    day + ' \u00b7 ' + (files.length ? files.length + (files.length === 1 ? ' tool' : ' tools') : 'No tools yet');
+    `<a class="box add" href="apps/loader.html"><span class="badge" aria-hidden="true">+</span><b>Add</b></a>`;
 }
 
 /* ---------- home / settings ---------- */
@@ -193,7 +177,7 @@ document.getElementById('update').onclick = async () => {
     }
     const r = await Phone.updateShell({ onStatus: say });
     if (r.upToDate) say('Already on ' + r.version + '.');
-    else say('Installer opened for ' + (r.version || 'the new build') + '. Confirm to finish.');
+    else say('Installer opened. Confirm to finish.');
   } catch (e) {
     say(e.message || String(e));
   }
@@ -204,12 +188,12 @@ document.getElementById('backup').onclick = async () => {
   try {
     const r = await Store.backup();
     if (r && typeof r === 'object' && r.native) {
-      say(`Backup ready: ${r.name}. Use the share menu to save a copy to Downloads, Drive or Files.`);
+      say(`Backup ready. Save a copy from the share menu.`);
     } else {
-      say(`Backup saved to Downloads: ${r}`);
+      say('Backup saved to Downloads.');
     }
   } catch (e) {
-    say(`Backup didn't finish: ${e.message}`);
+    say(`Backup failed: ${e.message}`);
   }
 };
 
@@ -358,7 +342,7 @@ if (CapApp && CapApp.addListener) {
     const App = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.App;
     if (App && App.getInfo) {
       const info = await App.getInfo();
-      el.textContent = 'Installed ' + (info.version || info.build || '—') + '. Download the latest Shelf.';
+      el.textContent = info.version || info.build || '';
       return;
     }
   } catch (_) {}

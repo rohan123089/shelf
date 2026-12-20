@@ -37,7 +37,18 @@
     background: #DCE5E0;
     min-height: 100%;
   }
-  .miss a { color: #B23A32; }
+  .miss { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; line-height: 1.5; }
+  .miss[hidden] { display: none; }
+  .miss b { font-size: 19px; color: #16211C; letter-spacing: -0.01em; }
+  .miss .acts { display: flex; gap: 8px; margin-top: 14px; }
+  .miss .acts a {
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; letter-spacing: .08em;
+    text-transform: uppercase; text-decoration: none; padding: 12px 16px; min-height: 44px;
+    display: inline-flex; align-items: center; border-radius: 10px;
+    border: 1px solid #B9C9C1; color: #123A33; transition: transform 140ms ease, background-color 140ms ease;
+  }
+  .miss .acts a.primary { background: #123A33; border-color: #123A33; color: #DCE5E0; }
+  .miss .acts a:active { transform: scale(.97); }
 </style>
 </head>
 <body>
@@ -47,12 +58,13 @@
 <div class="escape-bar" id="escape-bar">
   <button type="button" id="exit">&#8592; Shelf</button>
 </div>
-<p class="miss" id="miss" hidden>
-  That tool is not on this phone.
-  <a href="loader.html">My files</a>
-  ·
-  <a href="../index.html">Shelf</a>
-</p>
+<div class="miss" id="miss" hidden>
+  <b id="miss-msg">That tool isn't on this phone.</b>
+  <div class="acts">
+    <a class="primary" href="loader.html">My files</a>
+    <a href="../index.html">Shelf</a>
+  </div>
+</div>
 
 <script src="../lib/guard.js"></script>
 <script src="../lib/store.js"></script>
@@ -226,7 +238,8 @@ function wireEscape() {
     '<style>html,body{max-width:none!important;margin:0!important;' +
     'padding:env(safe-area-inset-top) env(safe-area-inset-right) ' +
     'env(safe-area-inset-bottom) env(safe-area-inset-left)!important;' +
-    'min-height:100%;}</style>';
+    'min-height:100%;}</style>' +
+    (window.ToolRPC && ToolRPC.fitSnippet ? ToolRPC.fitSnippet() : '');
 
   frame.srcdoc = csp + shim + shareScript + guard + css + (app.html || '');
 

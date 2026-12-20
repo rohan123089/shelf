@@ -6,7 +6,7 @@
 <title>Connect</title>
 <link rel="stylesheet" href="../lib/shell.css">
 <style>
-  .screen .tabbar { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 16px -20px 0; padding: 0 20px 2px; }
+  .screen .tabbar { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 16px -20px 14px; padding: 0 20px 2px; }
   .tabbar::-webkit-scrollbar { display: none; }
   .screen .tabbar .mode { flex: 1 0 auto; padding-left: 12px; padding-right: 12px; }
   #note { text-align: left; margin: 12px 0 0; }
@@ -39,11 +39,9 @@
   <button class="mode" data-m="sync"     aria-pressed="false">Sync</button>
 </nav>
 <p class="msg" id="note" role="status"></p>
-<p class="help"><a href="welcome.html?restart=1">Replay the welcome tour</a></p>
 
 <!-- ============ PHONE ============ -->
 <section class="panel on" id="p-phone">
-  <p class="help">What tools may use on this phone. Calendar, contacts and texts come from Android, not from a Google login.</p>
   <div class="row" style="margin:0 0 12px">
     <button class="btn primary" id="ask">Allow all</button>
     <button class="btn" id="refresh-perms">Refresh</button>
@@ -53,7 +51,7 @@
   <details class="adv">
     <summary>System access (opens Settings)</summary>
     <div class="body">
-      <p class="help">These open Android Settings instead of a popup. Turn Shelf on, come back, then Refresh.</p>
+      <p class="help">Opens Android Settings. Turn Shelf on, then Refresh.</p>
       <button class="btn" id="enable-reach">Enable all</button>
       <div id="reach-perms" style="margin-top:12px"></div>
     </div>
@@ -62,13 +60,7 @@
   <details class="adv" id="safety">
     <summary>Safety: run tools in a sandbox (beta)</summary>
     <div class="inner">
-      <p class="help">
-        Normally a tool you load runs beside Shelf with its powers sealed off. Turn this on and every tool
-        runs in a real sandbox instead: it cannot see Shelf's page or the phone bridge at all, and talks to
-        Shelf only through messages. Tools written for Shelf keep working; a few things change (see
-        the manual: no <code>localStorage</code>, <code>Incoming.parse*</code> is async). Beta: if a tool
-        misbehaves, turn it off.
-      </p>
+      <p class="help">Runs every tool in an isolated sandbox. Beta: turn it off if a tool misbehaves.</p>
       <label style="display:flex; gap:10px; align-items:center">
         <input type="checkbox" id="isolated"> Run tools in a sandbox
       </label>
@@ -78,12 +70,11 @@
 
 <!-- ============ ACCOUNTS ============ -->
 <section class="panel" id="p-accounts">
-  <p class="help">Sign in only to reach cloud data (Gmail, Outlook, GitHub). Tokens stay on this phone and tools never see them.</p>
   <div id="accounts"></div>
   <details class="adv" id="builder">
     <summary>Set up sign-in (once)</summary>
     <div class="body">
-      <p class="help">Paste each OAuth client id, or bake them in at build time.</p>
+      <p class="help">Paste each OAuth client id.</p>
       <div id="cid-box"></div>
     </div>
   </details>
@@ -91,7 +82,7 @@
 
 <!-- ============ KEYS ============ -->
 <section class="panel" id="p-keys">
-  <p class="help">Paste-in API keys. They go into Android’s encrypted store and never leave the phone.</p>
+  <p class="help">API keys. Stored encrypted, never leave the phone.</p>
   <div id="keys-list"></div>
   <p class="msg" id="keys-empty" hidden></p>
   <div class="row"><button class="btn" id="toggle-adv" type="button">Show AI and advanced keys</button></div>
@@ -99,13 +90,11 @@
 
 <!-- ============ APIS ============ -->
 <section class="panel" id="p-apis">
-  <p class="help">Everything Shelf can reach. A new address opens a door, so each one is logged in Activity. Removing one removes its key.</p>
   <div id="cn-list"></div>
   <div class="row">
     <button class="btn" id="cn-exp">Save to a file</button>
     <button class="btn" id="cn-imp">Load from a file</button>
   </div>
-  <p class="help">The file lists hosts and how each key is sent, never the keys. Keep it, or paste an entry into <code>services.js</code> with <b>Copy as code</b> to make it built in.</p>
   <pre class="draft" id="cn-code" hidden></pre>
   <input type="file" id="cn-impfile" accept="application/json,.json" hidden>
 
@@ -145,7 +134,7 @@
   <details class="adv">
     <summary>Describe it and let Claude draft</summary>
     <div class="body">
-      <p class="help">Needs a Claude key under Keys. Claude only drafts. Nothing is saved until you check it and confirm.</p>
+      <p class="help">Needs a Claude key. Nothing is saved until you confirm.</p>
       <textarea id="cn-ask" rows="3" placeholder="Canvas at my school. I have a personal access token."></textarea>
       <div class="row"><button class="btn" id="cn-draft">Draft it</button></div>
       <pre class="draft" id="cn-out" hidden></pre>
@@ -156,13 +145,11 @@
     </div>
   </details>
 
-  <p class="tools-note">A tool can also declare what it needs with <code>application/shelf-need</code>. Saving it under My files adds the API for you.</p>
   <p class="msg" id="cn-msg" role="status"></p>
 </section>
 
 <!-- ============ SYNC ============ -->
 <section class="panel" id="p-sync">
-  <p class="help">Ways for the outside world to reach this phone while Shelf is closed.</p>
 
   <h2 class="label">Push (inbound)</h2>
   <div class="card">
@@ -178,7 +165,7 @@
   </div>
   <div class="card">
     <b>Functions key</b>
-    <div class="meta">The same <code>SHELF_FN_KEY</code> as on your Cloud Functions. Never put it in a tool.</div>
+    <div class="meta">Same <code>SHELF_FN_KEY</code> as your Cloud Functions. Keep it out of tools.</div>
     <div class="row">
       <input type="password" id="inbox-key" placeholder="X-Shelf-Fn-Key" autocomplete="off" autocapitalize="off" spellcheck="false">
       <button class="btn" id="inbox-save-key">Save</button>
@@ -222,11 +209,13 @@
   </div>
   <div class="card">
     <b>Synced folder</b>
-    <div class="meta">Point Syncthing at <code>Documents/shelf-sync</code>. The phone writes to <code>up/</code>; the hub writes digest and snapshot files to <code>down/</code>.</div>
+    <div class="meta">Point Syncthing at <code>Documents/shelf-sync</code>.</div>
     <div class="row"><button class="btn" id="hub-sync-refresh">Read down files</button></div>
     <div class="msg" id="hub-sync-read-msg"></div>
   </div>
 </section>
+
+<p class="note"><a href="welcome.html?restart=1">Replay the welcome tour</a></p>
 
 <script src="../lib/guard.js"></script>
 <script src="../lib/store.js"></script>

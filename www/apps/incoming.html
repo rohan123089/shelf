@@ -27,11 +27,6 @@
   <h1>Send to a tool</h1>
 </header>
 
-<p class="lede">
-  Something was shared into Shelf. Pick a tool to receive it. To skip this step next time,
-  add an <code>application/shelf-share</code> block to the tool, or load
-  <code>examples/shelf-inbox.html</code> as a catch-all.
-</p>
 
 <div id="preview"></div>
 <p class="msg" id="note"></p>
@@ -76,7 +71,7 @@ function previewHtml(payload) {
 function toolRow(f, { waiting } = {}) {
   return `<div class="tool">
     <b>${esc(f.name)}</b>
-    <div class="meta">${waiting ? 'Waiting for shares' : 'No shelf-share block — send anyway'}</div>
+    <div class="meta">${waiting ? 'Handles shares' : 'Send anyway'}</div>
     <button type="button" data-send="${f.id}">Send here</button>
   </div>`;
 }
@@ -106,7 +101,7 @@ document.body.onclick = async (e) => {
 (async () => {
   const payload = await shell.get('pendingIncoming', null);
   if (!payload) {
-    document.getElementById('preview').innerHTML = '<p class="note">Nothing waiting. Share from another app into Shelf to land here.</p>';
+    document.getElementById('preview').innerHTML = '<p class="note">Nothing waiting.</p>';
     return;
   }
 
@@ -123,7 +118,7 @@ document.body.onclick = async (e) => {
     handlersEl.innerHTML = '<div class="section">Tools waiting for this</div>' +
       handlers.map(h => toolRow(h.file, { waiting: true })).join('');
   } else {
-    handlersEl.innerHTML = '<p class="note">No tool declared a shelf-share handler for this type yet.</p>';
+    handlersEl.innerHTML = '<p class="note">No tool handles this yet.</p>';
   }
 
   const rest = all.filter(f => !handlerIds.has(f.id));
@@ -131,7 +126,7 @@ document.body.onclick = async (e) => {
     allEl.innerHTML = '<div class="section">All tools</div>' +
       rest.map(f => toolRow(f)).join('');
   } else if (!all.length) {
-    allEl.innerHTML = '<p class="note">No tools yet. Add one in My files first.</p>';
+    allEl.innerHTML = '<p class="note">No tools yet. Add one in My files.</p>';
   }
 })();
 </script>

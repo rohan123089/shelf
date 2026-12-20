@@ -405,6 +405,28 @@
     );
   }
 
+  /* Fit + adapt: a tool owns the whole screen, so make sure its page fits it.
+     CSS keeps media and wide blocks inside the width; the script shrinks a
+     page that is still wider than the screen (a desktop-width layout) to fit,
+     and re-checks on rotate/resize. It only ever shrinks, never past 50%. */
+  function fitSnippet() {
+    return (
+      '<style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}' +
+      'body{overflow-wrap:break-word}' +
+      'img,video,svg,iframe,table,pre,textarea{max-width:100%}img,video{height:auto}</style>' +
+      '<script>(function(){var d=document.documentElement,t,lw=0,lc=0;' +
+      'function fit(){var z=d.style.zoom;d.style.zoom="";var w=d.clientWidth,b=document.body,' +
+      's=Math.max(d.scrollWidth,b?b.scrollWidth:0);' +
+      'if(s===lw&&w===lc){d.style.zoom=z;return;}lw=s;lc=w;' +
+      'if(w&&s>w+1)d.style.zoom=Math.max(.5,w/s);}' +
+      'function later(){clearTimeout(t);t=setTimeout(fit,120);}' +
+      'addEventListener("load",function(){fit();setTimeout(fit,400);' +
+      'if(window.ResizeObserver&&document.body)new ResizeObserver(later).observe(document.body);});' +
+      'addEventListener("resize",later);addEventListener("orientationchange",later);' +
+      '})();</' + 'script>'
+    );
+  }
+
   const noClose = (s, tag) => String(s || '').replace(new RegExp('</(' + tag + ')', 'gi'), '<\\/$1');
 
   /** The whole srcdoc. Everything is inline: an opaque origin cannot load ../lib/*. */
@@ -420,7 +442,8 @@
     const css = '<style>' + noClose(o.css, 'style') + '</style>' +
       '<style>html,body{max-width:none!important;margin:0!important;' +
       'padding:env(safe-area-inset-top) env(safe-area-inset-right) ' +
-      'env(safe-area-inset-bottom) env(safe-area-inset-left)!important;min-height:100%;}</style>';
+      'env(safe-area-inset-bottom) env(safe-area-inset-left)!important;min-height:100%;}</style>' +
+      fitSnippet();
     return csp + guestScript(o.shape, o) + (o.extraScript || '') + guard + css + (o.html || '');
   }
 
@@ -439,7 +462,7 @@
   }
 
   window.ToolRPC = {
-    createHost, createGuest: guestFactory, describe, attach, guestScript, isolatedDoc,
+    createHost, createGuest: guestFactory, describe, attach, guestScript, isolatedDoc, fitSnippet,
     fetchText, enabled, SANDBOX,
   };
 })();
