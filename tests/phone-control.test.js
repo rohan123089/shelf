@@ -174,3 +174,24 @@ describe('Connect page blocklist screen', () => {
     assert.equal(/ToolAPI\.lockParent/.test(html), false);
   });
 });
+
+describe('Blocklist app picker', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.resolve(__dirname, '../www/apps/setup.html'), 'utf8');
+
+  it('lists apps through Phone.control.apps and builds rows with textContent, not innerHTML', () => {
+    assert.match(html, /Phone\.control\.apps\(\)/);
+    assert.match(html, /name\.textContent = a\.label/);
+    assert.match(html, /pkg\.textContent = a\.package/);
+    const picker = html.slice(html.indexOf('const pick ='), html.indexOf('save.onclick'));
+    assert.equal(/innerHTML/.test(picker), false);
+  });
+
+  it('apps() is the gated shell call, so an app list needs the control door', async () => {
+    let called = 0;
+    const { win } = loadPhone({ apps: async () => { called++; return { apps: [{ package: 'com.a.b', label: 'A' }] }; } }, false);
+    await assert.rejects(() => win.Phone.control.apps(), /control/i);
+    assert.equal(called, 0);
+  });
+});

@@ -261,6 +261,10 @@
     </p>
     <textarea id="blocklist" rows="5" style="width:100%; font-family:monospace" spellcheck="false"
       placeholder="com.example.bank"></textarea>
+    <div style="margin-top:8px">
+      <button type="button" class="btn" id="blocklist-pick">Pick from installed apps</button>
+      <div id="blocklist-apps" style="margin-top:8px; max-height:240px; overflow:auto" hidden></div>
+    </div>
     <div style="margin-top:8px; display:flex; gap:10px; align-items:center">
       <button type="button" class="btn" id="blocklist-save">Save</button>
       <span id="blocklist-msg" class="help" role="status"></span>
@@ -884,6 +888,46 @@ document.getElementById('done').onclick = async () => {
   try {
     area.value = (await Phone.control.getBlocklist()).join('\n');
   } catch (_) {}
+  const pick = document.getElementById('blocklist-pick');
+  const box = document.getElementById('blocklist-apps');
+  const typed = () => area.value.split(/[\s,]+/).map(x => x.trim()).filter(Boolean);
+  if (pick) pick.onclick = async () => {
+    msg.textContent = 'Loading apps…';
+    try {
+      const r = await Phone.control.apps();
+      const apps = ((r && r.apps) || []).slice()
+        .sort((a, b) => String(a.label).localeCompare(String(b.label)));
+      if (!apps.length) {
+        msg.textContent = 'No apps came back. Turn on Shelf phone control first (Connect → Reach), then try again.';
+        return;
+      }
+      const on = new Set(typed());
+      box.textContent = '';
+      for (const a of apps) {
+        const row = document.createElement('label');
+        row.style.cssText = 'display:flex; gap:8px; align-items:center; padding:4px 0';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = on.has(a.package);
+        cb.onchange = () => {
+          const cur = new Set(typed());
+          if (cb.checked) cur.add(a.package); else cur.delete(a.package);
+          area.value = Array.from(cur).join('\n');
+        };
+        const name = document.createElement('span');
+        name.textContent = a.label + ' ';
+        const pkg = document.createElement('code');
+        pkg.textContent = a.package;
+        row.append(cb, name, pkg);
+        box.appendChild(row);
+      }
+      box.hidden = false;
+      msg.textContent = 'Tick the apps to block, then Save.';
+    } catch (err) {
+      msg.textContent = ((err && err.message) || String(err)) +
+        ' (Phone control must be on: Connect → Reach.)';
+    }
+  };
   save.onclick = async () => {
     const list = area.value.split(/[\s,]+/).map(x => x.trim()).filter(Boolean);
     msg.textContent = 'Saving…';
