@@ -12,6 +12,9 @@
   #q { width: 100%; background: #000; color: #fff; border: 0; border-bottom: 1px solid #444;
     font: inherit; font-size: 18px; padding: 10px 0; outline: none; border-radius: 0; }
   #q::placeholder { color: #777; }
+  #g { display: block; width: 100%; text-align: left; background: #111; color: #999; border: 1px solid #333;
+    border-radius: 999px; font: inherit; font-size: 16px; padding: 12px 18px; margin-bottom: 12px; }
+  #g:active { background: #1a1a1a; }
   .bar { display: flex; align-items: center; gap: 16px; }
   .bar a { color: #888; text-decoration: none; font-size: 14px; }
   .head { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #777; margin: 22px 0 4px; }
@@ -30,6 +33,7 @@
 </style>
 </head>
 <body>
+<button id="g" type="button">Search Google</button>
 <div class="bar">
   <input id="q" type="search" placeholder="Search apps" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
   <a href="../index.html">Shelf</a>
@@ -96,6 +100,7 @@ function draw() {
     shown = match(q);
     html = shown.map(a => rowHtml(a, hidden.includes(a.package) ? 'hidden' : '')).join('') ||
       '<p class="msg">No apps match.</p>';
+    html += '<button class="row fold" id="web">Search Google for \u201C' + esc($('q').value.trim()) + '\u201D</button>';
   } else {
     const vis = apps.filter(a => !hidden.includes(a.package));
     const pins = pinned.map(p => vis.find(a => a.package === p)).filter(Boolean);
@@ -184,6 +189,11 @@ function sheet(a) {
   };
 }
 
+function search(q) {
+  window.__ShelfLauncher.drawerSearch(q).catch(e => alert(e.message || e));
+}
+$('g').addEventListener('click', () => search(''));
+
 function launch(pkg) {
   window.__ShelfLauncher.drawerLaunch(pkg).catch(e => alert(e.message || e));
 }
@@ -203,6 +213,7 @@ list.addEventListener('contextmenu', e => {
   if (a || g) { e.preventDefault(); held = true; a ? sheet(a) : groupSheet(g); }
 });
 list.addEventListener('click', e => {
+  if (e.target.id === 'web') { search($('q').value); return; }
   if (e.target.id === 'fold') { showHidden = !showHidden; draw(); return; }
   if (held) { held = false; return; }
   const g = grpFor(e.target);

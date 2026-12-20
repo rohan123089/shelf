@@ -3,6 +3,7 @@ package com.rohan.shelf.homescreen;
 import android.app.Activity;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -223,6 +224,40 @@ public class HomescreenPlugin extends Plugin {
             call.resolve();
         } catch (Exception e) {
             call.reject("Could not open that app: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Opens Google's own search, the same screen the Pixel search bar opens.
+     * With a query it searches for it; without one it opens the empty search.
+     * Falls back to a web search in whatever handles it.
+     */
+    @PluginMethod
+    public void googleSearch(PluginCall call) {
+        String q = call.getString("query", "");
+        q = q == null ? "" : q.trim();
+        if (q.length() > 300) q = q.substring(0, 300);
+        Context ctx = getContext();
+        try {
+            Intent i;
+            if (q.isEmpty()) {
+                i = new Intent("android.search.action.GLOBAL_SEARCH")
+                    .setPackage("com.google.android.googlequicksearchbox");
+            } else {
+                i = new Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, q);
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                ctx.startActivity(i);
+            } catch (android.content.ActivityNotFoundException e) {
+                Intent web = new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://www.google.com/search?q=" + Uri.encode(q)));
+                web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(web);
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Could not open search: " + e.getMessage(), e);
         }
     }
 

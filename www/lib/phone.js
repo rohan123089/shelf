@@ -2771,6 +2771,14 @@
     return H.launchApp({ package: p });
   }
 
+  async function drawerSearch(query) {
+    const H = homescreenPlugin('googleSearch');
+    if (!H) return null;
+    // The words you typed go to Google, so the log records only that a search opened.
+    shelfAudit().write({ kind: 'phone', action: 'drawer-search', target: 'launcher', dir: 'out' });
+    return H.googleSearch({ query: clipText(query, 300) });
+  }
+
   async function drawerHomeStatus() {
     const H = plugin('Homescreen');
     if (!H || typeof H.homeStatus !== 'function') return null;
@@ -2817,6 +2825,7 @@
     report: launcherReport,
     drawerApps,
     drawerLaunch,
+    drawerSearch,
     homeStatus: drawerHomeStatus,
     homeEnable: drawerHomeEnable,
     homeChoose: drawerHomeChoose,
