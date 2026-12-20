@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.graphics.drawable.Icon;
@@ -22,6 +24,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -33,6 +37,7 @@ public class HomescreenPlugin extends Plugin {
 
     private static final String EXTRA_PATH = "shelf_home_path";
     private static final String EXTRA_ID = "shelf_home_id";
+    private static final String DRAWER_PATH = "apps/drawer.html";
 
     private String pendingPath = null;
     private String pendingId = null;
@@ -50,6 +55,12 @@ public class HomescreenPlugin extends Plugin {
         super.handleOnNewIntent(intent);
         if (intent == null) return;
         getActivity().setIntent(intent);
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            JSObject home = new JSObject();
+            home.put("path", DRAWER_PATH);
+            notifyListeners("open", home);
+            return;
+        }
         String path = intent.getStringExtra(EXTRA_PATH);
         if (path == null || path.isEmpty()) return;
         String id = intent.getStringExtra(EXTRA_ID);
@@ -158,6 +169,112 @@ public class HomescreenPlugin extends Plugin {
             pendingId = null;
         }
         call.resolve(ret);
+    }
+
+    /* ---------------- app drawer (optional home) ---------------- */
+
+    /** Launchable apps, A to Z: { apps: [{ package, label }] }. No icons. */
+    @PluginMethod
+    public void listApps(PluginCall call) {
+        try {
+            PackageManager pm = getContext().getPackageManager();
+            Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            List<ResolveInfo> list = pm.queryIntentActivities(q, 0);
+            final java.util.Map<String, String> labels = new java.util.HashMap<>();
+            List<String> pkgs = new ArrayList<>();
+            for (ResolveInfo ri : list) {
+                String pkg = ri.activityInfo.packageName;
+                if (labels.containsKey(pkg)) continue;
+                labels.put(pkg, String.valueOf(ri.loadLabel(pm)));
+                pkgs.add(pkg);
+            }
+            Collections.sort(pkgs, new Comparator<String>() {
+                @Override public int compare(String a, String b) {
+                    return labels.get(a).compareToIgnoreCase(labels.get(b));
+                }
+            });
+            JSArray arr = new JSArray();
+            for (String pkg : pkgs) {
+                JSObject o = new JSObject();
+                o.put("package", pkg);
+                o.put("label", labels.get(pkg));
+                arr.put(o);
+            }
+            JSObject ret = new JSObject();
+            ret.put("apps", arr);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Could not list apps: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void launchApp(PluginCall call) {
+        String pkg = call.getString("package", "");
+        if (pkg == null || !pkg.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")) {
+            call.reject("Bad package name.");
+            return;
+        }
+        try {
+            Intent i = getContext().getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i == null) { call.reject("That app is not installed or has no launcher."); return; }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Could not open that app: " + e.getMessage(), e);
+        }
+    }
+
+    private ComponentName homeAlias() {
+        return new ComponentName(getContext(), "com.rohan.shelf.homescreen.HomeAlias");
+    }
+
+    /** { enabled, isDefault }: is Shelf offered as a home app, and is it the chosen one. */
+    @PluginMethod
+    public void homeStatus(PluginCall call) {
+        PackageManager pm = getContext().getPackageManager();
+        boolean enabled = pm.getComponentEnabledSetting(homeAlias())
+            == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+        boolean isDefault = false;
+        Intent h = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo ri = pm.resolveActivity(h, PackageManager.MATCH_DEFAULT_ONLY);
+        if (ri != null && ri.activityInfo != null) {
+            isDefault = getContext().getPackageName().equals(ri.activityInfo.packageName);
+        }
+        JSObject ret = new JSObject();
+        ret.put("enabled", enabled);
+        ret.put("isDefault", isDefault);
+        call.resolve(ret);
+    }
+
+    /** on:true offers Shelf as a home app; on:false takes it back out. */
+    @PluginMethod
+    public void homeEnable(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        try {
+            getContext().getPackageManager().setComponentEnabledSetting(
+                homeAlias(),
+                on ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                   : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Could not change the home setting: " + e.getMessage(), e);
+        }
+    }
+
+    /** Opens Android's "Default home app" screen so the person picks Shelf (or the old one). */
+    @PluginMethod
+    public void homeChoose(PluginCall call) {
+        try {
+            Intent i = new Intent(Settings.ACTION_HOME_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Could not open the home app setting: " + e.getMessage(), e);
+        }
     }
 
     /* ---------------- home-screen widget ---------------- */
@@ -368,6 +485,11 @@ public class HomescreenPlugin extends Plugin {
 
     private void stashFromIntent(Intent intent) {
         if (intent == null) return;
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            pendingPath = DRAWER_PATH;
+            pendingId = null;
+            return;
+        }
         String path = intent.getStringExtra(EXTRA_PATH);
         if (path == null || path.isEmpty()) return;
         pendingPath = path;

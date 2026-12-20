@@ -2747,6 +2747,51 @@
     return H.searchClear();
   }
 
+  /* App drawer (shell only, never on a tool's Phone). Names stay on the phone. */
+
+  async function drawerApps() {
+    const H = homescreenPlugin('listApps');
+    if (!H) return null;
+    const r = await H.listApps();
+    shelfAudit().write({
+      kind: 'phone', action: 'drawer-apps', target: 'launcher', dir: 'local',
+      note: ((r && r.apps && r.apps.length) || 0) + ' apps',
+    });
+    return r;
+  }
+
+  async function drawerLaunch(pkg) {
+    const p = String(pkg || '').trim();
+    if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(p)) {
+      throw new Error('drawer launch needs a package name like com.example.app.');
+    }
+    const H = homescreenPlugin('launchApp');
+    if (!H) return null;
+    shelfAudit().write({ kind: 'phone', action: 'drawer-launch', target: 'launcher', dir: 'local' });
+    return H.launchApp({ package: p });
+  }
+
+  async function drawerHomeStatus() {
+    const H = plugin('Homescreen');
+    if (!H || typeof H.homeStatus !== 'function') return null;
+    return H.homeStatus();
+  }
+
+  async function drawerHomeEnable(on) {
+    const H = homescreenPlugin('homeEnable');
+    if (!H) return null;
+    shelfAudit().write({
+      kind: 'phone', action: 'drawer-home', target: 'launcher', dir: 'local', note: on ? 'on' : 'off',
+    });
+    return H.homeEnable({ on: !!on });
+  }
+
+  async function drawerHomeChoose() {
+    const H = homescreenPlugin('homeChoose');
+    if (!H) return null;
+    return H.homeChoose();
+  }
+
   /** db.report() mirror: Store calls this; native matches widgets by declared ns. */
   async function launcherReport(ns, summary) {
     const H = plugin('Homescreen');
@@ -2770,6 +2815,11 @@
     searchSync: launcherSearchSync,
     searchClear: launcherSearchClear,
     report: launcherReport,
+    drawerApps,
+    drawerLaunch,
+    homeStatus: drawerHomeStatus,
+    homeEnable: drawerHomeEnable,
+    homeChoose: drawerHomeChoose,
   };
   if (window.Store && typeof Store.__setReportHook === 'function') {
     Store.__setReportHook(launcherReport);

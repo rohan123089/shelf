@@ -1,6 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Lets the app drawer see which apps can be launched. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application>
+        <!-- Off until the person turns on "Use Shelf as my home screen". -->
+        <activity-alias
+            android:name="com.rohan.shelf.homescreen.HomeAlias"
+            android:targetActivity="com.rohan.shelf.MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="Shelf">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Home-screen widget: shows one tool's report (value / label / hint). -->
         <receiver
             android:name=".ShelfWidgetProvider"

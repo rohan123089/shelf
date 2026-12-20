@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Apps</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #000; color: #fff; -webkit-tap-highlight-color: transparent;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: max(16px, env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom)); min-height: 100vh; }
+  #q { width: 100%; background: #000; color: #fff; border: 0; border-bottom: 1px solid #444;
+    font: inherit; font-size: 18px; padding: 10px 0; outline: none; border-radius: 0; }
+  #q::placeholder { color: #777; }
+  .bar { display: flex; align-items: center; gap: 16px; }
+  .bar a { color: #888; text-decoration: none; font-size: 14px; }
+  .head { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #777; margin: 22px 0 4px; }
+  .row { display: block; width: 100%; text-align: left; background: none; border: 0; color: #fff;
+    font: inherit; font-size: 20px; padding: 11px 0; -webkit-user-select: none; user-select: none; }
+  .row:active { color: #aaa; }
+  .row small { color: #777; font-size: 13px; margin-left: 8px; }
+  .row.grp { font-size: 20px; color: #fff; } .row.grp small { margin-left: 8px; }
+  .row.in { padding-left: 22px; }
+  .row.fold { color: #888; font-size: 15px; margin-top: 18px; }
+  .msg { color: #888; font-size: 15px; padding: 18px 0; }
+  #sheet { position: fixed; inset: 0; background: rgba(0,0,0,.8); display: none; align-items: flex-end; }
+  #sheet.on { display: flex; }
+  #sheet div { width: 100%; background: #111; border-top: 1px solid #333; padding: 8px 20px calc(16px + env(safe-area-inset-bottom)); }
+  #sheet h2 { font-size: 13px; font-weight: 400; color: #888; margin: 12px 0 2px; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <input id="q" type="search" placeholder="Search apps" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+  <a href="../index.html">Shelf</a>
+</div>
+<main id="list"></main>
+<div id="sheet"><div id="sheet-body"></div></div>
+
+<script src="../lib/guard.js"></script>
+<script src="../lib/store.js"></script>
+<script src="../lib/bus.js"></script>
+<script src="../lib/audit.js"></script>
+<script src="../lib/secrets.js"></script>
+<script src="../lib/services.js"></script>
+<script src="../lib/connections.js"></script>
+<script src="../lib/keys.js"></script>
+<script src="../lib/accounts.js"></script>
+<script src="../lib/net.js"></script>
+<script src="../lib/phone.js"></script>
+<script>
+/* Plain black A to Z list. No icons. Pinned apps sit on top. Hidden apps stay
+   out of the list and out of the way: they appear only when you search for
+   them, or under "Hidden". Press and hold an app to pin, hide or group it; press and hold a group to rename or delete it. */
+const db = Store.ns('_drawer');
+const $ = id => document.getElementById(id);
+let apps = [], pinned = [], hidden = [], groups = [], open = [], showHidden = false, shown = [];
+
+const key = a => a.label.toLowerCase();
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+async function load() {
+  pinned = await db.get('pinned', []);
+  hidden = await db.get('hidden', []);
+  groups = await db.get('groups', []);   // [{ id, name, apps: [package] }]
+  open = await db.get('open', []);       // ids of expanded groups
+  try {
+    const r = await window.__ShelfLauncher.drawerApps();
+    apps = (r && r.apps) || [];
+  } catch (e) { apps = []; $('list').innerHTML = '<p class="msg">' + esc(e.message || e) + '</p>'; return; }
+  if (!window.__ShelfLauncher || !window.__ShelfLauncher.drawerApps) { apps = []; }
+  draw();
+}
+
+function rowHtml(a, tag, cls) {
+  return '<button class="row' + (cls ? ' ' + cls : '') + '" data-pkg="' + esc(a.package) + '">' + esc(a.label) + (tag ? '<small>' + tag + '</small>' : '') + '</button>';
+}
+
+/* Same as the stock drawer: type to narrow the list, names that start with
+   what you typed first, Enter opens the top one. Hidden apps count here. */
+function match(q) {
+  const out = [];
+  for (const a of apps) {
+    const i = key(a).indexOf(q);
+    if (i >= 0) out.push({ a, rank: i === 0 ? 0 : (/\s/.test(key(a)[i - 1] || '') ? 1 : 2) });
+  }
+  out.sort((x, y) => x.rank - y.rank || key(x.a).localeCompare(key(y.a)));
+  return out.map(x => x.a);
+}
+
+function draw() {
+  const q = $('q').value.trim().toLowerCase();
+  let html = '';
+  shown = [];
+  if (q) {
+    shown = match(q);
+    html = shown.map(a => rowHtml(a, hidden.includes(a.package) ? 'hidden' : '')).join('') ||
+      '<p class="msg">No apps match.</p>';
+  } else {
+    const vis = apps.filter(a => !hidden.includes(a.package));
+    const pins = pinned.map(p => vis.find(a => a.package === p)).filter(Boolean);
+    const grouped = new Set(groups.flatMap(g => g.apps));
+    const rest = vis.filter(a => !pinned.includes(a.package) && !grouped.has(a.package));
+    shown = pins.slice();
+    if (pins.length) html += '<div class="head">Pinned</div>' + pins.map(a => rowHtml(a)).join('');
+    if (groups.length) html += '<div class="head">Groups</div>';
+    for (const g of groups) {
+      const members = g.apps.map(p => vis.find(a => a.package === p)).filter(a => a && !pinned.includes(a.package));
+      const on = open.includes(g.id);
+      html += '<button class="row grp" data-grp="' + esc(g.id) + '">' + (on ? '\u25BE ' : '\u25B8 ') + esc(g.name) + '<small>' + members.length + '</small></button>';
+      if (on) { html += members.map(a => rowHtml(a, '', 'in')).join(''); shown = shown.concat(members); }
+    }
+    if (pins.length || groups.length) html += '<div class="head">All apps</div>';
+    html += rest.map(a => rowHtml(a)).join('');
+    shown = shown.concat(rest);
+    const hid = apps.filter(a => hidden.includes(a.package));
+    if (hid.length) {
+      html += '<button class="row fold" id="fold">' + (showHidden ? 'Hide' : 'Hidden') + ' (' + hid.length + ')</button>';
+      if (showHidden) html += hid.map(a => rowHtml(a)).join('');
+    }
+    if (!apps.length) html = '<p class="msg">No apps found. This list works in the installed Android app.</p>';
+  }
+  $('list').innerHTML = html;
+}
+
+async function save() {
+  await db.set('pinned', pinned); await db.set('hidden', hidden);
+  await db.set('groups', groups); await db.set('open', open);
+}
+
+const gid = () => 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+function groupButtons(a) {
+  const mine = groups.find(g => g.apps.includes(a.package));
+  let h = mine ? '<button class="row" data-act="ungroup">Remove from ' + esc(mine.name) + '</button>' : '';
+  for (const g of groups) if (g !== mine) h += '<button class="row" data-act="to:' + esc(g.id) + '">Add to ' + esc(g.name) + '</button>';
+  return h + '<button class="row" data-act="newgroup">New group\u2026</button>';
+}
+
+function groupSheet(g) {
+  $('sheet-body').innerHTML = '<h2>' + esc(g.name) + '</h2>' +
+    '<button class="row" data-act="rename">Rename</button>' +
+    '<button class="row" data-act="delete">Delete group (apps stay)</button>' +
+    '<button class="row" data-act="x" style="color:#888">Cancel</button>';
+  $('sheet').classList.add('on');
+  $('sheet-body').onclick = async e => {
+    const act = e.target.dataset && e.target.dataset.act;
+    if (!act) return;
+    $('sheet').classList.remove('on');
+    if (act === 'rename') { const n = (prompt('Group name', g.name) || '').trim(); if (n) g.name = n.slice(0, 40); }
+    if (act === 'delete') { groups = groups.filter(x => x !== g); open = open.filter(i => i !== g.id); }
+    if (act !== 'x') { await save(); draw(); }
+  };
+}
+
+function sheet(a) {
+  const isPin = pinned.includes(a.package), isHid = hidden.includes(a.package);
+  $('sheet-body').innerHTML = '<h2>' + esc(a.label) + '</h2>' +
+    '<button class="row" data-act="pin">' + (isPin ? 'Unpin' : 'Pin to top') + '</button>' +
+    groupButtons(a) +
+    '<button class="row" data-act="hide">' + (isHid ? 'Show in the list' : 'Hide (find it by search)') + '</button>' +
+    '<button class="row" data-act="x" style="color:#888">Cancel</button>';
+  $('sheet').classList.add('on');
+  $('sheet-body').onclick = async e => {
+    const act = e.target.dataset && e.target.dataset.act;
+    if (!act) return;
+    if (act === 'ungroup') groups.forEach(g => { g.apps = g.apps.filter(p => p !== a.package); });
+    if (act.startsWith('to:') || act === 'newgroup') {
+      let g = act === 'newgroup' ? null : groups.find(x => x.id === act.slice(3));
+      if (act === 'newgroup') {
+        const n = (prompt('Group name') || '').trim();
+        if (!n) { $('sheet').classList.remove('on'); return; }
+        g = { id: gid(), name: n.slice(0, 40), apps: [] }; groups.push(g);
+      }
+      groups.forEach(x => { x.apps = x.apps.filter(p => p !== a.package); });
+      if (g) { g.apps.push(a.package); if (!open.includes(g.id)) open.push(g.id); }
+    }
+    if (act === 'pin') pinned = isPin ? pinned.filter(p => p !== a.package) : pinned.concat(a.package);
+    if (act === 'hide') {
+      hidden = isHid ? hidden.filter(p => p !== a.package) : hidden.concat(a.package);
+      if (!isHid) pinned = pinned.filter(p => p !== a.package);
+    }
+    $('sheet').classList.remove('on');
+    if (act !== 'x') { await save(); draw(); }
+  };
+}
+
+function launch(pkg) {
+  window.__ShelfLauncher.drawerLaunch(pkg).catch(e => alert(e.message || e));
+}
+
+let holdTimer = null, held = false;
+const list = $('list');
+function grpFor(el) { const b = el.closest && el.closest('[data-grp]'); return b && groups.find(g => g.id === b.dataset.grp); }
+function appFor(el) { const b = el.closest && el.closest('[data-pkg]'); return b && apps.find(a => a.package === b.dataset.pkg); }
+list.addEventListener('touchstart', e => {
+  const a = appFor(e.target), g = grpFor(e.target); held = false;
+  if (a) holdTimer = setTimeout(() => { held = true; sheet(a); }, 500);
+  else if (g) holdTimer = setTimeout(() => { held = true; groupSheet(g); }, 500);
+}, { passive: true });
+['touchend', 'touchmove', 'touchcancel'].forEach(t => list.addEventListener(t, () => clearTimeout(holdTimer), { passive: true }));
+list.addEventListener('contextmenu', e => {
+  const a = appFor(e.target), g = grpFor(e.target);
+  if (a || g) { e.preventDefault(); held = true; a ? sheet(a) : groupSheet(g); }
+});
+list.addEventListener('click', e => {
+  if (e.target.id === 'fold') { showHidden = !showHidden; draw(); return; }
+  if (held) { held = false; return; }
+  const g = grpFor(e.target);
+  if (g) { open = open.includes(g.id) ? open.filter(i => i !== g.id) : open.concat(g.id); save(); draw(); return; }
+  const a = appFor(e.target);
+  if (a) launch(a.package);
+});
+$('sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('sheet').classList.remove('on'); });
+$('q').addEventListener('input', draw);
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter' && shown[0]) { e.preventDefault(); launch(shown[0].package); } });
+window.__shelfBack = () => {
+  if ($('sheet').classList.contains('on')) { $('sheet').classList.remove('on'); return true; }
+  if ($('q').value) { $('q').value = ''; draw(); return true; }
+  return false;
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+load();
+</script>
+</body>
+</html>

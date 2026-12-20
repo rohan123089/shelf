@@ -35,6 +35,12 @@
     <a class="row-link" href="apps/manual.html"><span><b>What tools can do</b><small>Capabilities, and prompts for an AI</small></span></a>
   </nav>
 
+  <h2 class="label">Phone apps</h2>
+  <nav class="menu">
+    <a class="row-link" href="apps/drawer.html"><span><b>App list</b><small>Plain A to Z list of your phone's apps, with search</small></span></a>
+    <button class="row-link" id="home-toggle" type="button" hidden><span><b id="home-title">Use Shelf as my home screen</b><small id="home-sub"></small></span></button>
+  </nav>
+
   <h2 class="label">Phone and accounts</h2>
   <nav class="menu">
     <a class="row-link" href="apps/setup.html"><span><b>Connect</b><small>Permissions, accounts, keys, APIs, sync</small></span></a>
@@ -133,6 +139,36 @@ document.getElementById('close-settings').onclick = () => {
 };
 window.addEventListener('hashchange', showView);
 showView();
+
+/* ---------- Shelf as the home screen (opt-in) ---------- */
+async function drawHome() {
+  const L = window.__ShelfLauncher;
+  const btn = document.getElementById('home-toggle');
+  let st = null;
+  try { st = L && L.homeStatus ? await L.homeStatus() : null; } catch (_) {}
+  if (!st) return;           // plain browser or an older build
+  btn.hidden = false;
+  document.getElementById('home-title').textContent =
+    st.enabled ? 'Stop using Shelf as my home screen' : 'Use Shelf as my home screen';
+  document.getElementById('home-sub').textContent = st.isDefault
+    ? 'Shelf is your home screen. Home opens the app list.'
+    : st.enabled ? 'Offered to Android. Pick Shelf in the screen that opens, or turn this off.'
+                 : 'Off. Your current home screen stays as it is.';
+  btn.onclick = async () => {
+    try {
+      if (st.enabled) {
+        if (st.isDefault) await L.homeChoose();      // switch back first, then turn off
+        else await L.homeEnable(false);
+      } else {
+        await L.homeEnable(true);
+        await L.homeChoose();
+      }
+    } catch (e) { document.getElementById('note').textContent = e.message || String(e); }
+    drawHome();
+  };
+}
+window.addEventListener('focus', drawHome);
+drawHome();
 
 async function drawRail() {
   const summaries = await Store.summaries();
