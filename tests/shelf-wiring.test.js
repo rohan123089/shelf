@@ -289,7 +289,7 @@ describe('Shell screens and examples are well-formed', () => {
 
   it('index.html Settings menu links all point at a real file', () => {
     const html = read('www/index.html');
-    const files = [...html.matchAll(/<a class="row-link" href="([^"]+)"/g)].map(m => m[1]);
+    const files = [...html.matchAll(/<a class="row-link"[^>]*?\shref="([^"]+)"/g)].map(m => m[1]);
     assert.ok(files.length >= 4, 'found ' + files.length + ' menu links');
     for (const f of files) assert.ok(fs.existsSync(path.join(ROOT, 'www', f)), f + ' missing');
   });
