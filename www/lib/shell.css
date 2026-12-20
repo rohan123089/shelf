@@ -24,6 +24,13 @@
   --sans: "Archivo", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "Roboto Mono", Menlo, Consolas, monospace;
 
+  /* Safe-area insets: the browser's env() where it exists, else the values Capacitor
+     injects as CSS variables. Only a top-level page sees either; frames get 0. */
+  --sat: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  --sab: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+  --sal: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
+  --sar: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
+
   --pad: 20px;
   --radius: 3px;
   --radius-lg: 18px;
@@ -59,7 +66,7 @@ html, body {
 }
 
 body {
-  padding: max(24px, env(safe-area-inset-top)) var(--pad) calc(40px + env(safe-area-inset-bottom));
+  padding: max(24px, var(--sat)) var(--pad) calc(40px + var(--sab));
   max-width: 640px;
   margin: 0 auto;
   min-height: 100vh;
@@ -301,7 +308,7 @@ main { transition: opacity 180ms ease; }
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(18px + env(safe-area-inset-bottom));
+  bottom: calc(18px + var(--sab));
   z-index: 30;
   width: max-content;
   max-width: min(92vw, 560px);
@@ -694,7 +701,7 @@ button.back { background: none; border: 0; cursor: pointer; }
 
 .escape {
   position: fixed;
-  top: max(2px, env(safe-area-inset-top));
+  top: max(2px, var(--sat));
   left: 50%;
   z-index: 20;
   transform: translateX(-50%);
@@ -723,7 +730,7 @@ button.back { background: none; border: 0; cursor: pointer; }
 
 .escape-bar {
   position: fixed;
-  top: max(2px, env(safe-area-inset-top));
+  top: max(2px, var(--sat));
   left: 50%;
   z-index: 21;
   transform: translateX(-50%);
@@ -861,7 +868,7 @@ body.screen[data-dir="back"] .step.show { animation-name: step-back; }
   bottom: 0;
   z-index: 5;
   margin: 22px calc(var(--pad) * -1) 0;
-  padding: 14px var(--pad) calc(16px + env(safe-area-inset-bottom));
+  padding: 14px var(--pad) calc(16px + var(--sab));
   background: linear-gradient(to bottom, rgba(220, 229, 224, 0), var(--drape) 34%);
 }
 .screen .nav .btn { min-height: 46px; }

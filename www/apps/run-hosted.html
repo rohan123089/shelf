@@ -14,12 +14,15 @@
   #frame { opacity: 0; transition: opacity 240ms ease; }
   #frame.ready { opacity: 1; }
   #frame {
-    display: block; position: fixed; inset: 0;
-    width: 100%; height: 100%; border: 0; background: #DCE5E0;
+    display: block; position: fixed;
+    inset: var(--sat) var(--sar) var(--sab) var(--sal);
+    width: calc(100% - var(--sal) - var(--sar));
+    height: calc(100% - var(--sat) - var(--sab));
+    border: 0; background: #DCE5E0;
   }
   .miss {
     padding: 24px 20px;
-    padding-top: max(24px, env(safe-area-inset-top));
+    padding-top: max(24px, var(--sat));
     font-family: system-ui, sans-serif;
     font-size: 14px; color: #5E7069; background: #DCE5E0; min-height: 100%;
   }

@@ -441,8 +441,7 @@
     const guard = o.guardJs ? '<script>' + noClose(o.guardJs, 'script') + '</' + 'script>' : '';
     const css = '<style>' + noClose(o.css, 'style') + '</style>' +
       '<style>html,body{max-width:none!important;margin:0!important;' +
-      'padding:env(safe-area-inset-top) env(safe-area-inset-right) ' +
-      'env(safe-area-inset-bottom) env(safe-area-inset-left)!important;min-height:100%;}</style>' +
+      'padding:0!important;min-height:100%;}</style>' +
       fitSnippet();
     return csp + guestScript(o.shape, o) + (o.extraScript || '') + guard + css + (o.html || '');
   }

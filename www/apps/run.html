@@ -21,15 +21,15 @@
   #frame {
     display: block;
     position: fixed;
-    inset: 0;
-    width: 100%;
-    height: 100%;
+    inset: var(--sat) var(--sar) var(--sab) var(--sal);
+    width: calc(100% - var(--sal) - var(--sar));
+    height: calc(100% - var(--sat) - var(--sab));
     border: 0;
     background: #DCE5E0;
   }
   .miss {
     padding: 24px 20px;
-    padding-top: max(24px, env(safe-area-inset-top));
+    padding-top: max(24px, var(--sat));
     font-family: system-ui, sans-serif;
     font-size: 15px;
     line-height: 1.6;
@@ -236,8 +236,7 @@ function wireEscape() {
   const css =
     '<link rel="stylesheet" href="../lib/shell.css">' +
     '<style>html,body{max-width:none!important;margin:0!important;' +
-    'padding:env(safe-area-inset-top) env(safe-area-inset-right) ' +
-    'env(safe-area-inset-bottom) env(safe-area-inset-left)!important;' +
+    'padding:0!important;' +
     'min-height:100%;}</style>' +
     (window.ToolRPC && ToolRPC.fitSnippet ? ToolRPC.fitSnippet() : '');
 
