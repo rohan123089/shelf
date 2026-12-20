@@ -14,7 +14,7 @@
 :root {
   --drape:    #DCE5E0;
   --drape-in: #CBD8D1;
-  --card:     #FBFCFB;
+  --card:     #FCFDFB;
   --ink:      #16211C;
   --deep:     #123A33;
   --muted:    #5E7069;
@@ -26,6 +26,8 @@
 
   --pad: 20px;
   --radius: 3px;
+  --radius-lg: 18px;
+  --ease: cubic-bezier(.2, .7, .3, 1);
 }
 
 @font-face {
@@ -43,6 +45,10 @@
 
 * { box-sizing: border-box; }
 
+/* shell pages are softer than the tool-facing defaults */
+.screen { --radius: 12px; }
+
+html { background: var(--drape); }
 html, body {
   margin: 0;
   background: var(--drape);
@@ -68,6 +74,18 @@ body {
   padding-bottom: 14px;
   border-bottom: 1.5px solid var(--deep);
   margin-bottom: 4px;
+  position: relative;
+}
+/* the one red tab: Shelf's mark, on every shell page */
+.screen .mast::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -1.5px;
+  width: 38px;
+  height: 5px;
+  border-radius: 0 0 3px 3px;
+  background: var(--tab);
 }
 
 .mast h1 {
@@ -207,7 +225,6 @@ body {
   color: var(--ink);
   background: color-mix(in srgb, var(--hue) 13%, var(--card));
   border: 1px solid color-mix(in srgb, var(--hue) 28%, var(--line));
-  background-image: linear-gradient(160deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 55%);
   box-shadow: 0 1px 0 rgba(18, 58, 51, .05), 0 8px 16px -10px rgba(18, 58, 51, .32);
   -webkit-user-select: none;
   user-select: none;
@@ -239,7 +256,6 @@ body {
   display: grid;
   place-items: center;
   border-radius: 14px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 4px 8px -4px color-mix(in srgb, var(--hue) 70%, transparent);
   background: var(--hue);
   color: var(--ink-on, #fff);
   font-size: 19px;
@@ -257,7 +273,6 @@ body {
   box-shadow: none;
   color: var(--muted);
 }
-.box.add { background-image: none; }
 .box.add .badge { background: var(--drape-in); color: var(--deep); font-size: 24px; font-weight: 600; box-shadow: none; }
 .box.add b { color: var(--deep); }
 .box.add:active { background-color: color-mix(in srgb, var(--drape-in) 50%, transparent); }
@@ -705,6 +720,135 @@ button.back { background: none; border: 0; cursor: pointer; }
   cursor: pointer;
 }
 .escape-bar button:disabled { opacity: 0.6; cursor: default; }
+
+/* ============================================================
+   Character, kept honest: the one red tab marks every shell page,
+   shapes are soft, icons only where they help you find a row, and
+   copy says what is actually true. No skeuomorphic props.
+   ============================================================ */
+
+/* greeting on Home */
+.mast.home { align-items: center; }
+.hello {
+  margin: 0 0 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* settings rows wear a small badge, like the tiles do */
+.row-link > span { flex: 1; min-width: 0; }
+.row-link[data-i]::before {
+  content: "";
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background-color: color-mix(in srgb, var(--h, var(--deep)) 16%, var(--card));
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 20px;
+}
+.row-link[data-i] { justify-content: flex-start; gap: 14px; }
+.row-link[data-i]::after { margin-left: auto; }
+.menu { border-radius: 16px; box-shadow: 0 8px 18px -14px rgba(18, 58, 51, .45); }
+/* softer, friendlier controls */
+.screen .btn, .screen .acts a, .screen .acts button, .screen .conn button, .screen .tool button { border-radius: 10px; }
+.screen .btn, .screen .acts a, .screen .acts button, .screen .conn button, .screen .tool button, .screen .mode, .screen .chip {
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 140ms var(--ease), box-shadow 140ms ease;
+  touch-action: manipulation;
+}
+.screen .btn:active, .screen .acts a:active, .screen .acts button:active, .screen .mode:active, .screen .chip:active { transform: scale(.97); }
+.screen .btn.primary { box-shadow: 0 8px 14px -10px rgba(18, 58, 51, .8); }
+.screen .chip { border-radius: 999px; padding-left: 14px; padding-right: 14px; }
+.screen .mode { border-radius: 10px; }
+.screen .state { border-radius: 999px; padding: 3px 9px; }
+.screen code { border-radius: 5px; }
+.screen .card, .screen details.adv, .screen details.more, .screen .file, .screen .cap, .screen .tool, .screen .preview {
+  box-shadow: 0 8px 16px -14px rgba(18, 58, 51, .5);
+}
+.screen pre, .screen .draft { border-radius: 10px; }
+.screen .warn { border-radius: 0 var(--radius) var(--radius) 0; background: color-mix(in srgb, var(--tab) 6%, transparent); }
+
+/* inputs: a calm ring instead of a hard outline */
+.screen input:not([type=checkbox]):not([type=file]),
+.screen select,
+.screen textarea { transition: border-color 140ms ease, box-shadow 140ms ease; }
+.screen input:focus-visible, .screen select:focus-visible, .screen textarea:focus-visible {
+  outline: none;
+  border-color: var(--deep);
+  box-shadow: 0 0 0 3px rgba(18, 58, 51, .13);
+}
+
+/* disclosure rows: a chevron that turns, content that eases in */
+.screen details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  list-style: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.screen details > summary::-webkit-details-marker { display: none; }
+.screen details > summary > i { margin-left: auto; }
+.screen details > summary::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: -3px 2px 0 12px;
+  border-right: 1.8px solid var(--muted);
+  border-bottom: 1.8px solid var(--muted);
+  transform: rotate(45deg);
+  transition: transform 220ms var(--ease);
+}
+.screen details > summary:not(:has(> i))::after { margin-left: auto; }
+.screen details[open] > summary::after { transform: rotate(225deg); margin-top: 3px; }
+.screen details[open] > :not(summary) { animation: view-fade 240ms ease-out both; }
+
+/* pages ease in as they open: header first, then the rest, once */
+:where(body.screen) > :not(main):not(.toast):not(script):not(style):not([hidden]) {
+  animation: page-in 440ms var(--ease) backwards;
+}
+:where(body.screen) > :nth-child(2) { animation-delay: 30ms; }
+:where(body.screen) > :nth-child(3) { animation-delay: 60ms; }
+:where(body.screen) > :nth-child(4) { animation-delay: 90ms; }
+:where(body.screen) > :nth-child(n+5) { animation-delay: 120ms; }
+@keyframes page-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* welcome tour: steps slide, progress fills, nav stays put */
+.screen .dots i { transition: background-color 260ms ease; }
+.screen .step.show { animation: step-fwd 320ms var(--ease) both; }
+body.screen[data-dir="back"] .step.show { animation-name: step-back; }
+@keyframes step-fwd  { from { opacity: 0; transform: translateX(26px); }  to { opacity: 1; transform: none; } }
+@keyframes step-back { from { opacity: 0; transform: translateX(-26px); } to { opacity: 1; transform: none; } }
+.screen .nav {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin: 22px calc(var(--pad) * -1) 0;
+  padding: 14px var(--pad) calc(16px + env(safe-area-inset-bottom));
+  background: linear-gradient(to bottom, rgba(220, 229, 224, 0), var(--drape) 34%);
+}
+.screen .nav .btn { min-height: 46px; }
+.screen .nav .btn:not(.ghost):last-child { background: var(--deep); color: var(--drape); border-color: var(--deep); box-shadow: 0 8px 14px -10px rgba(18, 58, 51, .8); }
+
+.row-link[data-i="files"] { --h: #3D6B8E; }
+.row-link[data-i="files"]::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23123A33' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/%3E%3C/svg%3E"); }
+.row-link[data-i="manual"] { --h: #6B5B95; }
+.row-link[data-i="manual"]::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23123A33' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'/%3E%3C/svg%3E"); }
+.row-link[data-i="connect"] { --h: #1F6F63; }
+.row-link[data-i="connect"]::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23123A33' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5'/%3E%3C/svg%3E"); }
+.row-link[data-i="activity"] { --h: #C45C26; }
+.row-link[data-i="activity"]::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23123A33' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h4l3-8 4 16 3-8h4'/%3E%3C/svg%3E"); }
+.row-link[data-i="backup"] { --h: #5A6B4E; }
+.row-link[data-i="backup"]::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23123A33' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12m0 0l-4-4m4 4l4-4M4 20h16'/%3E%3C/svg%3E"); }
+.row-link[data-i="restore"] { --h: #8B5A2B; }
+.row-link[data-i="restore"]::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23123A33' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15V3m0 0L8 7m4-4l4 4M4 20h16'/%3E%3C/svg%3E"); }
+.row-link[data-i="update"] { --h: #B23A32; }
+.row-link[data-i="update"]::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23123A33' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7'/%3E%3C/svg%3E"); }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }

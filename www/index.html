@@ -10,8 +10,11 @@
 
 <!-- ============ HOME: tools as boxes ============ -->
 <main id="home">
-  <header class="mast">
-    <h1>Shelf</h1>
+  <header class="mast home">
+    <div>
+      <p class="hello" id="hello"></p>
+      <h1>Shelf</h1>
+    </div>
     <button class="gear" id="open-settings" type="button" aria-label="Settings"></button>
   </header>
 
@@ -31,25 +34,25 @@
 
   <h2 class="label first">Tools</h2>
   <nav class="menu">
-    <a class="row-link" href="apps/loader.html"><span><b>My files</b><small>Add, update or remove tools</small></span></a>
-    <a class="row-link" href="apps/manual.html"><span><b>What tools can do</b><small>Capabilities, and prompts for an AI</small></span></a>
+    <a class="row-link" data-i="files" href="apps/loader.html"><span><b>My files</b><small>Add, update or remove tools</small></span></a>
+    <a class="row-link" data-i="manual" href="apps/manual.html"><span><b>What tools can do</b><small>Capabilities, and prompts for an AI</small></span></a>
   </nav>
 
   <h2 class="label">Phone and accounts</h2>
   <nav class="menu">
-    <a class="row-link" href="apps/setup.html"><span><b>Connect</b><small>Permissions, accounts, keys, APIs, sync</small></span></a>
-    <a class="row-link" href="apps/activity.html"><span><b>Activity</b><small>Everything Shelf reached, and where it went</small></span></a>
+    <a class="row-link" data-i="connect" href="apps/setup.html"><span><b>Connect</b><small>Permissions, accounts, keys, APIs, sync</small></span></a>
+    <a class="row-link" data-i="activity" href="apps/activity.html"><span><b>Activity</b><small>Everything Shelf reached, and where it went</small></span></a>
   </nav>
 
   <h2 class="label">Data</h2>
   <nav class="menu">
-    <button class="row-link" id="backup" type="button"><span><b>Back up</b><small>Save every tool’s data to one file</small></span></button>
-    <button class="row-link" id="restore" type="button"><span><b>Restore</b><small>Load a backup file</small></span></button>
+    <button class="row-link" data-i="backup" id="backup" type="button"><span><b>Back up</b><small>Save every tool’s data to one file</small></span></button>
+    <button class="row-link" data-i="restore" id="restore" type="button"><span><b>Restore</b><small>Load a backup file</small></span></button>
   </nav>
 
   <h2 class="label">App</h2>
   <nav class="menu">
-    <button class="row-link" id="update" type="button"><span><b>Get update</b><small id="ver">Download the latest Shelf</small></span></button>
+    <button class="row-link" data-i="update" id="update" type="button"><span><b>Get update</b><small id="ver">Download the latest Shelf</small></span></button>
   </nav>
 </main>
 
@@ -117,6 +120,9 @@ async function drawBoxes() {
   const files = await Store.ns('_apps').get('files', []);
   document.getElementById('boxes').innerHTML = files.map(boxHtml).join('') +
     `<a class="box add" href="apps/loader.html"><span class="badge" aria-hidden="true">+</span><b>Add a tool</b><small>${files.length ? 'Or manage files' : 'Start here'}</small></a>`;
+  const day = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+  document.getElementById('hello').textContent =
+    day + ' \u00b7 ' + (files.length ? files.length + (files.length === 1 ? ' tool' : ' tools') : 'No tools yet');
 }
 
 /* ---------- home / settings ---------- */
@@ -161,6 +167,12 @@ async function drawRail() {
 }
 Store.on(msg => { if (msg.type === 'summary' || msg.type === 'restore') drawRail(); });
 
+/* a light haptic tick when you press a tile, row or button (where supported) */
+document.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse') return;
+  if (e.target.closest('.box, .row-link, .gear, .btn') && navigator.vibrate) navigator.vibrate(6);
+}, { passive: true });
+
 const note = document.getElementById('note');
 let noteTimer = 0;
 const say = t => {
@@ -192,12 +204,12 @@ document.getElementById('backup').onclick = async () => {
   try {
     const r = await Store.backup();
     if (r && typeof r === 'object' && r.native) {
-      say(`Saved ${r.name}. Use the menu that opened to put a copy in Downloads, Drive, or Files.`);
+      say(`Backup ready: ${r.name}. Use the share menu to save a copy to Downloads, Drive or Files.`);
     } else {
-      say(`Saved ${r} to your downloads.`);
+      say(`Backup saved to Downloads: ${r}`);
     }
   } catch (e) {
-    say(`Backup failed: ${e.message}`);
+    say(`Backup didn't finish: ${e.message}`);
   }
 };
 

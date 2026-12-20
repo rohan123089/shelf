@@ -86,8 +86,8 @@ function draw() {
 
   if (!rows.length) {
     log.innerHTML = `<p class="empty">
-      Nothing here yet.<br>
-      Every API call, calendar read and key use will land on this page.
+      No activity yet.<br>
+      Every API call, calendar read and key use is listed here, with where it went and how much.
     </p>`;
     return;
   }
@@ -133,13 +133,13 @@ document.getElementById('save').onclick = () => {
   a.href = URL.createObjectURL(blob);
   a.download = `shelf-activity-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
-  document.getElementById('note').textContent = 'Saved to your downloads.';
+  document.getElementById('note').textContent = 'Log saved to Downloads.';
 };
 
 document.getElementById('wipe').onclick = async () => {
   await Audit.clear();
   await load();
-  document.getElementById('note').textContent = 'Cleared.';
+  document.getElementById('note').textContent = 'Log cleared.';
 };
 </script>
 </body>

@@ -11,6 +11,8 @@
     overflow: hidden; background: #DCE5E0;
   }
   #frame[hidden] { display: none; }
+  #frame { opacity: 0; transition: opacity 240ms ease; }
+  #frame.ready { opacity: 1; }
   #frame {
     display: block; position: fixed; inset: 0;
     width: 100%; height: 100%; border: 0; background: #DCE5E0;
@@ -206,6 +208,15 @@ function wireEscape() {
   });
 
   frame.src = app.url;
+})();
+</script>
+<script>
+/* Fade the tool in once it has painted; never leave it hidden if load never fires. */
+(function () {
+  var f = document.getElementById('frame');
+  var show = function () { f.classList.add('ready'); };
+  f.addEventListener('load', show);
+  setTimeout(show, 1500);
 })();
 </script>
 </body>

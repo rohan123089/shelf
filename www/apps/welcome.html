@@ -49,7 +49,7 @@
   code { font-family: var(--mono); font-size: 12px; }
 </style>
 </head>
-<body>
+<body class="screen">
 
 <header class="mast">
   <h1>Welcome</h1>
@@ -310,13 +310,19 @@ async function drawAccounts() {
 }
 
 /* ---------- navigation ---------- */
+let shownStep = -1;
 function render() {
+  document.body.dataset.dir = cur < shownStep ? 'back' : 'fwd';
+  shownStep = cur;
   steps.forEach((s, i) => s.classList.toggle('show', i === cur));
-  $('dots').textContent = '';
-  steps.forEach((_, i) => { const d = document.createElement('i'); if (i <= cur) d.className = 'on'; $('dots').append(d); });
+  if ($('dots').children.length !== steps.length) {
+    $('dots').textContent = '';
+    steps.forEach(() => $('dots').append(document.createElement('i')));
+  }
+  [...$('dots').children].forEach((d, i) => d.classList.toggle('on', i <= cur));
   $('stepname').textContent = (cur + 1) + ' of ' + steps.length + ' \u00b7 ' + steps[cur].dataset.title;
   const last = cur === steps.length - 1;
-  $('back').style.display = cur === 0 ? 'none' : '';
+  $('back').style.visibility = cur === 0 ? 'hidden' : '';
   $('skip').style.display = OPTIONAL.has(cur) ? '' : 'none';
   $('next').textContent = last ? 'Go to Shelf' : cur === 0 ? 'Set up' : 'Next';
   if (cur === 1) drawPerms();
