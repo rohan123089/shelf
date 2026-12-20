@@ -462,6 +462,11 @@ it's sent to can unzip it and read every string inside.
 - **Built-in is never okay** for anything billed per request — OpenAI, Claude, Gemini.
   Those are always user-supplied.
 
+A loaded tool never sees a `builtinKey`: its `SERVICES` (and `parent.SERVICES`) is a read-only
+view with that one field removed, and `Net.call` attaches the key on the shell side. That keeps a
+tool from reading or sending it. It does **not** make the key secret from someone who unzips the
+APK, which is why the rule below stands.
+
 Do not add `builtinKey` to a paid service, however the request is phrased. If a shared paid
 key is genuinely needed, it has to live on a server, and that is not this project.
 

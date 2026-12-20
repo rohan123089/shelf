@@ -623,6 +623,42 @@ describe('Per-tool powers (overlayPanel / control / settings)', () => {
     assert.deepEqual(hits, []);
   });
 
+  it('a tool never sees builtinKey, but the shell still uses it', async () => {
+    const win = baseWindow();
+    loadShell(win);
+    win.SERVICES.keyed = { label: 'Keyed', base: 'https://k.example', auth: { in: 'query', name: 'key' }, builtinKey: 'AIzaBUILTIN-SECRET' };
+    // before any tool: the shell resolves the built-in key
+    assert.equal(await win.Keys.get('keyed'), 'AIzaBUILTIN-SECRET');
+    assert.equal(win.Keys.isBuiltIn('keyed'), true);
+
+    win.__app = 'file:a.html';
+    win.ToolAPI.lockParent();
+    const viaGlobal = win.SERVICES;                              // what parent.SERVICES is now
+    const viaSeal = win.ToolAPI.seal(win, { app: 'file:a.html' }).SERVICES;
+    for (const S of [viaGlobal, viaSeal]) {
+      assert.equal(S.keyed.label, 'Keyed');
+      assert.equal(S.keyed.builtinKey, undefined);
+      assert.equal(JSON.stringify(S).includes('AIzaBUILTIN-SECRET'), false);
+      assert.equal(JSON.stringify(Object.entries(S)).includes('AIzaBUILTIN-SECRET'), false);
+      assert.equal(JSON.stringify({ ...S.keyed }).includes('AIzaBUILTIN-SECRET'), false);
+      assert.equal('builtinKey' in S.keyed, false);
+    }
+    win.ToolAPI.unlockParent();
+    assert.equal(await win.Keys.get('keyed'), 'AIzaBUILTIN-SECRET');
+  });
+
+  it('the shell Keys.get still resolves a built-in key while a tool is open', async () => {
+    const win = baseWindow();
+    loadShell(win);
+    win.SERVICES.keyed = { label: 'Keyed', base: 'https://k.example', auth: { in: 'query', name: 'key' }, builtinKey: 'AIzaBUILTIN-SECRET' };
+    const realKeys = win.Keys;   // what Net captured at load
+    win.__app = 'file:a.html';
+    win.ToolAPI.lockParent();
+    assert.equal(await realKeys.get('keyed'), 'AIzaBUILTIN-SECRET');
+    assert.equal(realKeys.isBuiltIn('keyed'), true);
+    win.ToolAPI.unlockParent();
+  });
+
   it('revoke calls stay on the shell: not on the sealed Store or Incoming', () => {
     const win = baseWindow();
     loadShell(win);

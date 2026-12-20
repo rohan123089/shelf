@@ -19,8 +19,26 @@
     };
   }
 
+  // A service entry as a tool sees it: everything except the key baked into
+  // the app. Net.call attaches that key on the shell side (Keys captured the
+  // real SERVICES at load), so a tool never needs to read it.
+  const HIDDEN_SERVICE_FIELDS = ['builtinKey'];
+  const stripped = new WeakMap();
+  function toolEntry(svc) {
+    if (!svc || typeof svc !== 'object') return svc;
+    if (stripped.has(svc)) return stripped.get(svc);
+    const out = {};
+    for (const k of Object.keys(svc)) {
+      if (HIDDEN_SERVICE_FIELDS.indexOf(k) < 0) out[k] = svc[k];
+    }
+    const frozen = Object.freeze(out);
+    stripped.set(svc, frozen);
+    return frozen;
+  }
+
   function readOnlyServices(src) {
     return new Proxy(src || {}, {
+      get(target, prop) { return toolEntry(target[prop]); },
       set() {
         throw new Error('Tools cannot change SERVICES. Add a connection under Connect.');
       },

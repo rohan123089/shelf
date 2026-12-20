@@ -17,6 +17,11 @@
   // so a same-origin tool cannot reach Plugins (CapacitorHttp, SecureStorage, …).
   const CAP0 = window.Capacitor;
   const cap = () => CAP0 || window.Capacitor;
+  // The real SERVICES object, captured at load. While a tool is open the global
+  // is a read-only view that hides builtinKey from the tool; the shell still
+  // has to find that key to attach it to Net.call.
+  const SVC0 = window.SERVICES;
+  const realServices = () => SVC0 || window.SERVICES || {};
   const plugin = n => (cap() && cap().Plugins && cap().Plugins[n]) || null;
 
   /* ---- adapter over whichever secure-storage plugin is installed ----
@@ -69,7 +74,7 @@
     async get(serviceId) {
       const own = await vault.get(serviceId);
       if (own) return own;
-      const svc = (window.SERVICES || {})[serviceId];
+      const svc = realServices()[serviceId];
       return (svc && svc.builtinKey) || null;
     },
 
@@ -97,7 +102,7 @@
 
     /** True if this service works without the user doing anything. */
     isBuiltIn(serviceId) {
-      const svc = (window.SERVICES || {})[serviceId];
+      const svc = realServices()[serviceId];
       return !!(svc && svc.builtinKey);
     },
 
