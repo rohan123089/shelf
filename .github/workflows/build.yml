@@ -141,6 +141,9 @@ jobs:
 
           TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           UNSIGNED=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          # wire-ci-signing.py gives release a signingConfig, so Gradle names it app-release.apk;
+          # apksigner below replaces that signature with the real release key.
+          [ -f "$UNSIGNED" ] || UNSIGNED=android/app/build/outputs/apk/release/app-release.apk
 
           "$TOOLS/zipalign" -p -f 4 "$UNSIGNED" aligned.apk
           "$TOOLS/apksigner" sign \
