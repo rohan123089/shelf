@@ -75,6 +75,21 @@
   <button class="btn" id="pick">Add or update a tool</button>
   <button class="btn" id="gh-browse">Pick from GitHub</button>
 </div>
+
+<label>Add a file from GitHub</label>
+<p class="note" style="margin:4px 0 8px">
+  Paste a GitHub URL: open the file on github.com, copy the address from your browser
+  (it looks like <code>github.com/you/repo/blob/main/tool.html</code>), and paste it here.
+  Public files need no sign-in.
+</p>
+<input id="gh-url" placeholder="https://github.com/owner/repo/blob/main/tool.html" autocapitalize="off" spellcheck="false">
+<div class="strip" style="border:0; padding:0; margin-top:10px">
+  <button class="btn" id="gh-pull">Pull from URL</button>
+</div>
+<p class="note" style="margin:8px 0 0">
+  Tools you pulled get a <strong>Pull update</strong> button in the list below. It re-downloads
+  that file from GitHub and replaces your copy. Pulling again with the same name does the same.
+</p>
 <input type="file" id="file" accept=".html,text/html" hidden>
 
 <label>Open live site (Firebase / hosted app)</label>
@@ -100,16 +115,7 @@
   </div>
 </div>
 
-<details style="margin-top:16px">
-  <summary style="font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);cursor:pointer">
-    Paste a GitHub URL instead
-  </summary>
-  <label style="margin-top:10px">From GitHub URL</label>
-  <input id="gh-url" placeholder="https://github.com/owner/repo/blob/main/tool.html" autocapitalize="off" spellcheck="false">
-  <div class="strip" style="border:0; padding:0; margin-top:10px">
-    <button class="btn" id="gh-pull">Pull from URL</button>
-  </div>
-</details>
+
 
 <label>Or paste HTML</label>
 <input id="paste-name" placeholder="mytool.html" autocapitalize="off" spellcheck="false">

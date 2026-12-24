@@ -285,6 +285,7 @@
       repo: String(repo),
       path,
       ref: String(raw.ref || raw.branch || 'main'),
+      refDefault: !(raw.ref || raw.branch),
     };
   }
 
@@ -313,6 +314,7 @@
         owner: m[1],
         repo: m[2],
         ref: m[3] || 'main',
+        refDefault: !m[3],
         path: m[4].replace(/^\/+/, ''),
       };
     }
@@ -415,6 +417,26 @@
     }
   }
 
+  /** Say what GitHub meant, in words someone can act on. Other errors pass through. */
+  function githubProblem(err, src, ref) {
+    const st = err && err.status;
+    const where = src.owner + '/' + src.repo + '/' + src.path + ' (branch ' + ref + ')';
+    let msg = null;
+    if (st === 404) {
+      msg = "GitHub couldn't find " + where + '. Check the file path and the branch name. ' +
+        'If the repo is private, sign in first: Connect → Sign in with GitHub.';
+    } else if (st === 401 || st === 403) {
+      msg = 'GitHub refused ' + where + '. If the repo is private, sign in: Connect → Sign in with GitHub. ' +
+        "If you are signed in, your account may not have access, or GitHub's request limit is reached (wait a few minutes).";
+    } else if (st === 429) {
+      msg = 'GitHub says too many requests. Wait a minute, then try again.';
+    }
+    if (!msg) return err;
+    const e = new Error(msg);
+    e.status = st;
+    return e;
+  }
+
   /**
    * Fetch one file via the github service. Returns { html, name, source, sha }.
    * Private repos need Connect → GitHub (or a baked-in update token).
@@ -426,11 +448,27 @@
     }
     if (!window.Net) throw new Error('Net did not load.');
 
-    const data = await Net.call(
-      'github',
-      `/repos/${encodeURIComponent(src.owner)}/${encodeURIComponent(src.repo)}/contents/${encodeGithubPath(src.path)}`,
-      { params: { ref: src.ref || 'main' } }
-    );
+    const repoPath = `/repos/${encodeURIComponent(src.owner)}/${encodeURIComponent(src.repo)}`;
+    const getContents = (ref) =>
+      Net.call('github', `${repoPath}/contents/${encodeGithubPath(src.path)}`, { params: { ref } });
+
+    let ref = src.ref || 'main';
+    let data;
+    try {
+      data = await getContents(ref);
+    } catch (err) {
+      // No branch named? Older repos still use master. A branch you wrote is never swapped.
+      if (err && err.status === 404 && src.refDefault && ref === 'main') {
+        try {
+          data = await getContents('master');
+          ref = 'master';
+        } catch (err2) {
+          throw githubProblem(err2, src, 'main or master');
+        }
+      } else {
+        throw githubProblem(err, src, ref);
+      }
+    }
 
     if (Array.isArray(data)) {
       throw new Error('That path is a folder. Point at one .html file.');
@@ -438,8 +476,23 @@
     if (!data || data.type !== 'file') {
       throw new Error('Not a file on GitHub.');
     }
+    if (!data.content && data.sha) {
+      // The contents API leaves the body out over 1 MB; the blob API does not.
+      if (data.size && data.size > MAX) {
+        throw new Error(
+          'This file is ' + (data.size / 1048576).toFixed(1) + ' MB. Shelf takes HTML files under 2 MB. ' +
+          'Split out images or scripts, or keep the tool smaller.'
+        );
+      }
+      try {
+        const blob = await Net.call('github', `${repoPath}/git/blobs/${encodeURIComponent(data.sha)}`);
+        data = Object.assign({}, data, { content: blob && blob.content });
+      } catch (err) {
+        throw githubProblem(err, src, ref);
+      }
+    }
     if (!data.content) {
-      throw new Error('File is too large to pull this way (about 1 MB max). Keep the tool smaller.');
+      throw new Error('GitHub sent back an empty file. Check the path points at a real .html file.');
     }
 
     const html = decodeGithubContent(data.content);
@@ -451,7 +504,7 @@
     return {
       html,
       name,
-      source: { kind: 'github', owner: src.owner, repo: src.repo, path: src.path, ref: src.ref || 'main' },
+      source: { kind: 'github', owner: src.owner, repo: src.repo, path: src.path, ref },
       sha: data.sha || null,
     };
   }
@@ -547,7 +600,12 @@
     const apiPath = path
       ? `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodeGithubPath(path)}`
       : `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents`;
-    const data = await Net.call('github', apiPath, { params: { ref: branch } });
+    let data;
+    try {
+      data = await Net.call('github', apiPath, { params: { ref: branch } });
+    } catch (err) {
+      throw githubProblem(err, { owner, repo, path: path || '(top folder)' }, branch);
+    }
 
     if (!Array.isArray(data)) {
       if (data && data.type === 'file' && /\.html?/i.test(data.name || '')) {
