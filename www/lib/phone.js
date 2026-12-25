@@ -20,7 +20,18 @@
   // so a same-origin tool cannot reach Plugins (CapacitorHttp, SecureStorage, …).
   const CAP0 = window.Capacitor;
   const cap = () => CAP0 || window.Capacitor;
-  const plugin = name => (cap() && cap().Plugins && cap().Plugins[name]) || null;
+
+  // The real Capacitor object, held privately. While a tool is open the page-level
+  // window.Capacitor is a facade with no nativePromise, and Capacitor's plugin proxies
+  // look that up at call time ("w.Capacitor.nativePromise is not a function"). Call the
+  // captured real bridge directly so shell code keeps working and tools stay sealed.
+  const viaReal = (name, p) => (!p || !CAP0 || typeof CAP0.nativePromise !== 'function') ? p : new Proxy(p, {
+    get: (t, k) => (typeof t[k] === 'function' && !/^(addListener|removeListener|removeAllListeners)$/.test(String(k)))
+      ? (o) => CAP0.nativePromise(name, String(k), o)
+      : (typeof t[k] === 'function' ? t[k].bind(t) : t[k]),
+  });
+  const nativeHttp = (p) => viaReal('CapacitorHttp', p);
+  const plugin = name => viaReal(name, (cap() && cap().Plugins && cap().Plugins[name]) || null);
   const isNative = !!(cap() && cap().isNativePlatform && cap().isNativePlatform());
   // Capture before ToolAPI hides the global adapter from same-origin tools.
   const keyVault = window.__ShelfKeyVault || window.Keys || null;
@@ -2348,7 +2359,7 @@
   const UPDATE_REPO = 'rohan123089/shelf';
 
   function httpPlugin() {
-    return (cap() && cap().Plugins && cap().Plugins.CapacitorHttp) || null;
+    return nativeHttp(cap() && cap().Plugins && cap().Plugins.CapacitorHttp) || null;
   }
 
   function installPlugin() {
