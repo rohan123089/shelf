@@ -79,6 +79,23 @@ function loadNetHarness(opts = {}) {
     },
   };
 
+  // opts.realBridge: model the device. The plugin proxy only works while window.Capacitor
+  // is the real object; once ToolAPI swaps in the facade it throws, as on the phone.
+  if (opts.realBridge) {
+    const real = win.Capacitor;
+    const proxy = real.Plugins.CapacitorHttp;
+    real.nativePromise = async (plugin, method, req) => {
+      if (plugin !== 'CapacitorHttp') throw new Error('unexpected plugin ' + plugin);
+      return proxy[method](req);
+    };
+    real.Plugins.CapacitorHttp = {
+      async request(req) {
+        if (win.Capacitor !== real) throw new Error('w.Capacitor.nativePromise is not a function');
+        return proxy.request(req);
+      },
+    };
+  }
+
   // Avoid real Guard patching; Net uses CapacitorHttp when present.
   win.fetch = async () => ({ ok: true, text: async () => '{}', json: async () => ({}) });
 
