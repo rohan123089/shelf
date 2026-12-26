@@ -4,6 +4,18 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadNetHarness, toolServices } = require('./helpers/net');
 
+describe('Net.call while a tool is open', () => {
+  it('still reaches the network after window.Capacitor is swapped for the facade', async () => {
+    const { win, calls, waitConnections } = loadNetHarness({ realBridge: true });
+    await waitConnections();
+    await win.Keys.set('openai', 'sk-test-openai');
+    win.Capacitor = Object.freeze({ Plugins: Object.freeze({}) });
+    await win.Net.call('openai', '/models', { method: 'GET' });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://api.openai.com/v1/models');
+  });
+});
+
 describe('Net.call wiring (mocked HTTP)', () => {
   it('attaches Bearer header keys (openai)', async () => {
     const { win, calls, waitConnections } = loadNetHarness();

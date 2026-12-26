@@ -17,7 +17,14 @@
   // so a same-origin tool cannot reach Plugins (CapacitorHttp, SecureStorage, …).
   const CAP0 = window.Capacitor;
   const cap = () => CAP0 || window.Capacitor;
-  const plugin = n => (cap() && cap().Plugins && cap().Plugins[n]) || null;
+  // While a tool is open, window.Capacitor is a facade with no nativePromise, which the
+  // plugin proxies look up at call time. Route shell plugin calls through the real bridge.
+  const viaReal = (name, p) => (!p || !CAP0 || typeof CAP0.nativePromise !== 'function') ? p : new Proxy(p, {
+    get: (t, k) => (typeof t[k] === 'function' && !/^(addListener|removeListener|removeAllListeners)$/.test(String(k)))
+      ? (o) => CAP0.nativePromise(name, String(k), o)
+      : (typeof t[k] === 'function' ? t[k].bind(t) : t[k]),
+  });
+  const plugin = n => viaReal(n, (cap() && cap().Plugins && cap().Plugins[n]) || null);
 
   /* ---- adapter over whichever secure-storage plugin is installed ----
      If the plugin's API ever shifts, this is the only place to fix. */
