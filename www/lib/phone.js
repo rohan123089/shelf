@@ -2821,8 +2821,9 @@
   /* ---------- Android hardware back ----------
      Without this, the system button does nothing useful (or exits).
      A page may claim the button with window.__shelfBack — the runners
-     do, because an iframe's navigations pile up in this window's
-     history and back would walk through them instead of leaving.
+     do: they hand it to the tool inside the frame (see frameBack in
+     tool-rpc.js) and always report it handled, so back never leaves a
+     tool; only Shelf's own control does.
      Otherwise: history back when there is history; leave an app page
      for the home screen; on home, leave the app. */
   function onHome() {
