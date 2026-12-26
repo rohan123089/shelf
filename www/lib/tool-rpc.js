@@ -405,6 +405,65 @@
     );
   }
 
+  /* Runs INSIDE the tool frame (inlined via toString). The system back button belongs to
+     the tool: the shell posts it in and this walks back through whatever the tool can go
+     back from, most specific first, and otherwise does nothing. It never leaves the tool;
+     only Shelf's own control (the grab bar) does that.
+       1. a "shelfback" event the tool can claim (preventDefault)
+       2. an open <dialog>
+       3. history this document created itself (hash steps), never an earlier entry
+       4. an on-screen back or close control: [data-shelf-back], [data-back], #back, .back,
+          aria-label/title "Back" or "Close", or a button that reads Back / Close / <- / x   */
+  function frameBack() {
+    // Only history THIS document made counts. The frame's session history can still hold the
+    // previous tool's entries, so "can go back" must never mean "any earlier entry".
+    var nav = window.navigation, hasNav = !!(nav && nav.currentEntry);
+    var baseIdx = hasNav ? nav.currentEntry.index : 0;
+    var depth = 0, going = false, loaded = false;
+    addEventListener('load', function () { setTimeout(function () { loaded = true; }, 0); });
+    addEventListener('hashchange', function () {
+      if (going) { going = false; if (depth > 0) depth--; }
+      else if (loaded) depth++;           // before load a hash change is a replace, not a step
+    });
+    addEventListener('message', function (e) {
+      if (e.source !== parent || !e.data || e.data.__shelfBack !== 1) return;
+      if (dispatchEvent(new Event('shelfback', { cancelable: true })) === false) return;
+      try {
+        var dlg = document.querySelector('dialog[open]');
+        if (dlg && dlg.close) { dlg.close(); return; }
+      } catch (_) {}
+      try {
+        if (hasNav ? nav.currentEntry.index > baseIdx : depth > 0) {
+          going = true; setTimeout(function () { going = false; }, 400);
+          history.back();
+          return;
+        }
+      } catch (_) {}
+      try {
+        var usable = function (el) {
+          if (el.disabled) return false;
+          var r = el.getBoundingClientRect(), s = getComputedStyle(el);
+          if (!(r.width > 0 && r.height > 0) || s.visibility === 'hidden') return false;
+          // a link that would navigate away is not a "back" inside the tool
+          var h = el.tagName === 'A' ? el.getAttribute('href') : null;
+          return !(h && !/^(#|javascript:)/i.test(h));
+        };
+        var tryClick = function (list) {
+          for (var i = list.length - 1; i >= 0; i--) if (usable(list[i])) { list[i].click(); return true; }
+          return false;
+        };
+        var sels = ['[data-shelf-back]', '[data-back]', '#back', '.back',
+          '[aria-label="Back" i]', '[title="Back" i]', '[aria-label="Close" i]', '[title="Close" i]'];
+        for (var k = 0; k < sels.length; k++) if (tryClick(document.querySelectorAll(sels[k]))) return;
+        var words = /^(\u2190|\u2039|\u2190 back|\u2039 back|back|close|\u00d7|\u2715)$/i;
+        var all = [].filter.call(document.querySelectorAll('button,a,[role=button]'), function (el) {
+          return words.test((el.textContent || '').trim());
+        });
+        tryClick(all);
+      } catch (_) {}
+    });
+  }
+
   /* Fit, adapt and back: a tool owns the whole screen, so make sure its page fits it.
      CSS keeps media and wide blocks inside the width; the script shrinks a
      page that is still wider than the screen (a desktop-width layout) to fit,
@@ -423,15 +482,7 @@
       'addEventListener("load",function(){fit();setTimeout(fit,400);' +
       'if(window.ResizeObserver&&document.body)new ResizeObserver(later).observe(document.body);});' +
       'addEventListener("resize",later);addEventListener("orientationchange",later);' +
-      /* The system back button belongs to the tool, not to Shelf: the shell posts it in.
-         A tool can listen for "shelfback" (preventDefault to claim it, e.g. to close a
-         dialog); otherwise, if the tool has moved by hash or pushState, go back one step.
-         It never leaves the tool - only Shelf's own back control does that. */
-      'addEventListener("message",function(e){' +
-      'if(e.source!==parent||!e.data||e.data.__shelfBack!==1)return;' +
-      'var ev=new Event("shelfback",{cancelable:true});' +
-      'if(dispatchEvent(ev)===false)return;' +
-      'if(location.hash||history.state!==null)history.back();});' +
+      '(' + frameBack.toString() + ')();' +
       '})();</' + 'script>'
     );
   }

@@ -245,10 +245,20 @@ configure the hub key under Connect → Sync.
 **Getting back out.** A tool owns the whole screen, so the runner keeps one piece of
 chrome: a hairline grab bar at the top edge that fades until you look for it. Tap it and
 a small pill offers **← Shelf** (on a live site, also **Browser** and **Google**); the
-pill closes itself. Android's back button leaves the tool too — the runner claims it with
-`window.__shelfBack`, because the tool's own navigations pile up in the window's history
-and plain back would walk through them instead of leaving. A loaded tool does **not** need
-its own back link.
+pill closes itself. That is the only way out. Android's back button stays inside the
+tool: Shelf sends it to the tool, which handles it in this order — (1) a `shelfback` event
+you can claim with `e.preventDefault()`; (2) an open `<dialog>` is closed; (3) the tool's own
+hash or `pushState` history steps back; (4) a visible on-screen back or close control is
+clicked (`[data-shelf-back]`, `[data-back]`, `#back`, `.back`, `aria-label`/`title` of "Back"
+or "Close", or a button reading Back, Close, ← or ×). If none applies, back does nothing.
+A tool with several screens should either mark its back control `data-shelf-back` or listen
+for `shelfback`:
+
+```js
+addEventListener('shelfback', e => { if (screen !== 'home') { e.preventDefault(); show('home'); } });
+```
+
+A tool does **not** need a link back to Shelf.
 
 Adding a file with the **same name** replaces the existing tool in place (same id). Use
 **Update** on a row, or **Add or update**, so you do not collect duplicates.

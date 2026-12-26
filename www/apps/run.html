@@ -111,6 +111,15 @@ function wireEscape() {
 
   // Nailed down: the tool shares this origin and must not be able to
   // unhook the exit.
+  // Back-trap: a tool's own history (or a stray history.back from the frame) can only
+  // ever walk down to this entry, never past it to Shelf. Landing on it re-arms it, so the
+  // system back button can never take the run page itself away.
+  const TRAP = { shelfTrap: 1 };
+  try { history.pushState(TRAP, '', '#tool'); } catch (_) {}
+  window.addEventListener('popstate', e => {
+    if (!(e.state && e.state.shelfTrap)) { try { history.pushState(TRAP, '', '#tool'); } catch (_) {} }
+  });
+
   const back = () => {
     try { document.getElementById('frame').contentWindow.postMessage({ __shelfBack: 1 }, '*'); } catch (_) {}
     return true;   // handled: stay in the tool
