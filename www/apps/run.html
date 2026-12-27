@@ -17,6 +17,13 @@
   }
   #frame[hidden] { display: none; }
   #frame { opacity: 0; transition: opacity 240ms ease; }
+  /* The strips behind the status and navigation bars take the tool's own colour at its
+     top and bottom edge (reported by the tool frame), so the phone's bars match the tool. */
+  html { background: var(--bt, #DCE5E0); transition: background-color 200ms ease; }
+  #bar-b {
+    position: fixed; left: 0; right: 0; bottom: 0; height: var(--sab);
+    background: var(--bb, #DCE5E0); transition: background-color 200ms ease; pointer-events: none;
+  }
   #frame.ready { opacity: 1; }
   #frame {
     display: block;
@@ -53,6 +60,7 @@
 </head>
 <body>
 
+<div id="bar-b" aria-hidden="true"></div>
 <iframe id="frame" title="Loaded tool" sandbox="allow-scripts allow-same-origin allow-modals" allow="geolocation; microphone; camera"></iframe>
 <button type="button" class="escape" id="escape" aria-label="Leave this tool" hidden></button>
 <div class="escape-bar" id="escape-bar">
@@ -249,7 +257,7 @@ function wireEscape() {
   // tool owns the full screen. Phone back leaves this page.
   const css =
     '<link rel="stylesheet" href="../lib/shell.css">' +
-    '<style>html,body{max-width:none!important;margin:0!important;' +
+    '<style>html{background:none}html,body{max-width:none!important;margin:0!important;' +
     'padding:0!important;' +
     'min-height:100%;}</style>' +
     (window.ToolRPC && ToolRPC.fitSnippet ? ToolRPC.fitSnippet() : '');
@@ -286,6 +294,18 @@ function wireEscape() {
 })();
 </script>
 <script>
+/* Phone bars follow the tool: the frame reports its colour at the top and bottom edge. */
+window.addEventListener('message', function (e) {
+  var f = document.getElementById('frame');
+  var d = e.data;
+  if (!f || e.source !== f.contentWindow || !d || d.__shelfBars !== 1) return;
+  var ok = function (c) { return typeof c === 'string' && /^rgb\(\d{1,3},\d{1,3},\d{1,3}\)$/.test(c) ? c : null; };
+  var t = ok(d.top), b = ok(d.bottom) || t;
+  if (!t) return;
+  document.documentElement.style.setProperty('--bt', t);
+  document.documentElement.style.setProperty('--bb', b);
+  try { window.__shelfBars && window.__shelfBars(t, b); } catch (_) {}
+});
 /* Fade the tool in once it has painted; never leave it hidden if load never fires. */
 (function () {
   var f = document.getElementById('frame');

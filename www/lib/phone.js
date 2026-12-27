@@ -2818,6 +2818,66 @@
     }
   }
 
+  /* ---------- System bars ----------
+     The status bar (clock, battery) and navigation bar take the colour of whatever
+     Shelf is showing: shell pages paint theirs from the page background, a running tool
+     reports its own. Icons flip dark/light to stay readable. Cosmetic: never throws. */
+  function parseCssColor(c) {
+    const m = String(c || '').match(/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+%?))?\s*\)$/i);
+    if (m) {
+      let a = m[4] === undefined ? 1 : parseFloat(m[4]);
+      if (/%$/.test(m[4] || '')) a /= 100;
+      return a < 0.5 ? null : [+m[1], +m[2], +m[3]];
+    }
+    const h = String(c || '').trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (!h) return null;
+    const x = h[1].length === 3 ? h[1].replace(/./g, d => d + d) : h[1];
+    return [0, 2, 4].map(i => parseInt(x.slice(i, i + 2), 16));
+  }
+  let lastBars = '';
+  const toHex = rgb => '#' + rgb.map(v => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('');
+  const isLight = rgb => (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255 > 0.5;
+  function paintBars(top, bottom) {
+    const t = parseCssColor(top);
+    if (!t) return false;
+    const b = parseCssColor(bottom) || t;
+    const key = toHex(t) + toHex(b);
+    if (key === lastBars) return true;
+    lastBars = key;
+    try {
+      if (typeof document === 'undefined') throw 0;
+      let m = document.querySelector('meta[name="theme-color"]');
+      if (!m && document.head) { m = document.createElement('meta'); m.name = 'theme-color'; document.head.appendChild(m); }
+      if (m) m.content = toHex(t);
+    } catch (_) {}
+    try {
+      const D = plugin('Display');
+      if (D && D.setBars) {
+        Promise.resolve(D.setBars({
+          color: toHex(t), darkIcons: isLight(t), navColor: toHex(b), darkNavIcons: isLight(b),
+        })).catch(() => {});
+      }
+    } catch (_) {}
+    return true;
+  }
+  function pageBackground() {
+    if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return null;
+    for (const el of [document.body, document.documentElement]) {
+      if (!el) continue;
+      const rgb = parseCssColor(getComputedStyle(el).backgroundColor);
+      if (rgb) return 'rgb(' + rgb.join(',') + ')';
+    }
+    return null;
+  }
+  // Shell pages follow their own background. The tool runners set their own colour from the
+  // tool, so they opt out of this default by loading it first and overriding after.
+  const autoBars = () => { const c = pageBackground(); if (c) paintBars(c); };
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', autoBars);
+    else autoBars();
+  }
+  try { Object.defineProperty(window, '__shelfBars', { value: paintBars }); } catch (_) {}
+
   /* ---------- Android hardware back ----------
      Without this, the system button does nothing useful (or exits).
      A page may claim the button with window.__shelfBack — the runners

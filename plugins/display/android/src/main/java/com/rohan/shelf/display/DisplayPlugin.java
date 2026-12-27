@@ -1,17 +1,23 @@
 package com.rohan.shelf.display;
 
 import android.Manifest;
+import android.app.Activity;
 import android.app.NotificationManager;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.view.Window;
+
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import org.json.JSONObject;
 
@@ -55,6 +61,44 @@ public class DisplayPlugin extends Plugin {
         ret.put("secureSettings", hasSecureWrite() ? "granted" : "prompt");
         ret.put("writeSettings", hasWriteSettings() ? "granted" : "prompt");
         return ret;
+    }
+
+    /**
+     * Paint the system status + navigation bars to match what Shelf is showing.
+     * color / navColor: "#RRGGBB" (navColor defaults to color); darkIcons / darkNavIcons: true
+     * when that bar is light, so its icons go dark.
+     * Android 15+ draws edge to edge (bars are transparent over the page), so there the
+     * page's own background is the colour and only the icon shade matters; older Android
+     * takes the colours below. Cosmetic only: never fails the call.
+     */
+    @PluginMethod
+    public void setBars(final PluginCall call) {
+        final String hex = call.getString("color");
+        final String navHex = call.getString("navColor", hex);
+        final boolean dark = Boolean.TRUE.equals(call.getBoolean("darkIcons", false));
+        final boolean navDark = Boolean.TRUE.equals(call.getBoolean("darkNavIcons", dark));
+        final Activity act = getActivity();
+        if (act == null || hex == null) { call.resolve(); return; }
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    int col = Color.parseColor(hex);
+                    int navCol = Color.parseColor(navHex);
+                    Window w = act.getWindow();
+                    if (Build.VERSION.SDK_INT < 35) {
+                        w.setStatusBarColor(col);
+                        w.setNavigationBarColor(navCol);
+                    }
+                    w.getDecorView().setBackgroundColor(col);
+                    WindowInsetsControllerCompat ic = WindowCompat.getInsetsController(w, w.getDecorView());
+                    if (ic != null) {
+                        ic.setAppearanceLightStatusBars(dark);
+                        ic.setAppearanceLightNavigationBars(navDark);
+                    }
+                } catch (Exception ignored) { }
+                call.resolve();
+            }
+        });
     }
 
     @PluginMethod

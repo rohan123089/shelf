@@ -464,6 +464,52 @@
     });
   }
 
+  /* Runs INSIDE the tool frame (inlined via toString). Tells the runner what colour the
+     tool has at the very top and very bottom of the screen, so the phone's status and
+     navigation bars can match it. Samples what is actually painted there (a header, a
+     tab bar) before falling back to the page background. Colours only, nothing else. */
+  function frameBars() {
+    var solid = function (c) {
+      var m = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+%?))?\s*\)$/i.exec(c || '');
+      if (!m) return null;
+      var a = m[4] === undefined ? 1 : parseFloat(m[4]);
+      if (/%$/.test(m[4] || '')) a /= 100;
+      return a < 0.5 ? null : 'rgb(' + m[1] + ',' + m[2] + ',' + m[3] + ')';
+    };
+    var at = function (y) {
+      var el = null;
+      try { el = document.elementFromPoint(Math.max(1, innerWidth / 2), y); } catch (_) {}
+      for (; el; el = el.parentElement) {
+        var c = solid(getComputedStyle(el).backgroundColor);
+        if (c) return c;
+      }
+      // the canvas: html's colour, or body's when html has none (it propagates)
+      return solid(getComputedStyle(document.documentElement).backgroundColor) ||
+        solid(document.body && getComputedStyle(document.body).backgroundColor) || 'rgb(255,255,255)';
+    };
+    var last = '', timer = 0;
+    function send() {
+      timer = 0;
+      var top = at(2), bot = at(Math.max(2, innerHeight - 2)), k = top + '|' + bot;
+      if (k === last) return;
+      last = k;
+      try { parent.postMessage({ __shelfBars: 1, top: top, bottom: bot }, '*'); } catch (_) {}
+    }
+    var later = function () { if (!timer) timer = setTimeout(send, 120); };
+    addEventListener('load', function () { later(); setTimeout(send, 600); });
+    addEventListener('resize', later);
+    addEventListener('scroll', later, { passive: true });
+    addEventListener('transitionend', later, true);
+    addEventListener('click', later, true);
+    document.addEventListener('DOMContentLoaded', function () {
+      if (window.MutationObserver) {
+        new MutationObserver(later).observe(document.documentElement,
+          { attributes: true, attributeFilter: ['class', 'style', 'data-theme'], subtree: true, childList: true });
+      }
+      later();
+    });
+  }
+
   /* Fit, adapt and back: a tool owns the whole screen, so make sure its page fits it.
      CSS keeps media and wide blocks inside the width; the script shrinks a
      page that is still wider than the screen (a desktop-width layout) to fit,
@@ -483,6 +529,7 @@
       'if(window.ResizeObserver&&document.body)new ResizeObserver(later).observe(document.body);});' +
       'addEventListener("resize",later);addEventListener("orientationchange",later);' +
       '(' + frameBack.toString() + ')();' +
+      '(' + frameBars.toString() + ')();' +
       '})();</' + 'script>'
     );
   }
@@ -500,7 +547,9 @@
       '">';
     const guard = o.guardJs ? '<script>' + noClose(o.guardJs, 'script') + '</' + 'script>' : '';
     const css = '<style>' + noClose(o.css, 'style') + '</style>' +
-      '<style>html,body{max-width:none!important;margin:0!important;' +
+      // html{background:none}: shell.css paints html, which stops a tool's body background
+      // from filling the screen. A tool's own html rule still wins (it comes later).
+      '<style>html{background:none}html,body{max-width:none!important;margin:0!important;' +
       'padding:0!important;min-height:100%;}</style>' +
       fitSnippet();
     return csp + guestScript(o.shape, o) + (o.extraScript || '') + guard + css + (o.html || '');
